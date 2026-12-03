@@ -116,7 +116,7 @@ stop: 止まった手順と理由（マージしたときは none）
 
 1. **子の報告。** 3 章の手順 9 の 3 行があるか。`issue=` が起動した Issue 番号と一致するか。
 2. **PR の状態とラベル。** 報告の PR 番号 P について `gh api repos/{o}/{r}/pulls/<P>` を読み、`base.ref` が `develop`、`head.ref` が `claude/<n>-` で始まる、`head.sha` が報告の H と一致する、`merged`、`merge_commit_sha`、`labels[].name` を確かめる。報告に PR がないときは、1 章の 3 と同じ方法で、その Issue の `claude/<n>-` のブランチと Open の PR がないことを確かめる。Issue のラベル（`gh api repos/{o}/{r}/issues/<n>` の `labels[].name`）と `state` も読む。
-3. **「develop へのマージの記録」。** マージしたときは、PR 本文（`pulls/<P>` の `body`）の「develop へのマージの記録」に、証跡の行 `develop-merge-evidence: head=<H> develop=<D> run-checks=PASS review=APPROVE` があり、H と D が報告の値と一致すること、`run-checks.sh` の実行記録と独立レビューの判定と AC の判定があることを確かめる。Issue に「`develop` にマージした（<merge_sha>）」のコメントがあり、Issue が Open のままであること（`Closes` は `main` に届いたときに働く）を確かめる。
+3. **「develop へのマージの記録」。** マージしたときは、PR 本文（`pulls/<P>` の `body`）の「develop へのマージの記録」に、証跡の行 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE` があり、H と D が報告の値と一致すること、変更した範囲の試験と `validate-repo.sh` の実行記録と独立レビューの判定と AC の判定があることを確かめる。Issue に「`develop` にマージした（<merge_sha>）」のコメントがあり、Issue が Open のままであること（`Closes` は `main` に届いたときに働く）を確かめる。
 4. **判定。** 1〜3 の結果を次の表に当てはめる。上から順に見て、最初に当てはまる行を使う。
 
 | 子の結果 | 当てはまる条件 | 親が行うこと | 次の Issue を起動してよいか |
