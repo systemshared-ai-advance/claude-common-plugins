@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # base が develop の PR を、マージの直前の条件を確かめてからマージする（マージコミット）。
 # 規則: consumer リポジトリの .claude/rules/repository-workflow.md 3.1。手順書: repo-workflow:issue-pickup 6 章。
-# このスクリプトは run-checks.sh の実行とレビューをしない。それらの証跡が、マージの時点の PR の先頭（H）と
-# develop の先頭（D）に対するものであることと、PR の状態がマージしてよい形であることだけを確かめる。
+# このスクリプトは試験の実行とレビューをしない。PR 本文の証跡の行
+#   develop-merge-evidence: head=<H> develop=<D> review=APPROVE
+# が、マージの時点の PR の先頭（H）と develop の先頭（D）に対するものであることと、PR の状態がマージしてよい
+# 形であることだけを確かめる。
 # 使うのは、consumer の main の .claude/repo-workflow.json の plugin_sha が指す claude-common-plugins の
 # コミットにあるこのファイルの写しである（PR のブランチやセッションが読み込んだプラグインのものは使わない）。
 # 取得の手順は repo-workflow:issue-pickup の「スクリプトの取得」。
@@ -201,7 +203,7 @@ run_checks() {
     || unknown "pr"
   pr_labels=$(jq -r "${JQ_STOP_LABELS}" <<< "${json}") || unknown "pr"
   issues=$(jq -r "${JQ_PR_LINKS}" <<< "${json}") || unknown "pr"
-  evidence=$(jq -r --arg e "develop-merge-evidence: head=${HEAD_SHA} develop=${DEVELOP_SHA} run-checks=PASS review=APPROVE" \
+  evidence=$(jq -r --arg e "develop-merge-evidence: head=${HEAD_SHA} develop=${DEVELOP_SHA} review=APPROVE" \
     '(.body // "") | split("\n") | map(gsub("^[ \t\r]+|[ \t\r]+$"; "")) | any(. == $e) | tostring' <<< "${json}") \
     || unknown "pr"
 

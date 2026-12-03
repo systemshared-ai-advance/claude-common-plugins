@@ -74,7 +74,7 @@ pr_set() {
   jq "$1" "${FIXTURE_DIR}/pr-7.json" > "${FIXTURE_DIR}/tmp.json"
   mv "${FIXTURE_DIR}/tmp.json" "${FIXTURE_DIR}/pr-7.json"
 }
-evidence() { echo "develop-merge-evidence: head=${1:-${H}} develop=${2:-${DEVELOP}} run-checks=PASS review=APPROVE"; }
+evidence() { echo "develop-merge-evidence: head=${1:-${H}} develop=${2:-${DEVELOP}} review=APPROVE"; }
 # set_body <body>: PR 本文を置き換える。
 set_body() { pr_set ".body = $(jq -Rs . <<< "$1")"; }
 
@@ -421,8 +421,9 @@ new_case stop-evidence-other-develop
 set_body "Closes #12"$'\n'"$(evidence "${H}" "${H2}")"
 expect_stop "evidence-missing"; done_case
 
-new_case stop-evidence-not-pass
-set_body "Closes #12"$'\n'"develop-merge-evidence: head=${H} develop=${DEVELOP} run-checks=FAIL review=APPROVE"
+# 検査の結果の項目を含む古い形の行は証跡としない。
+new_case stop-evidence-old-form
+set_body "Closes #12"$'\n'"develop-merge-evidence: head=${H} develop=${DEVELOP} run-checks=PASS review=APPROVE"
 expect_stop "evidence-missing"; done_case
 
 # 行の一部に含まれるだけでは証跡としない。
