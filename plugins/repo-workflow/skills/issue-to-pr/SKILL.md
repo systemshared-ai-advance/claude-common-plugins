@@ -94,7 +94,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 2. `core-dev:tdd-testing` に従い、AC ごとにテストを先に書く（RED -> GREEN -> IMPROVE）。
 3. `core-dev:test-run-discipline` に従ってテストを実行し、コマンドと結果（PASS / FAIL / SKIPPED。SKIPPED は理由付き）を記録する。作業ブランチでは全件の検査（`bash scripts/run-checks.sh`）を実行せず、次を順に実行する。どれも終了コードが 0 のときだけ PASS とする。
    1. `origin` の `main` の `.claude/repo-workflow.json`（`repo-workflow:issue-pickup` の 2.0 の手順 1 のとおり、`refs/remotes/origin/main` から求めた sha で読む）の `pre_check_commands` を順に実行する（同じく 2.0.1）。
-   2. 変更した範囲の試験: `git diff --name-only refs/remotes/origin/develop...HEAD` で変更したファイルを求め、それを対象にするテストを実行する。例: `npx vitest run <テストファイル>` または `npm test -- <パス>`（JavaScript / TypeScript）、`pytest <パス>`（Python）、`go test ./<パッケージ>/...`（Go）、`bash <そのスクリプトのテスト>`（`scripts/run-checks.sh` の CHECKS にあるスクリプトを変えたとき）。変更した範囲にテストがない（ドキュメントだけの変更など）ときは、テストがないことと理由を記録する。
+   2. 変更した範囲の試験: コミットしていない変更も含めるため、`git diff --name-only refs/remotes/origin/develop...HEAD`（コミット済み）、`git diff --name-only HEAD`（ステージ済みと未ステージ）、`git ls-files --others --exclude-standard`（未追跡）の出力を合わせて変更したファイルを求め、それを対象にするテストを実行する。例: `npx vitest run <テストファイル>` または `npm test -- <パス>`（JavaScript / TypeScript）、`pytest <パス>`（Python）、`go test ./<パッケージ>/...`（Go）、`bash <そのスクリプトのテスト>`（`scripts/run-checks.sh` の CHECKS にあるスクリプトを変えたとき）。変更した範囲にテストがない（ドキュメントだけの変更など）ときは、テストがないことと理由を記録する。
    3. `bash scripts/validate-repo.sh` を実行する。
 
    全件の検査は、実装のまとまりが終わり、所有者が動作を確かめる前に、`develop` の先頭で 1 回実行する（所有者が対話のセッションで依頼したとき、`repo-workflow:release-prep` の手順 1）。
