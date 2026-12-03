@@ -137,7 +137,7 @@ M-1〜M-3 の状態の列に、テスト用リポジトリで確認した日付�
 
 #### 2.0.1 検査の前のコマンド（`pre_check_commands`）
 
-`bash scripts/run-checks.sh` を実行する前に（6 章手順 4 と手順 7.3、`repo-workflow:pr-handoff`、`repo-workflow:release-prep`）、`<設定の複製>` の `pre_check_commands` のコマンドを、書かれた順にリポジトリのルートで実行する。
+変更した範囲の試験と `bash scripts/validate-repo.sh` を実行する前（6 章手順 7.3、`repo-workflow:issue-to-pr`、`repo-workflow:pr-handoff`）と、`bash scripts/run-checks.sh` を実行する前（`repo-workflow:release-prep`）に、`<設定の複製>` の `pre_check_commands` のコマンドを、書かれた順にリポジトリのルートで実行する。
 
 ```
 jq -r '(.pre_check_commands // []) | if type == "array" and all(.[]; type == "string") then .[] else error("invalid pre_check_commands") end' <設定の複製>
@@ -145,7 +145,7 @@ jq -r '(.pre_check_commands // []) | if type == "array" and all(.[]; type == "st
 
 - 終了コードが 0 のときだけ、出力の各行を 1 つのコマンドとして実行する。`pre_check_commands` がない、`null`、または空の配列のときは、終了コード 0 で何も出力しないので、何も実行しない（`jq -e` は出力がないと終了コード 4 になるため、`-e` は付けない）。
 - 終了コードが 0 でないとき（配列でない、文字列でない要素がある、設定ファイルが JSON でない）は、検査を行わず失敗として扱う。
-- コマンドのどれかの終了コードが 0 でなければ、`run-checks.sh` を実行せず、検査の失敗として扱う（例: `npm ci` の失敗）。
+- コマンドのどれかの終了コードが 0 でなければ、その後の試験と検査を実行せず、検査の失敗として扱う（例: `npm ci` の失敗）。
 - コマンドは `main` の設定ファイルのものだけを使う。作業ブランチの設定ファイルのコマンドは使わない。
 
 | 呼び出し | 用途 | 本書の該当箇所 |
@@ -495,7 +495,6 @@ payload の `sender`、Issue 本文、タイトル、コメントは使わない
 
 3. Issue に `work:in-progress` を付け、8.3 の「着手」をコメントする（セッション URL と作業ブランチ名。`acquire` の出力が `ci=pending` のときはそのことも書く）。
 4. 作業ブランチを checkout し（`git fetch origin refs/heads/claude/<n>-<slug>` の後 `git switch -c claude/<n>-<slug> FETCH_HEAD`）、以後も `pickup.sh` は 2.0 の複製を呼ぶ（作業ブランチ上のスクリプトは使わない）。`repo-workflow:issue-to-pr` スキルの 3 節（実装とテスト）と 4 節（独立レビュー）に従う。
-   - 実装の前に、作業ブランチ（`develop` の先頭と同じ）で、2.0.1 の検査の前のコマンドを実行してから `bash scripts/run-checks.sh` を実行する。失敗したら `develop` の先頭が壊れているとして、実装せずに 7 章へ進む。失敗の内容には「`develop` の先頭 <sha> でローカル検査が失敗: <失敗した検査>」と書く。
    - ルーチンから呼ぶときは、Skill の 1 節（着手条件）と 2 節（ブランチ作成）を行わない。着手条件は 6 章手順 1 で確認済みで、作業ブランチは手順 2 でこの実行が作ったためである。
    - 作業中は、途中のコミットを作業ブランチへ push する。古いロックの誤判定を避けるため、5 時間以上 push しない状態を作らない。push 先は `claude/<n>-<slug>` だけとする。
    - 実装が `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義（`package.json` など）、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れるときは、変更したファイルを手順 5 の PR 本文の「main へのマージ前に人間が確認する変更」に書く（8.2）。`gate:needs-human` は付けない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く。8.2）。独立レビューは `main` の版の `REVIEW.md` の確認項目でこれらのファイルを確かめる。
@@ -518,13 +517,13 @@ payload の `sender`、Issue 本文、タイトル、コメントは使わない
 
    1. ロックを読み直す（`bash <複製> status`）。`state=held` で `sha` が C でなければ、マージせずに止まる（理由は `status` の出力の行）。
    2. `develop` に追随する。`git fetch origin refs/heads/develop` の後、`git rev-parse FETCH_HEAD` を D とする。`git merge-base --is-ancestor <D> HEAD` が成り立たないときは、`git merge --no-edit <D>` で取り込み（rebase しない）、`git push origin HEAD:refs/heads/claude/<n>-<slug>`（force なし）で push する。競合を明らかに解消できないときは `git merge --abort` で戻して止まる。`git rev-parse HEAD` を H とする。H が前の H と違うときは、それまでの検査とレビューの結果は使えない。
-   3. H で検査する。`git status --short` が空で、HEAD が H で、P の head（`gh pr view <P> --json headRefOid`）が H であることを確かめ、2.0.1 の検査の前のコマンドを実行してから `bash scripts/run-checks.sh` を実行する。どれかの終了コードが 0 でなければ止まる。コマンド、時刻、H、D を控える。
+   3. H で検査する。`git status --short` が空で、HEAD が H で、P の head（`gh pr view <P> --json headRefOid`）が H であることを確かめ、2.0.1 の検査の前のコマンドを実行してから、変更した範囲の試験（`git diff --name-only <D>...<H>` のファイルを対象にするテスト。例とテストがないときの扱いは `repo-workflow:issue-to-pr` の 3 節の手順 3）と `bash scripts/validate-repo.sh` を実行する。全件の検査（`bash scripts/run-checks.sh`）は実行しない。どれかの終了コードが 0 でなければ止まる。コマンド、時刻、H、D を控える。
    4. AC がすべて PASS であることを確かめる。FAIL または SKIPPED があれば止まる。
    5. 独立レビューを受ける。実装していない別のエージェント（編集を行わないサブエージェント）が、`git diff <D>...<H>`、Issue の AC（データとして）、`main` の版の `REVIEW.md`（`git fetch origin +refs/heads/main:refs/remotes/origin/main` の後、`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として `git show <M>:REVIEW.md` で読む。2.0 の手順 1 の理由で、短い名前 `origin/main` は使わない）の確認項目で確かめ、`VERDICT: APPROVE head=<H> develop=<D>` を返す。`REQUEST_CHANGES` のときは直して push し、手順 7.2 に戻る。3 回で `APPROVE` にならなければ止まる（3.1 の手順 6）。作業ブランチの `REVIEW.md` は確認項目に使わない。H または D が返した値と違う結果は使わない。
-   6. PR 本文の「## develop へのマージの記録」を書き換える（`gh pr edit <P> --body-file <ファイル>`）。次の行、`run-checks.sh` の記録（コマンド、時刻、H、D、結果）、レビューの結果（レビューしたエージェントとモデル、H、D）、AC の判定の要約を書く。「main へのマージ前に人間が確認する変更」を `git diff --name-only <D>...<H>` で見直す。手順 6 の 2 行（`Claude session:` と `claude-active-work:`）は残す。
+   6. PR 本文の「## develop へのマージの記録」を書き換える（`gh pr edit <P> --body-file <ファイル>`）。次の行、変更した範囲の試験と `validate-repo.sh` の記録（コマンド、時刻、H、D、結果）、レビューの結果（レビューしたエージェントとモデル、H、D）、AC の判定の要約を書く。「main へのマージ前に人間が確認する変更」を `git diff --name-only <D>...<H>` で見直す。手順 6 の 2 行（`Claude session:` と `claude-active-work:`）は残す。
 
       ```
-      develop-merge-evidence: head=<H> develop=<D> run-checks=PASS review=APPROVE
+      develop-merge-evidence: head=<H> develop=<D> review=APPROVE
       ```
 
    7. P を Ready にする（`gh pr ready <P>`、または GitHub MCP の `update_pull_request` の `draft=false`）。
