@@ -212,7 +212,7 @@ consumer のリポジトリのルートの `.claude/repo-workflow.json` に置�
 | --- | --- | --- | --- |
 | `plugin_sha` | はい | 40 桁の小文字の 16 進数 | `merge-pr.sh` と `pickup.sh`（と手順書）を取得する claude-common-plugins のコミット。タグ、ブランチ名、短い sha は使わない |
 | `gated_paths` | はい | 空でない文字列の配列（空の配列も可） | `merge-pr.sh` が `reason=gated-path` で止める変更のパス。bash のパターンで、`*` は `/` にも一致する。PR の変更ファイルと、名前を変えたファイルの元の名前に当てる。旧 `merge-pr.sh` の `GATED_PATHS` と同じ書き方 |
-| `pre_check_commands` | いいえ（既定は空） | 文字列の配列 | `bash scripts/run-checks.sh` の前に、リポジトリのルートで順に実行するコマンド（例: `["npm ci"]`）。どれかが失敗すると検査の失敗として扱う |
+| `pre_check_commands` | いいえ（既定は空） | 文字列の配列 | 作業ブランチの PR での変更した範囲の試験と `bash scripts/validate-repo.sh` の前、および `develop` の先頭での全件の検査（`bash scripts/run-checks.sh`）の前に、リポジトリのルートで順に実行するコマンド（例: `["npm ci"]`）。どれかが失敗すると検査の失敗として扱う |
 
 読み方の規則:
 
