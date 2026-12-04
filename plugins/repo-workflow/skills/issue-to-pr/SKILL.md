@@ -112,7 +112,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
    - `Closes #<issue>`
    - AC ごとの判定（根拠付き）
    - 実行したテストコマンドと結果（PASS / FAIL / SKIPPED）
-   - CI 状態: Windows と macOS のどちらも `NOT_CONFIGURED`（`ci.yml` は人間が手動で実行する。Claude は起動しない）。Windows / macOS での確認の要否と理由を書く
+   - CI 状態: Windows と macOS のどちらも `NOT_CONFIGURED`（`ci.yml` は人間が手動で実行する。Claude は起動しない）。Windows / macOS での確認の要否と理由を書く。`ci.yml` がないリポジトリでは、`repo-workflow:pr-handoff` の「CI 状態の値」の最後の段落に従う
    - 独立レビュー結果
    - 未解決リスクと、人間の判断が必要な点
    - main へのマージ前に人間が確認する変更（なければ「なし」）

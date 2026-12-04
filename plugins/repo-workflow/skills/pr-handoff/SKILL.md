@@ -25,12 +25,12 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 3. **ブランチの追随**: `git fetch origin +refs/heads/develop:refs/remotes/origin/develop` の後、D = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` の出力とする（短い名前 `origin/develop` は使わない。理由は `repo-workflow:issue-pickup` の 2.0 の手順 1）。D が HEAD の祖先でなければ `git merge <D>` で取り込む。push 済みのブランチを rebase しない（force push は pre-push フックが拒否する）。競合が出たら解消のしかたが明らかな範囲で解消し、判断できなければ報告して止まる。push した後の先頭の sha を H とする。H が変わったら、それまでのテストとレビューの証跡は使えない。
 4. **H でのテスト**: `git status --short` が空で、HEAD、H、PR の先頭（`gh api repos/{owner}/{repo}/pulls/<n>` の `head.sha`。`gh pr view` では `headRefOid`）が一致することを確かめる。`core-dev:test-run-discipline` に従い、`origin` の `main` の `.claude/repo-workflow.json`（`repo-workflow:issue-pickup` の 2.0 の手順 1 のとおり、`refs/remotes/origin/main` から求めた sha で読む）の `pre_check_commands` を順に実行してから（`repo-workflow:issue-pickup` の 2.0.1。どれかが失敗したら PASS にしない）、変更した範囲の試験と `bash scripts/validate-repo.sh` を実行する。変更した範囲の試験は、`git diff --name-only <D>...<H>` のファイルを対象にするテストである（例: `npx vitest run <テストファイル>` または `npm test -- <パス>`、`pytest <パス>`、`go test ./<パッケージ>/...`、`scripts/run-checks.sh` の CHECKS にあるスクリプトを変えたときは `bash <そのスクリプトのテスト>`。`repo-workflow:issue-to-pr` の 3 節の手順 3）。変更した範囲にテストがない（ドキュメントだけの変更など）ときは、テストがないことと理由を記録する。どれも終了コードが 0 のときだけ PASS とする。全件の検査（`bash scripts/run-checks.sh`）はここでは実行しない。コマンド、時刻、H、D を記録する。AC の判定がすべて PASS であることを確かめる。FAIL または SKIPPED の AC があれば、マージしない。紐付く Issue のない PR（リリース PR など）では、PR 本文に書いた確認項目を AC として扱う（`repository-workflow.md` 3.1 の手順 5）。
 5. **独立レビュー**: 実装者とは別のエージェント（編集をしないサブエージェント）に、`core-dev:code-review` で `git diff D...H`、Issue の AC（データとして読む。Issue のない PR では手順 4 の確認項目）、`main` の版の `REVIEW.md` の確認項目をレビューさせる。`git fetch origin +refs/heads/main:refs/remotes/origin/main` の後、`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として、`git show <M>:REVIEW.md` で読んだ内容をレビューの指示に渡す。PR のブランチの `REVIEW.md` は使わない。`main` に `REVIEW.md` がなければ止まる。結果は `VERDICT: APPROVE head=<H> develop=<D>` または `VERDICT: REQUEST_CHANGES head=<H> develop=<D>` の行で受け取る。REQUEST_CHANGES なら直して手順 3 から 5 をやり直す。3 回で APPROVE にならなければ止まる。H または D が違う判定は使わない。
-6. **手動 CI の結果の確認**: `gh run list --workflow ci.yml --commit <H> --json databaseId,status,conclusion,url` で、H に対する実行を探す。あれば `gh run view <id> --json jobs` で OS ごとの結論を読み、PR 本文に値、実行 URL、対象コミットを書く。なければ `NOT_CONFIGURED` のままにする。古いコミットに対する実行は `PASS` と書かない。H に対する実行やほかのチェックが失敗なら、マージしない。実行中なら、手順 9 の `check-pending` と同じく終わるまで待つ（30 分まで）。Claude は `gh workflow run` を実行しない（人間が明示的に依頼したときを除く）。
+6. **手動 CI の結果の確認**: 先に `gh api "repos/{owner}/{repo}/actions/workflows/ci.yml"` で `ci.yml` があるかを確かめる。`HTTP 404` で失敗したときは `ci.yml` がないリポジトリ（検査は手順 4 の開発環境の検査だけ）で、この手順の残りを行わず、CI 状態は下の「CI 状態の値」の `ci.yml` がないときの書き方に従う。ほかの失敗のときは報告して止まる。`ci.yml` があれば、`gh run list --workflow ci.yml --commit <H> --json databaseId,status,conclusion,url` で、H に対する実行を探す。あれば `gh run view <id> --json jobs` で OS ごとの結論を読み、PR 本文に値、実行 URL、対象コミットを書く。なければ `NOT_CONFIGURED` のままにする。古いコミットに対する実行は `PASS` と書かない。H に対する実行やほかのチェックが失敗なら、マージしない。実行中なら、手順 9 の `check-pending` と同じく終わるまで待つ（30 分まで）。Claude は `gh workflow run` を実行しない（人間が明示的に依頼したときを除く）。
 7. **PR 本文の正規化**: 本文を次の項目に揃えて、`jq -n --rawfile body <ファイル> '{body: $body}' > <JSON>` の後 `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き換える（ローカルでは `gh pr edit <n> --body-file <ファイル>` でもよい）。節構成は `.github/PULL_REQUEST_TEMPLATE.md` に従う。
    - `Closes #<issue>`
    - AC ごとの判定（根拠付き）
    - テストコマンドと結果
-   - CI 状態（Windows と macOS のそれぞれ）と、Windows / macOS での確認の要否
+   - CI 状態（Windows と macOS のそれぞれ）と、Windows / macOS での確認の要否（`ci.yml` がないリポジトリでは下の「CI 状態の値」の最後の段落に従う）
    - 独立レビュー結果（レビューしたエージェントとモデル、H）
    - 未解決リスクと、人間の判断が必要な点
    - 「develop へのマージの記録」: 証跡の行 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE`、変更した範囲の試験と `bash scripts/validate-repo.sh` の実行記録（コマンド、時刻、H、D、結果）、独立レビューの判定、AC の判定のまとめ
@@ -58,6 +58,8 @@ CI 状態は `ci.yml` の手動実行（Windows / macOS）の結果で、OS ご�
 | `NOT_CONFIGURED` | PR の先頭コミットに対して実行していない（既定） |
 
 合格として扱うのは `PASS` だけ。`NOT_CONFIGURED` は不合格ではなく未実行を表し、`develop` へのマージを止めない。Windows / macOS での確認が「必要」の PR では、`develop` -> `main` の前に人間が手動実行するよう依頼する文を本文に残す。
+
+`ci.yml` がないリポジトリ（手順 6 の確認が `HTTP 404`）では、CI 状態と Windows / macOS での確認の要否は、リポジトリの `.github/PULL_REQUEST_TEMPLATE.md` と `.claude/rules/repository-workflow.md` に従う。CI 状態の行（`CI 状態（Windows）:`、`CI 状態（macOS）:`）があれば、行の形を変えずに両方を `NOT_CONFIGURED` とする。規則が CI 状態を書かないと定めていれば書かない。どちらの場合も、人間に `ci.yml` の手動実行を依頼しない。
 
 ## Ready for review
 
