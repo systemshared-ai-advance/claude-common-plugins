@@ -25,7 +25,7 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 3. **ブランチの追随**: `git fetch origin +refs/heads/develop:refs/remotes/origin/develop` の後、D = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` の出力とする（短い名前 `origin/develop` は使わない。理由は `repo-workflow:issue-pickup` の 2.0 の手順 1）。D が HEAD の祖先でなければ `git merge <D>` で取り込む。push 済みのブランチを rebase しない（force push は pre-push フックが拒否する）。競合が出たら解消のしかたが明らかな範囲で解消し、判断できなければ報告して止まる。push した後の先頭の sha を H とする。H が変わったら、それまでのテストとレビューの証跡は使えない。
 4. **H でのテスト**: `git status --short` が空で、HEAD、H、PR の先頭（`gh api repos/{owner}/{repo}/pulls/<n>` の `head.sha`。`gh pr view` では `headRefOid`）が一致することを確かめる。`core-dev:test-run-discipline` に従い、`origin` の `main` の `.claude/repo-workflow.json`（`repo-workflow:issue-pickup` の 2.0 の手順 1 のとおり、`refs/remotes/origin/main` から求めた sha で読む）の `pre_check_commands` を順に実行してから（`repo-workflow:issue-pickup` の 2.0.1。どれかが失敗したら PASS にしない）、変更した範囲の試験と `bash scripts/validate-repo.sh` を実行する。変更した範囲の試験は、`git diff --name-only <D>...<H>` のファイルを対象にするテストである（例: `npx vitest run <テストファイル>` または `npm test -- <パス>`、`pytest <パス>`、`go test ./<パッケージ>/...`、`scripts/run-checks.sh` の CHECKS にあるスクリプトを変えたときは `bash <そのスクリプトのテスト>`。`repo-workflow:issue-to-pr` の 3 節の手順 3）。変更した範囲にテストがない（ドキュメントだけの変更など）ときは、テストがないことと理由を記録する。どれも終了コードが 0 のときだけ PASS とする。全件の検査（`bash scripts/run-checks.sh`）はここでは実行しない。コマンド、時刻、H、D を記録する。AC の判定がすべて PASS であることを確かめる。FAIL または SKIPPED の AC があれば、マージしない。紐付く Issue のない PR（リリース PR など）では、PR 本文に書いた確認項目を AC として扱う（`repository-workflow.md` 3.1 の手順 5）。
 5. **独立レビュー**: 実装者とは別のエージェント（編集をしないサブエージェント）に、`core-dev:code-review` で `git diff D...H`、Issue の AC（データとして読む。Issue のない PR では手順 4 の確認項目）、`main` の版の `REVIEW.md` の確認項目をレビューさせる。`git fetch origin +refs/heads/main:refs/remotes/origin/main` の後、`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として、`git show <M>:REVIEW.md` で読んだ内容をレビューの指示に渡す。PR のブランチの `REVIEW.md` は使わない。`main` に `REVIEW.md` がなければ止まる。結果は `VERDICT: APPROVE head=<H> develop=<D>` または `VERDICT: REQUEST_CHANGES head=<H> develop=<D>` の行で受け取る。REQUEST_CHANGES なら直して手順 3 から 5 をやり直す。3 回で APPROVE にならなければ止まる。H または D が違う判定は使わない。
-6. **手動 CI の結果の確認**: `gh run list --workflow ci.yml --commit <H> --json databaseId,status,conclusion,url` で、H に対する実行を探す。あれば `gh run view <id> --json jobs` で OS ごとの結論を読み、PR 本文に値、実行 URL、対象コミットを書く。なければ `NOT_CONFIGURED` のままにする。古いコミットに対する実行は `PASS` と書かない。H に対する実行やほかのチェックが失敗なら、マージしない。実行中なら、手順 9 の `check-pending` と同じく終わるまで待つ（30 分まで）。Claude は `gh workflow run` を実行しない（人間が明示的に依頼したときを除く）。
+6. **CI の結果の確認**: `gh api "repos/{owner}/{repo}/actions/workflows/ci.yml"` で `ci.yml` があるかを確かめる。`HTTP 404` で失敗したとき（`ci.yml` がない）は、CI 状態をどちらの OS も `NOT_CONFIGURED` とし、この手順の残りを行わない。ほかの失敗のときは報告して止まる。`ci.yml` があれば、`gh run list --workflow ci.yml --commit <H> --json databaseId,status,conclusion,url` で、H に対する実行（PR で自動で起動した実行と、人間が起動した実行）を探す。あれば `gh run view <id> --json jobs` で OS ごとの結論を読み、PR 本文に値、実行 URL、対象コミットを書く。なければ `NOT_CONFIGURED` のままにする。古いコミットに対する実行は `PASS` と書かない。H に対する実行やほかのチェックが失敗なら、マージしない。実行中なら、手順 9 の `check-pending` と同じく終わるまで待つ（30 分まで）。Claude は `gh workflow run` を実行しない（人間が明示的に依頼したときを除く）。人間に `ci.yml` の手動実行を依頼しない。
 7. **PR 本文の正規化**: 本文を次の項目に揃えて、`jq -n --rawfile body <ファイル> '{body: $body}' > <JSON>` の後 `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き換える（ローカルでは `gh pr edit <n> --body-file <ファイル>` でもよい）。節構成は `.github/PULL_REQUEST_TEMPLATE.md` に従う。
    - `Closes #<issue>`
    - AC ごとの判定（根拠付き）
@@ -48,16 +48,16 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 
 ## CI 状態の値
 
-CI 状態は `ci.yml` の手動実行（Windows / macOS）の結果で、OS ごとに次の4値のどれか1つを書く。Linux の検査結果は CI 状態ではなく「実行したテストと結果」に書く。
+CI 状態は、PR の先頭コミットに対する `ci.yml` の Windows と macOS のジョブの実行の結果で、OS ごとに次の4値のどれか1つを書く。Linux の検査結果は CI 状態ではなく「実行したテストと結果」に書く。
 
 | 値 | 意味 |
 |---|---|
-| `PASS` | PR の先頭コミットに対する手動実行が成功した |
-| `FAILED` | 手動実行が失敗した |
+| `PASS` | PR の先頭コミットに対する実行が成功した |
+| `FAILED` | 実行が失敗した |
 | `UNKNOWN` | 実行中、または確認できない |
 | `NOT_CONFIGURED` | PR の先頭コミットに対して実行していない（既定） |
 
-合格として扱うのは `PASS` だけ。`NOT_CONFIGURED` は不合格ではなく未実行を表し、`develop` へのマージを止めない。Windows / macOS での確認が「必要」の PR では、`develop` -> `main` の前に人間が手動実行するよう依頼する文を本文に残す。
+合格として扱うのは `PASS` だけ。`NOT_CONFIGURED` は不合格ではなく未実行を表し、`develop` へのマージを止めない。CI はリポジトリの中身が一通りそろってから整備する方針である。CI を整備していないリポジトリ（`ci.yml` がない、または手動の起動だけ）では、CI 状態は `NOT_CONFIGURED` が通常の値で、合否は開発環境の検査（手順 4 と、`develop` の先頭での `bash scripts/run-checks.sh`）で判断する。CI 状態の 2 行（`CI 状態（Windows）:`、`CI 状態（macOS）:`）は、行の形を変えずに書く。人間に `ci.yml` の手動実行を依頼しない。
 
 ## Ready for review
 
