@@ -62,7 +62,7 @@ argument-hint: "<owner/name> [<issue番号>]"
    ```
 
    どちらのコマンドも、`gh` か `jq` が失敗したときは起動しない。
-4. **`develop` の手動 CI が失敗していない（規則の 5 章）。** `git fetch origin +refs/heads/develop:refs/remotes/origin/develop` の後、D = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` として、`gh api "repos/{o}/{r}/actions/workflows/ci.yml/runs?branch=develop&head_sha=<D>&per_page=1"` の終了コードと出力を見る。終了コードが 0 のときは、出力を `jq '.workflow_runs[0] // empty | {status, conclusion, html_url}'` に渡し、`conclusion` が `failure` または `timed_out` なら起動しない。実行がない（`workflow_runs` が空）のは通常の状態で、起動してよい。呼び出しが `HTTP 404` で失敗したとき（`ci.yml` がない）も、実行がないものとして扱う。ほかの失敗（403、5xx、応答を読めない）のときは起動せず、人間に報告する。
+4. **`develop` の CI が失敗していない（規則の 5 章）。** `git fetch origin +refs/heads/develop:refs/remotes/origin/develop` の後、D = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` として、`gh api "repos/{o}/{r}/actions/workflows/ci.yml/runs?branch=develop&head_sha=<D>&per_page=1"` の終了コードと出力を見る。終了コードが 0 のときは、出力を `jq '.workflow_runs[0] // empty | {status, conclusion, html_url}'` に渡し、`conclusion` が `failure` または `timed_out` なら起動しない。実行がない（`workflow_runs` が空）のは通常の状態で、起動してよい。呼び出しが `HTTP 404` で失敗したとき（`ci.yml` がない）も、実行がないものとして扱う。ほかの失敗（403、5xx、応答を読めない）のときは起動せず、人間に報告する。
 5. **ほかの作業が動いていない。** 次のどちらかがあれば起動せず、人間に報告する。人間がこの会話で説明したもの（例: 前の試験で残したブランチ）は除いてよい。
    - `gate:needs-human` が付いていない、head が `claude/` で始まる Open の PR:
      `gh api --paginate "repos/{o}/{r}/pulls?state=open&per_page=100" | jq -s '[add // [] | .[] | select((.head.ref // "") | startswith("claude/")) | select([.labels[].name] | index("gate:needs-human") | not) | .number]'` が `[]` でない。
