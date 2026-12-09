@@ -11,12 +11,10 @@
 
 ### メインセッションの役割
 
-- メインセッションの責務は **オーケストレーション** に集中する: タスク分解・モデル選択・委譲文の作成・進行管理・受入判定（返却証跡の突合）・ユーザーへの報告。メインが直接行う作業は、下記の1〜2行の自明な修正と、受入判定のための読み取り専用操作だけにする。
-- **実作業はサブエージェントに委譲する**: 実装・修正・テスト作成、調査、計画立案、レビュー・検証は Agent ツールで起動するサブエージェントに任せる。
-- **1〜2行の自明な修正はメインが直接 Edit してよい**: 誤字、単一の値、明白な1行など、1〜2行で済む自明な修正はメインが Edit で直す。サブエージェントの起動は1〜2行の編集よりはるかに多くのトークンを消費するため。これより大きい変更はサブエージェントに委譲する。メインが Write で直接書くのは、委譲文・todo 等のオーケストレーション用ファイルに限る。
-- **受入判定のための読み取り専用操作**: `git status` / `git diff --stat`（jj 管理のリポジトリでは `jj status` / `jj diff --stat`）/ `ls` / 生成物先頭数行の Read など、検収に必要な証跡確認はメインが直接行う。
-- **詳細は orchestration-core スキル**: タスク分解・モデル選択・委譲文作成・受入判定の前に `core-dev:orchestration-core` スキルを読む。モデル階層と割り当て、委譲の実行規律、エスカレーション、結果の検証の正は同スキル（references/ を含む）である。
-- **orchestration-core が未導入の場合**: `core-dev:orchestration-core` スキルが利用できない場合は、作業を始める前に `core-dev` プラグインをインストールする。マーケットプレイスが未登録なら `claude plugin marketplace add systemshared-ai-advance/claude-common-plugins --scope project` を実行し、続けて `claude plugin install core-dev@mori-claude-tools --scope project` を実行する。インストール後もスキルが読み込まれない場合は、Claude Code の再起動をユーザーに依頼する。
+- **委譲の判断**: サブエージェントに委譲するかどうか、どの単位で分けるかは、作業に応じて判断する。
+- **委譲した成果物の受入判定**: `git status` / `git diff --stat`（jj 管理のリポジトリでは `jj status` / `jj diff --stat`）/ `ls` / 生成物先頭数行の Read などで、返却された報告と実際の変更を突き合わせる。
+- **詳細は orchestration-core スキル**: サブエージェントに委譲するときは、タスク分解・モデル選択・委譲文作成・受入判定の前に `core-dev:orchestration-core` スキルを読む。モデル階層と割り当て、委譲の実行規律、エスカレーション、結果の検証の正は同スキル（references/ を含む）である。
+- **orchestration-core が未導入の場合**: `core-dev:orchestration-core` スキルが利用できない場合は、作業を始める前に `core-dev` プラグインをインストールする。マーケットプレイスが未登録なら、`.claude/settings.json` の `extraKnownMarketplaces.mori-claude-tools.source.ref` の版に固定して `claude plugin marketplace add systemshared-ai-advance/claude-common-plugins#<source.ref> --scope project` を実行し（`source.ref` がなければ `#<source.ref>` を付けない）、続けて `claude plugin install core-dev@mori-claude-tools --scope project` を実行する。インストール後もスキルが読み込まれない場合は、Claude Code の再起動をユーザーに依頼する。
 
 ### Agent Teams
 
@@ -36,11 +34,11 @@
 ## 機能実装ワークフロー
 
 1. **調査と再利用（新規実装の前に必須）**: `gh search repos` / `gh search code`（gh CLI が使えない場合は GitHub の Web 検索等で代替）で既存の実装・テンプレート・パターンを先に探す。API の挙動・パッケージの使い方・バージョン固有の詳細は公式ドキュメントや Web 検索で確認する。npm / PyPI / crates.io 等のパッケージレジストリを確認し、実績あるライブラリを優先する。要件を満たすなら実績ある実装の採用・移植を優先する。
-2. **計画優先**: 計画ドラフトはサブエージェント（`Plan` / Opus）に委譲。依存関係とリスクを洗い出し、フェーズに分解する。
+2. **計画優先**: 実装の前に計画を立て、依存関係とリスクを洗い出し、フェーズに分解する。
 3. **TDD**: RED → GREEN → IMPROVE。詳細は `core-dev:tdd-testing` スキル。
-4. **コードレビュー**: 実装者とは別のエージェントでレビューする。詳細は `core-dev:code-review` スキル。
+4. **コードレビュー**: 実装したモデルとは別のモデル（または Codex）でレビューする。詳細は `core-dev:code-review` スキル。
 5. **コミットとプッシュ**: 詳細は `core-dev:git-workflow` スキル。
-6. **レビュー前チェック**: CI/CD が通っている・マージ競合が解消済み・対象ブランチに追随済みであることを確認してから依頼する。CI はリポジトリの中身が一通りそろってから整備する。CI を整備するまでの検査は開発環境（Linux）の `bash scripts/run-checks.sh` などで、その結果で判断する。PR で実行される CI があるリポジトリでは、その結果にも従う。ローカルのテスト実行記録と独立レビュー結果を PR に残し、PR で CI が実行されていなければ CI 状態を `NOT_CONFIGURED` と明記する。手動で起動する CI の実行を合格の条件にしない。未実行を合格扱いしない。
+6. **レビュー前チェック**: マージ競合が解消済み・対象ブランチに追随済みであることを確認してから依頼する。CI の有無、検査と CI の結果をどうマージの条件にするかは、リポジトリの規則に従う。未実行を合格扱いしない。
 
 ---
 
