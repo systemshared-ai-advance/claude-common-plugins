@@ -1,6 +1,6 @@
 ---
 name: issue-launch
-description: 人間が起動した監督の（親）セッションが、ai:ready の Issue ごとに子のクラウドセッションを固定の指示で 1 件ずつ起動し、子の結果を確かめる手順（ワーカープールがセッションを起動できるまでの暫定の起動。claude-common-plugins#8 の決定 D4）。起動の前の確認、固定の指示の文面、子の完了の後の確認、止まったときの扱いを定める。ロック claude/active-work は使わない。「ai:ready の Issue を子のセッションで進めて」「次の Issue を起動して」「Issue #N を子のセッションに渡して」と言われた時に使用する。子のセッション自身の作業には使用不可 — repo-workflow:issue-to-pr と repo-workflow:pr-handoff を使用すること。
+description: 人間が起動した監督の（親）セッションが、ai:ready の Issue ごとに子のクラウドセッションを固定の指示で 1 件ずつ起動し、子の結果を確かめる手順。起動の前の確認、固定の指示の文面、子の完了の後の確認、止まったときの扱いを定める。ロック claude/active-work は使わない。「ai:ready の Issue を子のセッションで進めて」「次の Issue を起動して」「Issue #N を子のセッションに渡して」と言われた時に使用する。子のセッション自身の作業には使用不可 — repo-workflow:issue-to-pr と repo-workflow:pr-handoff を使用すること。
 argument-hint: "<owner/name> [<issue番号>]"
 ---
 

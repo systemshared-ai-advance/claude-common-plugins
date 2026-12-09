@@ -1,6 +1,6 @@
 ---
 name: issue-pickup
-description: 【凍結】新しい作業には使わない。ワーカープールへの移行で削除する（claude-common-plugins#8 の決定 D4）。Issue への着手は repo-workflow:issue-launch（親セッションが子のクラウドセッションを 1 件ずつ起動する）か、対話の repo-workflow:issue-to-pr と repo-workflow:pr-handoff で行う。scripts/pickup.sh も凍結し、使ってよいのは親セッションが次の Issue を選ぶための pickup.sh queue（読み取りだけ）に限る。2.0（plugin_sha からの merge-pr.sh と pickup.sh の取得）と 2.0.1（pre_check_commands）は、ほかのスキルが参照する手順として引き続き有効である。以前の内容: ai:ready を起点とするスケジュールタスク（自動着手）の無人実行が従う手順（ロック、キュー、着手、Draft PR、develop へのマージ）。対話で 1 件の Issue を実装するときには使用不可 — repo-workflow:issue-to-pr を使用すること。
+description: 【凍結】新しい作業には使わない。Issue への着手は repo-workflow:issue-launch（親セッションが子のクラウドセッションを 1 件ずつ起動する）か、対話の repo-workflow:issue-to-pr と repo-workflow:pr-handoff で行う。scripts/pickup.sh も凍結し、使ってよいのは親セッションが次の Issue を選ぶための pickup.sh queue（読み取りだけ）に限る。2.0（plugin_sha からの merge-pr.sh と pickup.sh の取得）と 2.0.1（pre_check_commands）は、ほかのスキルが参照する手順として有効である。対話で 1 件の Issue を実装するときには使用不可 — repo-workflow:issue-to-pr を使用すること。
 ---
 
 # 自動着手の手順書（issue-pickup）
