@@ -1,6 +1,6 @@
 ---
 name: release-prep
-description: リリース準備として、リリースブランチの作成、CHANGELOG エントリの追記（バージョンは見出しにのみ存在する）、受入テスト手順書の作成、develop 宛てのリリース PR の作成と develop へのマージ、後続の develop -> main PR 用の Closes 一覧と人間が確認する変更の一覧の作成を行う。「リリース準備をして」「vX.Y.Z のリリース PR を作って」「リリースに含まれる Issue を集めて」と言われた時に使用する。
+description: リリース準備として、リリースブランチの作成、CHANGELOG エントリの追記（バージョンは見出しにのみ存在する）、受入テスト手順書の作成、develop 宛てのリリース PR の作成と develop へのマージ、後続の develop -> main PR 用の Closes 一覧と人間が確認する変更の一覧の作成、人間が頼んだときの develop -> main PR の作成を行う。「リリース準備をして」「vX.Y.Z のリリース PR を作って」「リリースに含まれる Issue を集めて」「develop -> main の PR を作って」と言われた時に使用する。
 argument-hint: "<X.Y.Z またはバンプ種別>"
 ---
 
@@ -29,7 +29,7 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 3. **CHANGELOG エントリ**: `docs/CHANGELOG.md` のアンカー行（`<!-- 新しいエントリはこの行の直下に追加 -->`）の直下に、`## [X.Y.Z] - YYYY-MM-DD` の見出しで直接追記する。既存エントリの書式（`### 追加` / `### 変更` / `### 修正`）に従い、`core-dev:changelog-commit` の記載ルールに沿って機能単位で簡潔に書く。内容は、前回のリリース以降に `develop` へマージされた PR（下の Closes 一覧の手順 1〜2 で集めたもの）から作る。`package.json` やその他のバージョンファイルは作らない。
 4. **受入テスト手順書**: `docs/acceptance/vX.Y.Z.md` を `docs/acceptance/README.md` の書式で作る。`X.Y.Z` は CHANGELOG に追記した見出しのバージョンと一致させる。このリリースに含まれる Issue の AC ごとに、手順・期待結果・判定欄（未実施）を持つブロックを置く。実施は人間がテスト環境で行う。Claude は実施しない。
 5. **コミットと push**: CHANGELOG と受入テスト手順書を意味のある単位でコミットし（メッセージは `<type>: <description>`）、`git push -u origin claude/release-vX.Y.Z` で push する。
-6. **リリース PR**: 手順書をコミットした後に、base が `develop` の Draft PR を、GitHub MCP の `create_pull_request`（`draft=true`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>` で作る（ローカルでは `gh pr create --draft --base develop` でもよい）。PR 本文の「受入テスト手順書」節に `docs/acceptance/vX.Y.Z.md` へのリンクを書く。CI 状態の書き方は `repo-workflow:pr-handoff` と同じ。人間に `ci.yml` の手動実行を依頼しない。
+6. **リリース PR**: 手順書をコミットした後に、base が `develop` の Draft PR を、GitHub MCP の `create_pull_request`（`draft=true`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>` で作る（ローカルでは `gh pr create --draft --base develop` でもよい）。本文の節の名前と順は `repo-workflow:pr-handoff` の手順 7 と同じで、`docs/acceptance/vX.Y.Z.md` へのリンクは「人間が見るべき点」に書く。紐付く Issue がないため、手順 1〜6 の成果物の確認項目を「受入基準の判定」の表に AC として書く（リポジトリの規則の 3.1 の手順 5）。CI 状態の書き方は `repo-workflow:pr-handoff` と同じ。人間に `ci.yml` の手動実行を依頼しない。
 7. **`develop` へのマージ**: `repo-workflow:pr-handoff` の手順（`repository-workflow.md` 3.1）でリリース PR を `develop` へマージする。条件を満たさなければマージせずに止まる。受入テストは、`develop` -> `main` の前に人間が実施する。Claude は受入テストを実施しない。
 
 ## Closes 一覧と人間が確認する変更の一覧（後続の `develop` -> `main` PR 用）
@@ -39,22 +39,23 @@ GitHub は `Closes` を `main` に届いたときだけ働かせるため、`dev
 1. 直近の `main` へのマージ日時を求める。`gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=main&per_page=100" --jq '.[] | select(.merged_at != null) | [.number, .merged_at] | @tsv'`（ローカルでは `gh pr list --base main --state merged --json number,mergedAt --limit 20` でもよい）の結果から `merged_at` が最大のものを取る。結果が空（初回リリース）の場合は日時を使わず、`git log refs/remotes/origin/main..refs/remotes/origin/develop` の範囲を対象とする（手順 1 で両方を取得済み）。
 2. その日時より後に `develop` へマージされた PR を集める。`gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page=100" --jq '.[] | select(.merged_at != null) | {number, title, body, head: .head.ref, merged_at}'` の結果のうち、`merged_at` が `main` へのマージ日時より後のものを使う（ローカルでは `gh pr list --base develop --state merged --search "merged:>=<日時>" --json number,title,body,headRefName,mergedAt,closingIssuesReferences --limit 200` でもよい。`merged:>=` は境界を含むため、`mergedAt` で再確認し、`main` へのマージ日時以前のものは除く）。
 3. Issue 番号は主に、各 PR 本文の `Closes` / `Fixes` / `Resolves` `#N` の行と、`headRefName` の `claude/<n>-` から集める。ローカルの `gh pr list` で取得したときの `closingIssuesReferences` は補助とする（GraphQL だけの項目で、デフォルトブランチ以外が base の PR では通常空になる）。重複を除き、リリース PR 自身は対象に含めない。
-4. 次の形式で出力する。PR 本文に貼れる形にし、Issue 番号ごとに由来の PR 番号を併記する。
+4. 次の形式で出力する。PR 本文の「含まれる Issue」に貼れる形にし、Issue 番号ごとに由来の PR 番号と行ったことを同じ行に併記する。
 
 ```
-Closes #12
-Closes #15
+Closes #12（#21: 行ったこと）
+Closes #15（#24: 行ったこと）
 ```
 
 5. Issue 番号を持たない PR があれば、一覧とは別に「Issue 未紐付けの PR」として報告する。推測で Issue 番号を補わない。
-6. 「main へのマージ前に人間が確認する変更」の一覧を作る。手順 2 の PR ごとに、本文の同名の節を読み、`gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files?per_page=100" --jq '.[] | [.filename, (.previous_filename // "")] | @tsv'`（ローカルでは `gh pr view <n> --json files` でもよい）のファイル一覧と突き合わせる（名前を変えたファイルは元の名前も見る）。`.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に当たるファイルを、PR 番号ごとに次の形式で出力する。本文の節にない、または食い違うファイルは、そのことを併記する。どの PR にもなければ「なし」と書く。
+6. `main` へのマージ前に人間が確かめる変更の一覧を作る。手順 2 の PR ごとに、本文の「人間が見るべき点」を読み、`gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files?per_page=100" --jq '.[] | [.filename, (.previous_filename // "")] | @tsv'`（ローカルでは `gh pr view <n> --json files` でもよい）のファイル一覧と突き合わせる（名前を変えたファイルは元の名前も見る）。`.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に当たる変更を、何をする変更か（ファイルのパスの一覧ではない）で、1 行に 1 件ずつ、PR 番号を添えて次の形式で出力する。本文の節に書かれていない、または本文と食い違う変更は、差分を読んで内容を書き、そのことを併記する。どの PR にもなければ「なし」と書く。
 
 ```
-#21: .claude/rules/repository-workflow.md, CLAUDE.md
-#24: .github/workflows/ci.yml（PR 本文の節に記載なし）
+#21: develop へのマージの条件を CI から開発環境の検査に変えた
+#24: ci.yml に pull_request のトリガーを足した（PR 本文の「人間が見るべき点」に記載なし）
 ```
 
-7. 一覧はリリース PR の本文（人間が `develop` -> `main` の PR を作るときに使う）または報告に添える。リリース PR の作成後に `develop` へマージされた PR は一覧に入らないため、人間が `develop` -> `main` の PR を作る時点で、手順 1〜6 をやり直して一覧を再生成する。`develop` -> `main` の PR は、人間が作成してマージする。
+7. リリース PR を作るときは、一覧を報告に添える。リリース PR の作成後に `develop` へマージされた PR は一覧に入らないため、`develop` -> `main` の PR を作る時点で、手順 1〜6 をやり直して一覧を作り直す。
+8. `develop` -> `main` の PR は、人間が頼んだときに Claude が作る（人間が自分で作ってもよい）。head は `develop`、base は `main` で、Draft にしない（GitHub MCP の `create_pull_request`（`draft=false`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>`）。本文の節の名前と順は、リポジトリの規則（`repository-workflow.md` の第4節と 4.1）と `.github/PULL_REQUEST_TEMPLATE.md` に従う。手順 4 の一覧を「含まれる Issue」に、手順 6 の一覧を確かめる内容として「人間が見るべき点」に書く。検査の記録には、`develop` の先頭で手順 1 と同じく実行した `bash scripts/run-checks.sh` の結果（PASS / FAIL、コミット、時刻）を書く。`develop` の先頭が変わったときは、新しい先頭で実行し直し、一覧と記録を書き直す。マージは人間が行い、Claude はマージしない。
 
 ## してはいけないこと
 

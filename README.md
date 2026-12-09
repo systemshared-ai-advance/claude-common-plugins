@@ -87,7 +87,7 @@
 | --- | --- |
 | `repo-workflow:issue-to-pr` | Issue の着手条件を確かめ、実装・テスト・独立レビューを行い、base が develop の Draft PR を作り、`repo-workflow:pr-handoff` へ進める |
 | `repo-workflow:pr-handoff` | PR の差分・テスト証跡・独立レビューを確かめ、本文を必須項目にそろえて Ready にし、条件を満たせば `merge-pr.sh` で develop へマージする |
-| `repo-workflow:release-prep` | リリースブランチ、CHANGELOG、受入テスト手順書、develop 宛てのリリース PR、develop -> main の PR 用の Closes 一覧と人間が確認する変更の一覧を作る |
+| `repo-workflow:release-prep` | リリースブランチ、CHANGELOG、受入テスト手順書、develop 宛てのリリース PR、develop -> main の PR 用の Closes 一覧と人間が確認する変更の一覧を作り、人間が頼んだときは develop -> main の PR を作る（マージは人間が行う） |
 | `repo-workflow:issue-launch` | ワーカープールがセッションを起動できるまでの暫定の起動。人間が起動した親セッションが、`ai:ready` の Issue ごとに子のクラウドセッションを固定の指示で 1 件ずつ起動し、起動の前と子の完了の後に状態を確かめる。ロックは使わない（#8 D4） |
 | `repo-workflow:issue-pickup` | **凍結**。新しい作業には使わず、ワーカープールへの移行で削除する（#8 D4）。`scripts/pickup.sh` も凍結し、使ってよいのは親セッションが次の Issue を選ぶための `pickup.sh queue`（読み取りだけ）に限る。2.0（`plugin_sha` からのスクリプトの取得）と 2.0.1（`pre_check_commands`）は、ほかのスキルが参照する手順として引き続き有効 |
 
