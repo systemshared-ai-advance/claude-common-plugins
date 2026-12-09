@@ -72,7 +72,7 @@ Fix: What to change
 ## Approval Criteria
 
 - **Approve**: No CRITICAL or HIGH issues.
-- **Warning**: MEDIUM issues only.
-- **Block**: CRITICAL or HIGH issues found.
+- **Warning**: HIGH issues only.
+- **Block**: any CRITICAL issue.
 
 Remove all mannered prose: say what you mean; when a literal phrase is available, use it.

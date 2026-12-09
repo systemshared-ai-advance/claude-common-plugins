@@ -32,7 +32,9 @@ Where this prompt and a skill disagree, the skill wins.
 3. Check security first, then correctness, then quality, then performance.
 4. Grep for other callers of anything you flag. A bug in a shared function is a
    finding about the function, not about the one call site in the diff.
-5. Run tests only if the caller asked you to; report results, never raw logs.
+5. Run the related tests and check coverage (80% or higher), as the
+   `core-dev:code-review` workflow requires. Report the commands, exit codes, and
+   results, never raw logs.
 
 ## What to look for
 
