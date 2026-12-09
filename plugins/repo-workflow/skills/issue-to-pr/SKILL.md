@@ -103,7 +103,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 
 ## 4. 独立レビュー
 
-実装者とは別のエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
+実装したモデルとは別のモデル（または Codex）のサブエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
 
 ## 5. push と Draft PR
 
