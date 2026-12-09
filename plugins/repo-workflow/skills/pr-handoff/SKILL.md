@@ -57,7 +57,7 @@ CI 状態は、PR の先頭コミットに対する `ci.yml` の Windows と mac
 | `UNKNOWN` | 実行中、または確認できない |
 | `NOT_CONFIGURED` | PR の先頭コミットに対して実行していない（既定） |
 
-合格として扱うのは `PASS` だけ。`NOT_CONFIGURED` は不合格ではなく未実行を表し、`develop` へのマージを止めない。CI はリポジトリの中身が一通りそろってから整備する方針である。CI を整備していないリポジトリ（`ci.yml` がない、または手動の起動だけ）では、CI 状態は `NOT_CONFIGURED` が通常の値で、合否は開発環境の検査（手順 4 と、`develop` の先頭での `bash scripts/run-checks.sh`）で判断する。CI 状態の 2 行（`CI 状態（Windows）:`、`CI 状態（macOS）:`）は、行の形を変えずに書く。人間に `ci.yml` の手動実行を依頼しない。
+合格として扱うのは `PASS` だけ。`NOT_CONFIGURED` は不合格ではなく未実行を表し、`develop` へのマージを止めない（規則が H に対する CI の自動実行の成功を求めるリポジトリでは、手順 6 のとおり規則に従う）。CI はリポジトリの中身が一通りそろってから整備する方針である。CI を整備していないリポジトリ（`ci.yml` がない、または手動の起動だけ）では、CI 状態は `NOT_CONFIGURED` が通常の値で、合否は開発環境の検査（手順 4 と、`develop` の先頭での `bash scripts/run-checks.sh`）で判断する。CI 状態の 2 行（`CI 状態（Windows）:`、`CI 状態（macOS）:`）は、行の形を変えずに書く。人間に `ci.yml` の手動実行を依頼しない。
 
 ## Ready for review
 
