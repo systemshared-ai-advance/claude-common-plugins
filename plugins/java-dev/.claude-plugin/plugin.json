@@ -1,6 +1,6 @@
 {
   "name": "java-dev",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "displayName": "Java Development",
   "description": "Java, Spring Boot, Maven/Gradle and JUnit development conventions and reviewer agent",
   "author": { "name": "Mori" }
