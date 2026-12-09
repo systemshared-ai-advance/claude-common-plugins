@@ -12,7 +12,7 @@ argument-hint: "<owner/name> [<issue番号>]"
 
 ## 0. 守ること
 
-- スケジュールタスク（旧称 Routines）は使わない。`repo-workflow:issue-pickup` と `scripts/pickup.sh` は凍結している（D4 の (2)）。
+- 親と子は、スケジュールタスク（旧称 Routines）を作らず、トリガーを足さず、起動しない。規則が、事前に登録したスケジュールタスクを別の仕組み（ワーカープールなど）が API トリガーで起動することを認めるリポジトリでは、その起動は規則に従う。規則がそのリポジトリで親セッションによる起動を禁じるときは、この手順を使わない。`repo-workflow:issue-pickup` と `scripts/pickup.sh` は凍結している（D4 の (2)）。
 - ロック `refs/heads/claude/active-work` を使わない。`pickup.sh` の `acquire` と `release` を呼ばない。ロックの ref を作らず、更新せず、削除しない。古いロックが残っていても触れない（人間が扱う）。
 - 同時に動かす子は 1 件だけとする。前に起動した子の結果を 4 章で確かめるまで、次の子を起動しない。
 - 1 つの consumer のリポジトリで同時に動かす親セッションは 1 つだけとする。これを守るのは人間の責任である（親セッションどうしは互いを確かめる手段を持たない）。親は 1 章の 5 で、ほかの作業が動いている形跡がないことを確かめる。`develop` へのマージは、どの子でも `merge-pr.sh` が `develop` の先頭と PR の先頭を確かめてから行うため、2 つの子が重なってもマージは 1 件ずつになる（`reason=develop-moved` などで止まる）。
@@ -116,7 +116,7 @@ stop: 止まった手順と理由（マージしたときは none）
 
 1. **子の報告。** 3 章の手順 9 の 3 行があるか。`issue=` が起動した Issue 番号と一致するか。
 2. **PR の状態とラベル。** 報告の PR 番号 P について `gh api repos/{o}/{r}/pulls/<P>` を読み、`base.ref` が `develop`、`head.ref` が `claude/<n>-` で始まる、`head.sha` が報告の H と一致する、`merged`、`merge_commit_sha`、`labels[].name` を確かめる。報告に PR がないときは、1 章の 3 と同じ方法で、その Issue の `claude/<n>-` のブランチと Open の PR がないことを確かめる。Issue のラベル（`gh api repos/{o}/{r}/issues/<n>` の `labels[].name`）と `state` も読む。
-3. **「develop へのマージの記録」。** マージしたときは、PR 本文（`pulls/<P>` の `body`）の「develop へのマージの記録」に、証跡の行 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE` があり、H と D が報告の値と一致すること、変更した範囲の試験と `validate-repo.sh` の実行記録と独立レビューの判定と AC の判定があることを確かめる。Issue に「`develop` にマージした（<merge_sha>）」のコメントがあり、Issue が Open のままであること（`Closes` は `main` に届いたときに働く）を確かめる。
+3. **「develop へのマージの記録」。** マージしたときは、PR 本文（`pulls/<P>` の `body`）に、証跡の行 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE` があり、H と D が報告の値と一致すること、末尾の `<details>` の「develop へのマージの記録」に変更した範囲の試験と `validate-repo.sh` の実行記録と独立レビューの判定と AC の判定があることを確かめる。Issue に「`develop` にマージした（<merge_sha>）」のコメントがあり、Issue が Open のままであること（`Closes` は `main` に届いたときに働く）を確かめる。
 4. **判定。** 1〜3 の結果を次の表に当てはめる。上から順に見て、最初に当てはまる行を使う。
 
 | 子の結果 | 当てはまる条件 | 親が行うこと | 次の Issue を起動してよいか |

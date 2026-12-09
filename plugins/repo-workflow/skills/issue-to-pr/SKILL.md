@@ -77,7 +77,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 - 満たさなかった条件と、その根拠（ラベル名、既存ブランチ名、PR 番号など）
 - 必要な対応（例: write 以上の権限を持つ人が `ai:ready` を付ける、または Claude が `repository-workflow.md` 1.1 の条件を確認して付ける。write 以上の権限を持つ人が Issue を作り直す。既存 PR を引き継ぐか確認する）
 
-`repo-workflow:issue-launch` の子のセッション（親セッションが固定の指示で起動したもの）も、この 1 節と次の 2 節を自分で行う。親の確認を着手条件の確認の代わりにしない。ロック `claude/active-work` は使わない。
+`repo-workflow:issue-launch` の子のセッション（親セッションが固定の指示で起動したもの）と、リポジトリの規則が認める別の仕組み（ワーカープールによるスケジュールタスクの API 起動など）が人間の操作なしに起動したセッションも、この 1 節と次の 2 節を自分で行い、本書と `repo-workflow:pr-handoff` の手順を変えずに使う。親や起動した仕組みの確認を着手条件の確認の代わりにしない。ロック `claude/active-work` は使わない。
 
 既存のブランチまたは PR がある場合は、二重に実装しない。引き継ぐのは、人間がそれを指示したときだけ。
 作業中に `gate:blocked` または `ai:blocked` が付いたときも、そこで止めて報告する。
@@ -118,7 +118,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
    - main へのマージ前に人間が確認する変更（なければ「なし」）
 3. 未実行・未確認の項目を PASS と書かない。
 
-Draft PR を作った後は、`repo-workflow:pr-handoff` の手順で続ける。Ready への変更と `develop` へのマージは `repo-workflow:pr-handoff`（`repository-workflow.md` 3.1）で行い、条件を満たさなければマージせずに止まる。`repo-workflow:issue-launch` の子のセッションも、`repo-workflow:pr-handoff` で進め、最後に固定の指示の形式で親に報告する。
+Draft PR を作った後は、`repo-workflow:pr-handoff` の手順で続ける。Ready への変更と `develop` へのマージは `repo-workflow:pr-handoff`（`repository-workflow.md` 3.1）で行い、条件を満たさなければマージせずに止まる。`repo-workflow:issue-launch` の子のセッションも、`repo-workflow:pr-handoff` で進め、最後に固定の指示の形式で親に報告する。規則が認める別の仕組みが起動したセッションも、`repo-workflow:pr-handoff` で進める。
 
 ## してはいけないこと
 
