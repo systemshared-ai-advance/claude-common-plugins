@@ -1,6 +1,6 @@
 {
   "name": "docs",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "displayName": "Documentation",
   "description": "Technical documentation, Japanese technical writing, Markdown and Office document workflows",
   "author": { "name": "Mori" }

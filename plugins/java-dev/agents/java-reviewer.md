@@ -50,7 +50,7 @@ MEDIUM:   <file>:<line> - <issue> -> <fix>
 LOW:      <file>:<line> - <issue> -> <fix>
 ```
 
-If no issues are found at a severity, omit that section. End with one line: `APPROVE` (no CRITICAL/HIGH) or `BLOCK` (CRITICAL present).
+If no issues are found at a severity, omit that section. End with one line: `APPROVE` (no CRITICAL or HIGH), `APPROVE WITH WARNINGS` (HIGH only), or `BLOCK` (any CRITICAL).
 
 Remove all mannered prose: say what you mean; when a literal phrase is available, use it.
 

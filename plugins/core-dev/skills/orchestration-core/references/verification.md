@@ -36,7 +36,7 @@
 
 実装したモデルと同一のモデルに自己レビューさせない。自己レビューは見落としを再生産するだけで独立した検証にならない。
 
-- Claude 系が実装 → Codex がレビュー（通常は `/codex-brief-review`。Luna・effort high を保証する経路。文脈不要の高速チェックのみ `/codex:review`。こちらは `~/.codex/config.toml` の既定で動く。詳細は routing.md の Codex ゲート）。Codex 不可・リミット時は `core-dev:code-reviewer`（実装と別の Claude モデル）にフォールバックする（リミット回復は待たない。手動 ChatGPT へはフォールバックしない）。手動 ChatGPT レビュー（Astro Pro、`/codex-brief-review` 手順 4b）は、本番影響・セキュリティ・データ損失リスク・重要な計画書などテンポより品質を優先する対象にユーザー指示で選択する。
+- Claude 系が実装 → Codex がレビュー（通常は `/codex-brief-review`。Luna・effort high を保証する経路。文脈不要の高速チェックのみ `/codex:review`。こちらは `~/.codex/config.toml` の既定で動く。詳細は routing.md の Codex ゲート）。Codex 不可・リミット時は `core-dev:code-reviewer`（実装と別の Claude モデル）にフォールバックする（リミット回復は待たない。手動 ChatGPT へはフォールバックしない）。`core-dev:code-reviewer` の定義は `model: sonnet` のため、Sonnet が実装した成果物では Agent 呼び出しで `model: opus` を指定して起動する。Opus または Fable が実装した成果物では、既定の sonnet のままでモデル分離を満たす。手動 ChatGPT レビュー（Astro Pro、`/codex-brief-review` 手順 4b）は、本番影響・セキュリティ・データ損失リスク・重要な計画書などテンポより品質を優先する対象にユーザー指示で選択する。
 - メインはレビューを実施しない（受入判定のみ）。本番影響・セキュリティ・データ損失リスクを伴う変更や計画書等の重要ドキュメントは Codex をレビュアーとして優先し、最重要タスクは Fable にも検証させる。
 - 補助として組み込みの `/code-review`（別サブエージェントが差分をレビューする）と `/security-review` を併用してよい。Codex レビューの代替にはしない。
 
@@ -52,5 +52,5 @@ CRITICAL/HIGH は修正必須。MEDIUM は可能な範囲で対応する。LOW �
 
 1. 対象 worktree ディレクトリ内で `git clean -n`（dry-run）を先に実行し、削除対象を確認する。カレントディレクトリが対象 worktree であることを `pwd` で確認してから実行する。
 2. 一覧にユーザー作成ファイル・必要な成果物が含まれないことを確認してから、dry-run で確認したパスを明示して `git clean -f -- <確認済みパス>` を実行する。パス指定なしの `git clean -f` は使わない。必要ファイルが含まれる場合は先に退避する。
-3. メインの作業ツリーでは実行しない（worktree 限定）。`rm` は権限 deny のため使わない。誤ってメインツリーで `git clean` を実行すると、進行中の他エージェントの編集を巻き込んで消失させる恐れがあるため特に注意する。
+3. メインの作業ツリーでは実行しない（worktree 限定）。削除は確認済みパスを指定した `git clean` で行い、`rm` は使わない。誤ってメインツリーで `git clean` を実行すると、進行中の他エージェントの編集を巻き込んで消失させる恐れがあるため特に注意する。
 4. 掃除が完了したら worktree のパスとブランチ名をメインの記録から外し、以後の裏取りコマンドが誤って古い worktree を参照しないようにする。

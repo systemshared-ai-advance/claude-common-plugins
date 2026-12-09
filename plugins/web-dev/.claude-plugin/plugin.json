@@ -1,6 +1,6 @@
 {
   "name": "web-dev",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "Web Development (TypeScript)",
   "description": "TypeScript, React + Vite, Hono and Vitest development conventions and reviewer agent",
   "author": { "name": "Mori" }

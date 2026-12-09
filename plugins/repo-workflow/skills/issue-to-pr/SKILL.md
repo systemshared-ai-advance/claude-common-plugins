@@ -77,7 +77,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 - 満たさなかった条件と、その根拠（ラベル名、既存ブランチ名、PR 番号など）
 - 必要な対応（例: write 以上の権限を持つ人が `ai:ready` を付ける、または Claude が `repository-workflow.md` 1.1 の条件を確認して付ける。write 以上の権限を持つ人が Issue を作り直す。既存 PR を引き継ぐか確認する）
 
-`repo-workflow:issue-launch` の子のセッション（親セッションが固定の指示で起動したもの）も、この 1 節と次の 2 節を自分で行う。親の確認を着手条件の確認の代わりにしない。ロック `claude/active-work` は使わない。凍結した `repo-workflow:issue-pickup`（新しい作業には使わない）は、着手条件の確認とブランチの作成を自分で済ませてから本書を呼んでいた。
+`repo-workflow:issue-launch` の子のセッション（親セッションが固定の指示で起動したもの）も、この 1 節と次の 2 節を自分で行う。親の確認を着手条件の確認の代わりにしない。ロック `claude/active-work` は使わない。
 
 既存のブランチまたは PR がある場合は、二重に実装しない。引き継ぐのは、人間がそれを指示したときだけ。
 作業中に `gate:blocked` または `ai:blocked` が付いたときも、そこで止めて報告する。
@@ -103,7 +103,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 
 ## 4. 独立レビュー
 
-実装者とは別のエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
+実装したモデルとは別のモデル（または Codex）のサブエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
 
 ## 5. push と Draft PR
 

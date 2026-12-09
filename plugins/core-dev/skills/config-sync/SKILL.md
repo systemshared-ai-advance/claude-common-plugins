@@ -1,6 +1,6 @@
 ---
 name: config-sync
-description: HOME（~/.claude）・training-project-skills・claude-common-plugins・claude-dev-template の4拠点で CLAUDE.md / rules / skills / commands を同期するときに使用。いずれかの拠点でこれらを編集した後、または「同期して」「他のリポジトリにも反映」「config-sync」と言われた時に使用。対応表（references/sync-map.tsv）に載っていないファイルには使用不可 — 系統が別のため同期しない。
+description: 対応表（references/sync-map.tsv）を保守する人が、HOME（~/.claude）・training-project-skills・claude-common-plugins・claude-dev-template の4拠点で CLAUDE.md / rules / skills / commands を同期するときに使用。「config-sync」「4拠点を同期して」と言われた時に使用。チームの利用者が自分のリポジトリで作業するときには使用不可。対応表に載っていないファイルにも使用不可 — 系統が別のため同期しない。
 ---
 
 # config-sync

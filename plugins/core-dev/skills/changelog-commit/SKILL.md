@@ -315,8 +315,6 @@ Claude Code クラウドセッション（Claude Code on the web）ではブラ�
 - tag ジョブが、`package.json` と `docs/CHANGELOG.md` に当該バージョンが記載済みであること、および同名タグが未作成であることを検証する
 - GitHub Release の作成とビルドを同じ run 内で実行する（`GITHUB_TOKEN` でpushしたタグは `on: push` を起動しないため）
 
-SlideGen_AI はこの構成を実装済みである（tag ジョブあり。既存タグのビルドを再実行する `rebuild` 入力あり）。
-
 `release.yml` が上記に対応していない場合は、タグ作成を行わずに終了し、ローカル環境から次のコマンドでタグをpushするようユーザーに案内する（`<sha>` はpush済みのリリースコミット）:
 
 ```bash

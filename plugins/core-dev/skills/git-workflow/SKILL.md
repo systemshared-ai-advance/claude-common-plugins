@@ -31,4 +31,4 @@ Type: `feat` / `fix` / `refactor` / `docs` / `test` / `chore` / `perf` / `ci`
 ## VCS の選択
 
 - リポジトリに `.jj` ディレクトリがある場合は、git ではなく jujutsu（`jj` コマンド）で操作する（コミット、ブランチ、履歴確認、push 等）。
-- `.jj` がない場合は従来どおり git を使用する。
+- `.jj` がない場合は git を使用する。
