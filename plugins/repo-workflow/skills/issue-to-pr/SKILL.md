@@ -98,7 +98,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
    3. `bash scripts/validate-repo.sh` を実行する。
 
    全件の検査は、実装のまとまりが終わり、所有者が動作を確かめる前に、`develop` の先頭で 1 回実行する（所有者が対話のセッションで依頼したとき、`repo-workflow:release-prep` の手順 1）。
-4. `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れる場合は、変更したファイルを PR 本文の「main へのマージ前に人間が確認する変更」に書く（`repository-workflow.md` 第3節と 8 章）。`gate:needs-human` は付けず、ここで止まらない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く）。独立レビューでは `main` の版の `REVIEW.md`（`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として `git show <M>:REVIEW.md`）の確認項目を重点的に見る。
+4. `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れる場合は、変更の内容（何をする変更か。ファイルのパスの一覧ではない）を PR 本文の「人間が見るべき点」に 1 行に 1 件ずつ書く（`repository-workflow.md` 第3節と 8 章）。`gate:needs-human` は付けず、ここで止まらない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く）。独立レビューでは `main` の版の `REVIEW.md`（`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として `git show <M>:REVIEW.md`）の確認項目を重点的に見る。
 5. 意味のある単位でコミットする。メッセージは `<type>: <description>`（`CONTRIBUTING.md`）。
 
 ## 4. 独立レビュー
@@ -108,14 +108,15 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 ## 5. push と Draft PR
 
 1. 作業ブランチだけを push する。`main` と `develop` へは push しない。force push もしない。
-2. base が `develop` の Draft PR を、GitHub MCP の `create_pull_request`（`draft=true`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>` で作る（上の「GitHub の操作の手段」。ローカルのセッションでは `gh pr create --draft --base develop` でもよい）。本文は `.github/PULL_REQUEST_TEMPLATE.md` の節構成に従い、`.claude/rules/repository-workflow.md` の第3節の項目をすべて含める。
+2. base が `develop` の Draft PR を、GitHub MCP の `create_pull_request`（`draft=true`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>` で作る（上の「GitHub の操作の手段」。ローカルのセッションでは `gh pr create --draft --base develop` でもよい）。本文は、`.github/PULL_REQUEST_TEMPLATE.md` の節構成と、`.claude/rules/repository-workflow.md` の第3節の順と節の名前に従い、要点だけを書く（ファイルを 1 件ずつ説明しない）。
    - `Closes #<issue>`
-   - AC ごとの判定（根拠付き）
-   - 実行したテストコマンドと結果（PASS / FAIL / SKIPPED）
-   - CI 状態: Windows と macOS のどちらも `NOT_CONFIGURED`（値は `repo-workflow:pr-handoff` の手順 6 で確かめる。Claude は `ci.yml` を起動せず、人間に手動実行を依頼しない）。Windows / macOS での確認の要否と理由を書く
-   - 独立レビュー結果
-   - 未解決リスクと、人間の判断が必要な点
-   - main へのマージ前に人間が確認する変更（なければ「なし」）
+   - 「変更の要点」: 何をなぜ変えたかを数個の箇条書きで書く
+   - 「人間が見るべき点」: 判断が要る点、未解決のリスク、3 節の手順 4 の変更の内容、SKIPPED にした AC、Windows / macOS での確認が要るときはその理由を、1 行に 1 件ずつ書く（なければ「なし」）
+   - 「受入基準の判定」: AC、判定（PASS / FAIL / SKIPPED）、根拠（1 行）の表
+   - 「検査とレビュー」: 3 節の手順 3 の変更した範囲の試験と `bash scripts/validate-repo.sh` の結果（PASS / FAIL と対象コミット）、4 節の独立レビューの判定（対応していない指摘があればその件数）
+   - 規則がリポジトリごとの節を定めるときは、その節
+   - 機械が読む行: CI 状態の 2 行（`CI 状態（Windows）:`、`CI 状態（macOS）:`。どちらも `NOT_CONFIGURED` で作り、値は `repo-workflow:pr-handoff` の手順 6 で確かめる。Claude は `ci.yml` を起動せず、人間に手動実行を依頼しない）。証跡の行は `repo-workflow:pr-handoff` の手順 7 で書く
+   - 末尾の閉じた `<details>`: AC ごとの根拠の詳細、検証のコマンド、独立レビューの指摘と対応
 3. 未実行・未確認の項目を PASS と書かない。
 
 Draft PR を作った後は、`repo-workflow:pr-handoff` の手順で続ける。Ready への変更と `develop` へのマージは `repo-workflow:pr-handoff`（`repository-workflow.md` 3.1）で行い、条件を満たさなければマージせずに止まる。`repo-workflow:issue-launch` の子のセッションも、`repo-workflow:pr-handoff` で進め、最後に固定の指示の形式で親に報告する。規則が認める別の仕組みが起動したセッションも、`repo-workflow:pr-handoff` で進める。
