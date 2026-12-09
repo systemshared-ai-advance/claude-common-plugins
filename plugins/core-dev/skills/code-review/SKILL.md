@@ -29,8 +29,8 @@ description: コードを書いた／変更した直後、共有ブランチへ�
 1. `git diff` で変更を把握する。
 2. セキュリティチェックリストを先に確認する（`core-dev:security-check` スキル）。
 3. コード品質チェックリストを確認する（`core-dev:coding-standards` スキル）。
-4. 関連テストを実行する。
-5. カバレッジ 80%+ を確認する。
+4. 関連テストがある場合は実行する。実行できなければ理由を報告する。
+5. 新規コードのカバレッジが 80% 以上であることを確認する。
 6. 実装したモデルとは別のモデルで詳細レビューを行う。
 
 ## よく捕まえる問題
@@ -44,6 +44,8 @@ description: コードを書いた／変更した直後、共有ブランチへ�
 - **承認**: CRITICAL / HIGH なし
 - **警告付き**: HIGH のみ（注意してマージ）
 - **ブロック**: CRITICAL あり
+
+`repo-workflow:pr-handoff` などが `VERDICT:` の行を求めるときは、CRITICAL も HIGH も残っていない場合だけ `VERDICT: APPROVE` とし、HIGH が 1 件でも残れば `VERDICT: REQUEST_CHANGES` とする。警告付きの承認（`APPROVE WITH WARNINGS`）は人間向けの判定であり、`VERDICT: APPROVE` や証跡の `review=APPROVE` には書かない。
 
 ## Pre-Review Requirements
 

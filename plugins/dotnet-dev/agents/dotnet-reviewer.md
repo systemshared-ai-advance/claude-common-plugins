@@ -71,8 +71,6 @@ Fix: What to change
 
 ## Approval Criteria
 
-- **Approve**: No CRITICAL or HIGH issues.
-- **Warning**: HIGH issues only.
-- **Block**: any CRITICAL issue.
+End with one line: `APPROVE` (no CRITICAL or HIGH), `APPROVE WITH WARNINGS` (HIGH only), or `BLOCK` (any CRITICAL).
 
 Remove all mannered prose: say what you mean; when a literal phrase is available, use it.
