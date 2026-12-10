@@ -290,6 +290,12 @@ class Handwritten(Base):
                 self.assertIn("b.html: the output path exists and is not a file", err)
                 self.assertEqual(sorted(os.listdir(self.root)), ["a.doc.yaml", "b.doc.yaml", "b.html"])
 
+    def test_failed_write_removes_the_temporary_file(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        with mock.patch("docgen.os.replace", side_effect=OSError("boom")), self.assertRaises(OSError):
+            self.run_cmd("build", self.root)
+        self.assertEqual(os.listdir(self.root), ["a.doc.yaml"])
+
     def test_replace_flag(self):
         self.write(self.FILES)
         self.assertEqual(self.run_cmd("build", "--replace-handwritten", self.root)[0], 0)
