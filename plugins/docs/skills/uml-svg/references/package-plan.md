@@ -15,7 +15,7 @@ UML パッケージ図の見た目（タブ付きの枠）を借り、中身の 
 | `migration_diagram(spec, path)` | 集約・移行。左に現状のパッケージ群、右に移行先、間を «move» でつなぐ。高さは自動 |
 | `STATUS` | 節の状態 → （塗り、破線、文字色、凡例の文言）。文言を変えたいときはここを書き換える |
 
-どちらも `diagsvg.Doc` の上に載っている。細部を変えたいときは `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/pkgplan.py` を作業ディレクトリへコピーして直す。
+どちらも `diagsvg.Doc` の上に載っている。細部を変えたいときは `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/` の `pkgplan.py` と `diagsvg.py` を両方とも作業ディレクトリへコピーして直す（`pkgplan.py` は `diagsvg` を import する）。直さないときは、SKILL.md のとおり `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams` を `sys.path` に追加して import する。
 生成例は `examples/package-plan/diagrams.py`、完成見本は `examples/package-plan/out/`。
 
 ### plan_diagram の spec

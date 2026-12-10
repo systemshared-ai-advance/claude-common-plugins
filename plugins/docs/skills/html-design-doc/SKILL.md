@@ -1,6 +1,6 @@
 ---
 name: html-design-doc
-description: 設計書（要件、決定記録、セキュリティ、未決事項、手順書、そのほかの設計文書）を、正本の `.doc.yaml` に表・箇条書き・図で書き、docsys の `docgen.py build` で HTML を生成する。「設計書を作って」「要件をまとめて」「決定記録を残して」「設計書を HTML で」と言われた時、既存の `.doc.yaml` か生成済みの設計書 HTML を直す時に使用。講義資料・配布資料・インタラクティブ版・Mermaid や PlantUML の図には使用不可 — `docs:html-handout` を使用すること。UML などの図の SVG を描く作業には使用不可 — `docs:uml-svg` を使用すること。スライドには使用不可 — `docs:frontend-slides` を使用すること。
+description: 設計書（要件、決定記録、セキュリティ、未決事項、手順書、そのほかの設計文書）を、正本の `.doc.yaml` に表・箇条書き・図で書き、docsys の `docgen.py build` で HTML を生成する。「設計書を作って」「要件をまとめて」「決定記録を残して」「設計書を HTML で」と言われた時、既存の `.doc.yaml` か生成済みの設計書 HTML を直す時に使用。設計書そのものは、Mermaid の図やインタラクティブ版を求められても常にこのスキルで作り、図は `docs:uml-svg` の SVG にする。設計書とは別の資料（講義資料・配布資料・インタラクティブ版）を明示的に求められた時は、その資料だけ `docs:html-handout` を使用すること。UML などの図の SVG を描く作業には使用不可 — `docs:uml-svg` を使用すること。スライドには使用不可 — `docs:frontend-slides` を使用すること。
 ---
 
 # html-design-doc
@@ -20,6 +20,7 @@ docsys の仕様（YAML のサブセット、スキーマ、ブロック、ID �
 | 図 | SVG のファイルを文書のディレクトリより下に置き、`figure` で取り込む。HTML に SVG を直接書かない |
 | 生成 | `docgen.py build` だけで作る。生成済み HTML を手で編集しない |
 | Markdown | 設計書を Markdown で書かない |
+| 担当 | 設計書そのものは常にこのスキルで作る。Mermaid や PlantUML を求められても図は `docs:uml-svg` の SVG にする。設計書とは別の資料（講義資料、配布資料、インタラクティブ版）を明示的に求められたときだけ、その資料を `docs:html-handout` で作る |
 
 ## 手順
 
