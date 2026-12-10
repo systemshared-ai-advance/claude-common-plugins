@@ -1,0 +1,56 @@
+import glob
+import json
+import os
+import unittest
+
+import yamlsub
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+class AcceptReject(unittest.TestCase):
+    def test_accept_fixtures(self):
+        files = sorted(glob.glob(os.path.join(HERE, "yaml", "accept", "*.yaml")))
+        self.assertGreaterEqual(len(files), 5)
+        for path in files:
+            with self.subTest(os.path.basename(path)):
+                value, _ = yamlsub.parse(read(path))
+                self.assertEqual(value, json.loads(read(path[:-5] + ".json")))
+
+    def test_reject_fixtures(self):
+        files = sorted(glob.glob(os.path.join(HERE, "yaml", "reject", "*.yaml")))
+        self.assertGreaterEqual(len(files), 10)
+        for path in files:
+            with self.subTest(os.path.basename(path)):
+                text = read(path)
+                expect = text.splitlines()[0].split("# expect: ", 1)[1]
+                with self.assertRaises(yamlsub.YamlError) as cm:
+                    yamlsub.parse(text)
+                self.assertIn(expect, str(cm.exception))
+
+
+class Behaviour(unittest.TestCase):
+    def test_scalars_are_strings(self):
+        value, _ = yamlsub.parse("a: 1\nb:\n  - true\n  - 2.5\n")
+        self.assertEqual(value, {"a": "1", "b": ["true", "2.5"]})
+
+    def test_line_numbers(self):
+        _, lines = yamlsub.parse("a: 1\n# c\nb:\n  - x\n  - k: v\n")
+        self.assertEqual(lines[("b", 1, "k")], 5)
+        self.assertEqual(lines[("b", 0)], 4)
+
+    def test_crlf_is_accepted(self):
+        self.assertEqual(yamlsub.parse("a: 1\r\nb: 2\r\n")[0], {"a": "1", "b": "2"})
+
+    def test_bom_is_rejected(self):
+        with self.assertRaises(yamlsub.YamlError):
+            yamlsub.parse("\ufeffa: 1\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

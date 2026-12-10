@@ -1,0 +1,2 @@
+# expect: anchor
+a: &x 1

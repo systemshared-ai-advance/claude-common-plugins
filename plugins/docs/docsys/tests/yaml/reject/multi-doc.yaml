@@ -1,0 +1,4 @@
+# expect: multiple documents
+a: 1
+---
+b: 2

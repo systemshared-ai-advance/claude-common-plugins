@@ -1,0 +1,11 @@
+# "- key: value" の列（同じ字下げの列と、より深い字下げの列）
+rows:
+- id: T-01
+  title: 脅威
+- id: T-02
+  title: 別の脅威
+items:
+  - name: a
+    tags: []
+  -
+    name: b

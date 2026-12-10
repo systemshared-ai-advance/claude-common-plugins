@@ -1,0 +1,2 @@
+# expect: flow sequence
+a: [x, y]
