@@ -72,6 +72,8 @@ class Rejects(unittest.TestCase):
         "style important": '<style>rect{opacity:0.5 !important}</style><rect/>',
         "style important no space": '<style>rect{opacity:0.5!important}</style><rect/>',
         "style empty value": '<style>rect{opacity:}</style><rect/>',
+        "style double quote": '<style>text{font-family:"A;opacity:0.5;color:blue"}</style><text>t</text>',
+        "style single quote": "<style>text{font-family:'A;opacity:0.5'}</style><text>t</text>",
     }
 
     def test_rejects(self):

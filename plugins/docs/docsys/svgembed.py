@@ -142,8 +142,9 @@ def _apply_style(root, css):
             if name not in ELEMENTS:
                 raise SvgError(f"<style> selector {name!r} is not an allowed element name")
         for decl in decls:
+            # An odd quote count means a ';' inside quotes split the declaration.
             if (len(decl) != 2 or decl[0].strip() not in PRESENTATION or not decl[1].strip()
-                    or BAD_STYLE_VALUE.search(decl[1])):
+                    or decl[1].count('"') % 2 or decl[1].count("'") % 2 or BAD_STYLE_VALUE.search(decl[1])):
                 raise SvgError(f"<style> declaration {':'.join(decl).strip()!r} is not allowed")
         for el in root.iter():
             if el.tag[len(SVG):] in names:
