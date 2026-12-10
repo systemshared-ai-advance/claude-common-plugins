@@ -189,13 +189,15 @@ class Check(Base):
 
 
 def link_dir(target, link):
-    """Create a directory symlink, or a junction on Windows without the symlink privilege."""
+    """Create a directory symlink, or a junction on Windows without the symlink privilege; return which."""
     try:
         os.symlink(target, link, target_is_directory=True)
+        return "symlink"
     except OSError:
         if os.name != "nt":
             raise unittest.SkipTest("SKIP: cannot create a directory link")
         subprocess.run(["cmd", "/c", "mklink", "/J", link, target], check=True, stdout=subprocess.DEVNULL)
+        return "junction"
 
 
 class Links(Base):
@@ -229,11 +231,14 @@ class Links(Base):
         self.addCleanup(shutil.rmtree, outside)
         with open(os.path.join(outside, "x.html"), "w", encoding="utf-8") as f:
             f.write("<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n")
-        link_dir(outside, os.path.join(self.root, "j"))
+        kind = link_dir(outside, os.path.join(self.root, "j"))
         code, err = self.run_cmd("check", self.root)
-        if os.name == "nt":
+        if kind == "junction":
             self.assertEqual(code, 1)
             self.assertIn("j/x.html: the HTML is a link or goes through a link", err)
+        else:
+            # os.walk does not descend into a directory symlink, so the HTML behind it is not seen.
+            self.assertEqual((code, err), (0, ""))
         try:
             os.symlink(os.path.join(outside, "missing.html"), os.path.join(self.root, "dangling.html"))
         except OSError as e:
@@ -274,6 +279,22 @@ class Handwritten(Base):
         code, err = self.run_cmd("check", self.root)
         self.assertEqual(code, 1)
         self.assertIn("hand-written HTML", err)
+
+    def test_output_that_is_a_directory_stops_before_any_write(self):
+        self.write({"a.doc.yaml": doc(section("note: x")), "b.doc.yaml": doc(section("note: y"))})
+        os.mkdir(os.path.join(self.root, "b.html"))
+        for replace in ([], ["--replace-handwritten"]):
+            with self.subTest(replace):
+                code, err = self.run_cmd("build", *replace, self.root)
+                self.assertEqual(code, 1)
+                self.assertIn("b.html: the output path exists and is not a file", err)
+                self.assertEqual(sorted(os.listdir(self.root)), ["a.doc.yaml", "b.doc.yaml", "b.html"])
+
+    def test_failed_write_removes_the_temporary_file(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        with mock.patch("docgen.os.replace", side_effect=OSError("boom")), self.assertRaises(OSError):
+            self.run_cmd("build", self.root)
+        self.assertEqual(os.listdir(self.root), ["a.doc.yaml"])
 
     def test_replace_flag(self):
         self.write(self.FILES)

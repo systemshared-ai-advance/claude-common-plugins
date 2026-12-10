@@ -91,6 +91,13 @@ class Phases(unittest.TestCase):
         self.assertEqual(check(self.S, {"n": "1", "s": "z"})[2], 5)
         self.assertEqual(check(self.S, {"n": "1", "s": "a" * 200})[2], 5)
 
+    def test_enum_tells_booleans_from_integers(self):
+        s = {"type": ["integer", "boolean"]}
+        self.assertEqual(check({**s, "enum": [True]}, "1")[2], 5)
+        self.assertEqual(check({**s, "enum": [1]}, "true")[2], 5)
+        self.assertEqual(check({**s, "enum": [True]}, "true")[1], [])
+        self.assertEqual(check({**s, "enum": [1]}, "1")[1], [])
+
     def test_uniform_constraints_last(self):
         s = {"type": "string"}
         self.assertEqual(check(s, "あ" * schemacheck.MAX_CHARS)[1], [])

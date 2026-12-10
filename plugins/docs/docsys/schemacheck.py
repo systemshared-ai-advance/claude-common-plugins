@@ -119,7 +119,7 @@ def validate(root, s, v, path, errs):
         if "maxLength" in s and len(v) > s["maxLength"]:
             errs.append((5, path, f"longer than {s['maxLength']} characters"))
         errs.extend((6, path, m) for m in uniform(v))
-    elif "enum" in s and v not in s["enum"]:
+    elif "enum" in s and not any(type(x) is type(v) and x == v for x in s["enum"]):
         errs.append((5, path, f"{v!r} is not one of {s['enum']}"))
     return v
 

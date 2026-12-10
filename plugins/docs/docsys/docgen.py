@@ -387,7 +387,9 @@ def owned(path):
 def build(root, replace):
     outputs, errors, _ = render_all(root)
     for path in sorted(outputs):
-        if os.path.lexists(path) and not replace and not owned(path):
+        if os.path.lexists(path) and not os.path.isfile(path):
+            errors.append(f"{rel(path, root)}: the output path exists and is not a file")
+        elif os.path.lexists(path) and not replace and not owned(path):
             errors.append(f"{rel(path, root)}: hand-written HTML exists; rerun with --replace-handwritten to replace it")
     if errors:
         print("\n".join(["build: NG"] + errors), file=sys.stderr)
@@ -395,9 +397,13 @@ def build(root, replace):
     # shortcut: a directory swapped between the checks and this write is not detected; docsys runs on trusted local checkouts.
     for path in sorted(outputs):
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".docsys-")
-        with os.fdopen(fd, "wb") as f:
-            f.write(outputs[path])
-        os.replace(tmp, path)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(outputs[path])
+            os.replace(tmp, path)
+        except BaseException:
+            os.unlink(tmp)
+            raise
     print(f"build: OK ({len(outputs)} document(s))")
     return 0
 

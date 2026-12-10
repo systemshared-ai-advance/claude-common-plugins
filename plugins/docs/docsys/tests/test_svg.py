@@ -65,6 +65,14 @@ class Rejects(unittest.TestCase):
         "style child": '<style><rect/></style>',
         "url upper case": '<rect fill="URL(http://example.com/x.svg#p)"/>',
         "css escape": '<rect fill="u\\72l(http://example.com/x.svg#p)"/>',
+        "cr in id": '<rect id="a&#13;"/>',
+        "ids differing in cr and lf": '<rect id="a&#xD;"/><circle id="a&#10;"/>',
+        "cr in text": '<text>a&#13;b</text>',
+        "cr in tail": '<g><rect/>a&#xd;</g>',
+        "style important": '<style>rect{opacity:0.5 !important}</style><rect/>',
+        "style important no space": '<style>rect{opacity:0.5!important}</style><rect/>',
+        "style empty value": '<style>rect{opacity:}</style><rect/>',
+        "style unterminated string": '<style>text{font-family:"A;opacity:0.5}</style><text>t</text>',
     }
 
     def test_rejects(self):
@@ -114,6 +122,16 @@ class Rewrites(unittest.TestCase):
         self.assertIn('<text x="1" font-family="&quot;A B&quot;,sans-serif">t</text>', out)
         self.assertIn('<rect fill="#fff">', out)
         self.assertIn('<circle r="1" fill="#fff">', out)
+
+    def test_style_semicolon_inside_a_string_does_not_split(self):
+        out = svgembed.embed(svg("<style>text{font-family:'X\"Y',\"A;opacity:0.5;font-family:B\",'C\"D'}</style>"
+                                 "<text>t</text>"), "f1-")
+        self.assertNotIn(' opacity="', out)
+        self.assertIn('font-family="\'X&quot;Y\',&quot;A;opacity:0.5;font-family:B&quot;,\'C&quot;D\'"', out)
+
+    def test_style_other_quote_inside_a_string(self):
+        out = svgembed.embed(svg('<style>text{font-family:"O\'Brien",sans-serif}</style><text>t</text>'), "f1-")
+        self.assertIn('font-family="&quot;O\'Brien&quot;,sans-serif"', out)
 
     def test_prefix_applies_to_ids_and_every_reference(self):
         out = svgembed.embed(svg(
