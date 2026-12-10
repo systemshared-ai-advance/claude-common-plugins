@@ -1,4 +1,4 @@
-# SVG 作図ルール（html-design-doc スキル）
+# SVG 作図ルール（html-handout スキル）
 
 このスキルで生成するHTMLドキュメントにおける、作図の既定手法（インラインSVGの直書き）のルールをまとめる。手順Aと手順Dの両方に適用する。手順D固有の規則（`.iv-figure` / `.iv-svg`、`--iv-svg-min`、文字サイズの計算）は `references/interactive-components.md` の「SVG図版」に従い、ここでは繰り返さない。
 

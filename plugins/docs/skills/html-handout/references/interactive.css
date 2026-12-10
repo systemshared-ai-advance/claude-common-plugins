@@ -1,5 +1,5 @@
 /* ============================================================
-   html-design-doc — 手順D interactive/visual layer
+   html-handout — 手順D interactive/visual layer
    The source page references it with <link rel="stylesheet"
    href="interactive.css"> after style.css; pack_doc.py inlines it.
    Light mode only. No external fonts, no @import, no url().
