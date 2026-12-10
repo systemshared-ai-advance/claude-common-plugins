@@ -50,6 +50,11 @@ class Loading(unittest.TestCase):
             with self.subTest(t), self.assertRaisesRegex(schemacheck.SchemaError, "enum"):
                 self.load({"type": t, "enum": [[]]})
 
+    def test_enum_needs_an_explicit_scalar_type(self):
+        with self.assertRaisesRegex(schemacheck.SchemaError, "enum"):
+            self.load({"enum": ["a"]})
+        self.load({"type": "string", "enum": ["a"]})
+
     def test_ref_with_trailing_newline_is_rejected(self):
         with self.assertRaises(schemacheck.SchemaError):
             self.load({"$ref": "#/$defs/a\n", "$defs": {"a": {"type": "string"}}})
@@ -101,6 +106,9 @@ class Phases(unittest.TestCase):
     def test_uniform_checks_keys_and_unicode_line_separators(self):
         self.assertEqual(check({"type": "string"}, "a\u2028b")[2], 6)
         self.assertEqual(check({"type": "string"}, "a\u2029b")[2], 6)
+        self.assertEqual(check({"type": "string"}, "a\x85b")[2], 6)
+        _, errs, phase = check({"type": "object"}, {"a": ["x" * 161]})
+        self.assertEqual((phase, errs[0][0]), (6, ("a", 0)))
         _, errs, phase = check({"type": "object"}, {"k" * 161: "v"})
         self.assertEqual((phase, errs[0][0]), (6, ("k" * 161,)))
 

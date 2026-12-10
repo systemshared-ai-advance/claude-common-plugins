@@ -49,6 +49,14 @@ class Rejects(unittest.TestCase):
         "style comment": '<style>/* x */rect{fill:red}</style>',
         "undefined ref": '<use href="#nope"/>',
         "foreign namespace": '<x:y xmlns:x="urn:x"/>',
+        "mask property": '<rect mask="image-set(\'#a\' 1x)"/>',
+        "mask element": '<mask id="m"><rect/></mask>',
+        "fill image": '<rect fill="image(\'#a\')"/>',
+        "fill keyword then url": '<rect id="a" fill="red url(#a)"/>',
+        "style image": '<style>rect{fill:image-set("x.png" 1x)}</style><rect/>',
+        "font url text": '<text font-family="url(x)">t</text>',
+        "transform url": '<rect transform="url(#a)"/>',
+        "empty ids": '<rect id=""/><circle id=""/>',
         "unterminated url": '<rect fill="url(http://example.com/x.svg#p"/>',
         "unterminated local url": '<rect id="p" fill="url(#p"/>',
         "url with fallback": '<rect id="p" fill="url(#p) url(http://x/y)"/>',
@@ -69,6 +77,23 @@ class Rejects(unittest.TestCase):
             svgembed.embed(b'<g xmlns="http://www.w3.org/2000/svg"><rect/></g>', "f1-")
         with self.assertRaisesRegex(svgembed.SvgError, "root element"):
             svgembed.embed(b'<style xmlns="http://www.w3.org/2000/svg">svg{fill:red}</style>', "f1-")
+
+    def test_utf16_without_bom_and_other_encodings_are_rejected(self):
+        body = svg("<rect/>").decode("utf-8")
+        for data in (body.encode("utf-16-le"), body.encode("utf-16-be"),
+                     ('<?xml version="1.0" encoding="ISO-8859-1"?>' + body).encode("utf-8")):
+            with self.assertRaises(svgembed.SvgError):
+                svgembed.embed(data, "f1-")
+        svgembed.embed(('<?xml version="1.0" encoding="UTF-8"?>' + body).encode("utf-8"), "f1-")
+
+    def test_skill_documents_the_new_import_route(self):
+        skill = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "uml-svg", "SKILL.md")
+        if not os.path.isfile(skill):
+            self.skipTest("SKIP: the uml-svg skill is not next to this copy of docsys")
+        with open(skill, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("`${CLAUDE_PLUGIN_ROOT}/docsys/diagrams` を `sys.path` に追加", text)
+        self.assertNotIn("skills/uml-svg/scripts/diagsvg.py` を作業ディレクトリへコピー", text)
 
     def test_utf16_is_rejected(self):
         data = '<?xml version="1.0" encoding="UTF-16"?>'.encode("utf-16") + svg("<rect/>").decode().encode("utf-16")

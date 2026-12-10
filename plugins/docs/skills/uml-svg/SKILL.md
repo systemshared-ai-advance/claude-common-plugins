@@ -47,7 +47,7 @@ description: UML 図（配置・コンポーネント・ステートマシン・
    - 日本語フォントが使えることを確認する（Linux: `fc-list :lang=ja`、Windows: メイリオ / 游ゴシックが通常入っている。Noto Sans CJK JP を推奨）。
    - `pip install cairosvg pillow` でレンダラを入れる。`--break-system-packages` は、それを要求する Linux ディストリビューションでのみ付ける。
    - Windows では cairosvg に cairo のランタイム DLL が必要。`import cairosvg` が失敗する場合は、利用できる別のレンダラ（`rsvg-convert`、Inkscape CLI の `inkscape --export-type=png`、ヘッドレスブラウザなど）で SVG を PNG に変換する。`compare.py` と `montage.py` は cairosvg が必要。
-   - `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/diagsvg.py` を作業ディレクトリへコピーするか、`${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts` を `sys.path` に追加する。
+   - `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams` を `sys.path` に追加して `diagsvg`（構成案の図は `pkgplan`）を import する。部品を直して使うときは、`${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/` の `diagsvg.py` と `pkgplan.py` を作業ディレクトリへコピーする。
 2. **分野ファイルを読む**：上の表に従う。
 3. **配置を決める**
    - **再現の場合**：キャンバスを元画像と同じピクセルサイズにする。元画像から、各要素の位置・大きさ・線の折れ点を読み取ってそのまま使う。

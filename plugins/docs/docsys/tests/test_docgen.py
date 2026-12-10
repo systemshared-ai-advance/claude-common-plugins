@@ -217,12 +217,30 @@ class Links(Base):
         self.addCleanup(shutil.rmtree, outside)
         shutil.copy(os.path.join(FIXTURES, "figures", "activity.svg"), outside)
         link_dir(outside, os.path.join(self.root, "j"))
-        for path in ("j/activity.svg", "j/../j/activity.svg"):
+        for path in ("j/activity.svg",):
             with self.subTest(path):
                 self.write({"a.doc.yaml": doc(section(f"figure:\n          svg: {path}\n          caption: c"))})
                 code, err = self.run_cmd("build", self.root)
                 self.assertEqual(code, 1)
                 self.assertIn("symbolic links and junctions are not allowed", err)
+
+    def test_orphan_html_through_a_link_is_ng_not_a_crash(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        with open(os.path.join(outside, "x.html"), "w", encoding="utf-8") as f:
+            f.write("<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n")
+        link_dir(outside, os.path.join(self.root, "j"))
+        code, err = self.run_cmd("check", self.root)
+        if os.name == "nt":
+            self.assertEqual(code, 1)
+            self.assertIn("j/x.html: the HTML is a link or goes through a link", err)
+        try:
+            os.symlink(os.path.join(outside, "missing.html"), os.path.join(self.root, "dangling.html"))
+        except OSError as e:
+            self.skipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+        code, err = self.run_cmd("check", self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("dangling.html: the HTML is a link or goes through a link", err)
 
     def test_output_symlink_is_not_followed(self):
         outside = tempfile.mkdtemp()
@@ -289,11 +307,33 @@ class Ids(Base):
         html = self.read("sub/b.html").decode("utf-8")
         self.assertIn('<a href="../a.html#intro">intro</a> <a href="../a.html#intro">a#intro</a> <a href="#here">here</a>', html)
 
-    def test_local_id_wins_over_another_document(self):
-        self.write({"a.doc.yaml": doc(section("note: x", sid="intro")),
-                    "b.doc.yaml": doc(section("note: \"[[intro]]\"", sid="intro"))})
+    def test_local_id_also_in_another_document_is_ambiguous(self):
+        err = self.errors({"a.doc.yaml": doc(section("note: x", sid="intro")),
+                           "b.doc.yaml": doc(section("note: \"[[intro]] [[b#intro]]\"", sid="intro"))})
+        self.assertIn("[[intro]]: ambiguous", err)
+        self.assertNotIn("[[b#intro]]", err)
+
+    def test_long_and_newline_file_names(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.write({"a" * 100 + ".doc.yaml": doc(section("note: x"))})
         self.assertEqual(self.run_cmd("build", self.root)[0], 0)
-        self.assertIn('<a href="#intro">intro</a>', self.read("b.html").decode("utf-8"))
+        self.assertEqual(self.run_cmd("build", self.root)[0], 0)
+        self.assertEqual(self.run_cmd("check", self.root)[0], 0)
+        names = ["b" * 101] + ([] if os.name == "nt" else ["c\n"])
+        for name in names:
+            with self.subTest(name):
+                self.root = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, self.root)
+                self.assertIn("document file names must match", self.errors({name + ".doc.yaml": doc(section("note: x"))}))
+
+    def test_code_in_headings(self):
+        self.write({"a.doc.yaml": doc(section("note: x")).replace("title: T", "title: \"`x` doc\"").replace("  - title: S", "  - title: \"`y` sec\"")})
+        self.assertEqual(self.run_cmd("build", self.root)[0], 0)
+        html = self.read("a.html").decode("utf-8")
+        self.assertIn("<h1><code>x</code> doc</h1>", html)
+        self.assertIn("<h2>1. <code>y</code> sec</h2>", html)
+        self.assertIn("<title>`x` doc</title>", html)
 
     def test_cross_document_href_is_encoded_and_relative(self):
         self.write({"d #%/a.doc.yaml": doc(section("note: x", sid="intro")),
@@ -383,9 +423,11 @@ class FigurePaths(Base):
 
     def test_outside_root(self):
         self.write({"x.svg": self.svg})
-        code, err = self.build_with("../x.svg")
-        self.assertEqual(code, 1)
-        self.assertIn("outside the document root", err)
+        for path in ("../x.svg", "img/../../x.svg", "./img/x.svg", "img//x.svg"):
+            with self.subTest(path):
+                code, err = self.build_with(path)
+                self.assertEqual(code, 1)
+                self.assertIn("'.', '..' and empty components are not allowed", err)
 
     def test_absolute_paths(self):
         for p in ("/etc/x.svg", "C:/x.svg", "c:\\\\x.svg", "img\\\\x.svg"):

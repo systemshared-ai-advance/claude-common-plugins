@@ -25,7 +25,7 @@ import yamlsub  # noqa: E402
 SUFFIX = ".doc.yaml"
 MARKER = "<!-- docsys:generated version={} source={} -->\n"
 MARKER_RE = re.compile(rb"<!-- docsys:generated version=[0-9A-Za-z.-]+ source=([A-Za-z0-9._-]+) -->\n")
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 RESERVED_IDS = re.compile(r"(toc|toc-toggle|main|sec-[0-9]+|f[0-9]+-.*)$")
 INLINE = re.compile(r"`([^`]+)`|\[\[([^\[\]]+)\]\]")
 
@@ -71,12 +71,18 @@ def rel(path, root):
 
 
 def no_links(path, root):
-    """True when path is inside root and no component from root down to path is a link or junction."""
+    """True when path is inside root and no component below root is a link or junction.
+
+    path must not contain '.' or '..' components."""
     inside = os.path.relpath(os.path.abspath(path), os.path.abspath(root))
     if inside == os.pardir or inside.startswith(os.pardir + os.sep) or os.path.isabs(inside):
         return False
-    expected = os.path.join(os.path.realpath(root), inside)
-    return os.path.normcase(os.path.realpath(path)) == os.path.normcase(expected)
+    cur = os.path.abspath(root)
+    for part in inside.split(os.sep):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur) or os.path.isjunction(cur):
+            return False
+    return True
 
 
 def discover(root):
@@ -112,8 +118,8 @@ class Doc:
         self.errors.append(f"{self.rel}:{self.lines.get(p, 1)}: {where + ': ' if where else ''}{msg}")
 
     def load(self):
-        if not NAME.match(self.name):
-            self.errors.append(f"{self.rel}:1: document file names must match [A-Za-z0-9][A-Za-z0-9._-]*.doc.yaml")
+        if not NAME.fullmatch(self.name):
+            self.errors.append(f"{self.rel}:1: document file names must match [A-Za-z0-9][A-Za-z0-9._-]{0,99}.doc.yaml")
             return
         if not no_links(self.path, self.root) or not no_links(self.html, self.root):
             self.errors.append(f"{self.rel}:1: the document or its HTML is a link or goes through a link")
@@ -151,7 +157,7 @@ class Doc:
                                                     value, at + (btype,), errs)
         if errs:
             first = min(e[0] for e in errs)
-            for _, path, msg in [e for e in errs if e[0] == first]:
+            for path, msg in dict.fromkeys((p, m) for ph, p, m in errs if ph == first):
                 self.error(path, msg)
             return
         self.data = data
@@ -182,6 +188,12 @@ def esc(s):
     return html.escape(s, quote=True)
 
 
+def code_only(text):
+    """Escape text and render `code` spans; [[ID]] stays plain text."""
+    parts = re.split(r"`([^`]+)`", text)
+    return "".join(f"<code>{esc(p)}</code>" if i % 2 else esc(p) for i, p in enumerate(parts))
+
+
 class Renderer:
     def __init__(self, doc, docs):
         self.doc, self.docs = doc, docs
@@ -198,8 +210,6 @@ class Renderer:
             if ident not in owners[0].ids:
                 self.doc.error(path, f"[[{target}]]: '{ident}' is not defined in '{name}'")
                 return esc(target)
-        elif ident in self.doc.ids:
-            owners = [self.doc]
         else:
             owners = [d for d in self.docs.values() if ident in d.ids]
             if len(owners) != 1:
@@ -251,7 +261,7 @@ class Renderer:
         if btype == "figure":
             return self.figure(value, path)
         if btype == "decision":
-            self.toc.append((value["id"], f"{value['id']} {value['title']}"))
+            self.toc.append((value["id"], f"{esc(value['id'])} {code_only(value['title'])}"))
             fields = "".join(f"<dt>{LABELS[k]}</dt><dd>{self.field(k, v, path + (k,))}</dd>\n"
                              for k, v in value.items() if k not in ("id", "title"))
             return (f'<section id="{esc(value["id"])}">\n<h3>{esc(value["id"])} {self.inline(value["title"], path + ("title",))}</h3>\n'
@@ -302,12 +312,12 @@ class Renderer:
                            for bi, b in enumerate(sec["blocks"]) for t, v in b.items())
             subs = self.toc[start:]
             del self.toc[start:]
-            title = f"{si + 1}. {esc(sec['title'])}"
+            title = f"{si + 1}. {code_only(sec['title'])}"
             self.toc.append((sid, title, subs))
             sections.append(f'<section id="{esc(sid)}">\n<h2>{title}</h2>\n{body}</section>\n')
         toc = "".join(
             f'<li><a href="#{esc(i)}">{t}</a>'
-            + ("<ul>" + "".join(f'<li><a href="#{esc(a)}">{esc(b)}</a></li>' for a, b in subs) + "</ul>" if subs else "")
+            + ("<ul>" + "".join(f'<li><a href="#{esc(a)}">{b}</a></li>' for a, b in subs) + "</ul>" if subs else "")
             + "</li>\n" for i, t, subs in self.toc)
         with open(os.path.join(HERE, "style.css"), encoding="utf-8") as f:
             css = f.read()
@@ -320,7 +330,7 @@ class Renderer:
                 + f"<title>{esc(d['title'])}</title>\n<style>\n{css}</style>\n</head>\n<body>\n"
                 + '<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>\n'
                 + f'<nav id="toc" aria-label="目次">\n<ul>\n{toc}</ul>\n</nav>\n<main id="main">\n'
-                + f"<h1>{esc(d['title'])}</h1>\n"
+                + f"<h1>{code_only(d['title'])}</h1>\n"
                 + f'<p class="meta">版 {esc(d["version"])} ／ ステータス {esc(d["status"])} ／ 日付 {esc(d["date"])}</p>\n'
                 + "".join(sections) + f"</main>\n<script>\n{js}</script>\n</body>\n</html>\n")
 
@@ -329,12 +339,10 @@ def svg_path(doc, value):
     """Return the absolute SVG path; ValueError for a path that is not allowed."""
     if "\\" in value or value.startswith("/") or re.match(r"[A-Za-z]:", value) or os.path.isabs(value):
         raise ValueError("absolute paths and backslashes are not allowed")
-    joined = os.path.join(os.path.dirname(doc.path), value)
-    full = os.path.normpath(joined)
-    inside = os.path.relpath(full, doc.root)
-    if inside == os.pardir or inside.startswith(os.pardir + os.sep):
-        raise ValueError("outside the document root")
-    if not no_links(joined, doc.root):
+    if any(part in ("", ".", "..") for part in value.split("/")):
+        raise ValueError("'.', '..' and empty components are not allowed; place figures below the document")
+    full = os.path.join(os.path.dirname(doc.path), *value.split("/"))
+    if not no_links(full, doc.root):
         raise ValueError("symbolic links and junctions are not allowed")
     if not os.path.isfile(full):
         raise ValueError("file not found")
@@ -367,7 +375,7 @@ def render_all(root):
 
 def generated_source(path):
     with open(path, "rb") as f:
-        m = MARKER_RE.match(f.read(300))
+        m = MARKER_RE.match(f.readline(1024))
     return m.group(1).decode("ascii") if m else None
 
 
@@ -384,6 +392,7 @@ def build(root, replace):
     if errors:
         print("\n".join(["build: NG"] + errors), file=sys.stderr)
         return 1
+    # shortcut: a directory swapped between the checks and this write is not detected; docsys runs on trusted local checkouts.
     for path in sorted(outputs):
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".docsys-")
         with os.fdopen(fd, "wb") as f:
@@ -405,6 +414,9 @@ def check(root):
                 errors.append(f"{rel(path, root)}: " + ("hand-written HTML; build with --replace-handwritten" if hand else "HTML is stale; run build"))
     sources = {d[:-len(SUFFIX)] + ".html" for d in discover(os.path.abspath(root))[0]}
     for path in htmls:
+        if not no_links(path, root):
+            errors.append(f"{rel(path, root)}: the HTML is a link or goes through a link")
+            continue
         src = generated_source(path)
         if src is None:
             continue

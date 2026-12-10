@@ -54,8 +54,8 @@ def _check(s, defs, refs, where):
     for t in types if isinstance(types, list) else [types]:
         if t not in TYPES:
             raise SchemaError(f"{where}: unsupported type {t!r}")
-    if "enum" in s and set(types if isinstance(types, list) else [types]) & {"object", "array"}:
-        raise SchemaError(f"{where}: enum is supported only on scalar types")
+    if "enum" in s and (not types or set(types if isinstance(types, list) else [types]) - {"string", "integer", "boolean"}):
+        raise SchemaError(f"{where}: enum needs an explicit scalar type")
     if "additionalProperties" in s and s["additionalProperties"] is not False:
         raise SchemaError(f"{where}: additionalProperties must be false")
     for key, sub in s.get("properties", {}).items():
@@ -106,7 +106,7 @@ def validate(root, s, v, path, errs):
             for key in v:
                 if key not in props:
                     errs.append((4, path + (key,), f"unknown key '{key}'"))
-        return {k: validate(root, props[k], x, path + (k,), errs) if k in props else x for k, x in v.items()}
+        return {k: validate(root, props.get(k, {}), x, path + (k,), errs) for k, x in v.items()}
     if kind == "array":
         if len(v) < s.get("minItems", 0):
             errs.append((4, path, f"needs at least {s['minItems']} item(s)"))
@@ -131,6 +131,6 @@ def uniform(text):
         out.append(f"longer than {MAX_CHARS} characters ({len(text)})")
     if text.count("。") > MAX_PERIODS:
         out.append(f"more than {MAX_PERIODS} '。' (one sentence per item)")
-    if any(c in text for c in "\n\r\u2028\u2029"):
+    if any(c in text for c in "\n\r\x85\u2028\u2029"):
         out.append("line breaks are not allowed")
     return out

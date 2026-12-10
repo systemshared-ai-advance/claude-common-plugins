@@ -36,9 +36,9 @@ python -X utf8 -I -B <docsys>/docgen.py check <root>
 | --- | --- |
 | 探索 | `<root>` 以下を再帰的にたどり、`*.doc.yaml` を集める。名前が `.` で始まるディレクトリ（`.git`、`.claude` など）と docsys 自身のディレクトリはたどらない |
 | 出力先 | `<dir>/<name>.doc.yaml` から `<dir>/<name>.html` |
-| 文書名 | `<name>`。`[A-Za-z0-9][A-Za-z0-9._-]*` に合わなければエラー。`<root>` の中で一意でなければエラー |
-| リンク | `.doc.yaml`、出力先の HTML、図の SVG は、`<root>` から実際のパス（`realpath`）でたどって `<root>` の中にあること。途中にシンボリックリンクやジャンクションがあればエラー |
-| 書き込み | 同じディレクトリの一時ファイルに書き、`os.replace` で置き換える |
+| 文書名 | `<name>`。`[A-Za-z0-9][A-Za-z0-9._-]{0,99}`（100 文字まで）に合わなければエラー。`<root>` の中で一意でなければエラー |
+| リンク | `.doc.yaml`、出力先の HTML、図の SVG は、`<root>` の中にあり、`<root>` から下の各区間がシンボリックリンクでもジャンクションでもないこと。`check` は、リンクを通る HTML を開かずに NG にする |
+| 書き込み | 同じディレクトリの一時ファイルに書き、`os.replace` で置き換える。検査から書き込みまでの間にディレクトリを差し替えられることは検出しない（信頼できるローカルの作業コピーで使う前提） |
 | 生成済みマーカー | HTML の 1 行目に `<!-- docsys:generated version=<VERSION> source=<name>.doc.yaml -->` |
 | 手書きの HTML | 出力先に、自分の `<name>.doc.yaml` を名指すマーカーのない HTML があると、`build` はエラーで止まり上書きしない。置き換えるときは `build --replace-handwritten` を使う |
 | 改行 | 生成済み HTML は LF で置く（git では `eol=lf`）。CRLF でチェックアウトすると `check` はマーカーを読めず、内容も一致しない |
@@ -67,7 +67,7 @@ scalar はすべて文字列で返す。値のないキーは空文字列にな�
 `schemas/` の JSON Schema のサブセット（schemacheck.py）を使う。
 実装するキーワードは `type`、`required`、`properties`、`additionalProperties: false`、`items`、`enum`、`pattern`、`maxLength`、`minItems`、`$ref` と、`$ref` の参照先を置く `$defs` だけである。
 
-- 不明なキーワードは、スキーマを読み込むときにエラーにする。`enum` は `array` と `object` には使えない。
+- 不明なキーワードは、スキーマを読み込むときにエラーにする。`enum` には `string`、`integer`、`boolean` のどれかの `type` を明示する。
 - `integer` への変換は 18 桁までの整数だけを受け付ける。
 - `$ref` は同じファイルの `#/$defs/<name>` だけを許す。外部参照と循環参照は読み込み時にエラーにする。
 - `pattern` は部分一致で調べる。全体を縛るときは `^` と `$` を書く。
@@ -91,7 +91,7 @@ scalar はすべて文字列で返す。値のないキーは空文字列にな�
 | --- | --- | --- |
 | `MAX_CHARS` | 160 | 文字列の最大の文字数 |
 | `MAX_PERIODS` | 1 | 1 つの文字列に含める「。」の最大数（1 項目 1 文） |
-| なし | なし | 改行（`\n`、`\r`、U+2028、U+2029）を含めない。mapping のキーにも同じ制約を当てる |
+| なし | なし | 改行（`\n`、`\r`、U+0085、U+2028、U+2029）を含めない。mapping のキーと、スキーマの `properties` にない値にも同じ制約を当てる |
 
 ### スキーマの選択表
 
@@ -147,7 +147,7 @@ sections:
 | `issues` | `id`（`OI-01`）、`title`、`status`（未決定、決定済み）、`options`、`next` の列 | 表 |
 | `steps` | `id`（`P-01`）、`title`、`commands`（コマンドの列）、`checks` の列 | 表。コマンドはコード |
 
-インラインの記法は `` `code` `` と `[[ID]]` だけである。文書の `title` と節の `title` には `[[` を書けない。`link` を持つ項目の `text` には `[[ID]]` を書けない。ほかの文字（`<`、`&` など）はすべてエスケープする。
+インラインの記法は `` `code` `` と `[[ID]]` だけである。文書の `title` と節の `title` には `[[` を書けない（`` `code` `` は見出しでも使える）。`link` を持つ項目の `text` には `[[ID]]` を書けない。ほかの文字（`<`、`&` など）はすべてエスケープする。
 
 ## ID と参照
 
@@ -156,38 +156,39 @@ sections:
 | ID を持つもの | 節の `id`、各ブロックの記録の `id`（`D-01`、`T-01` など） |
 | 文書内の参照 | `[[ID]]` |
 | 文書間の参照 | `[[<文書名>#ID]]`（例: `[[decisions#D-01]]`）。文書名は `.doc.yaml` を除いたファイル名。リンク先のパスは区間ごとにパーセント符号化し、`./` か `../` で始める |
-| 修飾のない参照の解決 | 同じ文書の ID を先に使う（ほかの文書に同じ ID があっても曖昧とはしない）。同じ文書になく、ほかの 1 文書だけにあればその文書へのリンクにする |
-| エラー | 文書内の ID の重複、未定義の参照、2 つ以上の文書にあり修飾のない参照（曖昧）、予約された ID |
+| 修飾のない参照の解決 | ID を持つ文書が全体で 1 つだけのとき、その文書へのリンクにする。同じ ID を持つ文書が 2 つ以上あれば、自分の文書を含んでいても曖昧としてエラーにし、`[[<文書名>#ID]]` で修飾させる |
+| エラー | 文書内の ID の重複、未定義の参照、2 つ以上の文書にあり修飾のない参照（自分の文書を含めて曖昧）、予約された ID |
 | 予約された ID | `toc`、`toc-toggle`、`main`、`sec-<数字>`、`f<数字>-` で始まる ID |
 | 外部へのリンク | `list` の項目に `text` と `link`（`https://` で始まる URL）を書く。これ以外の形では外部へリンクしない |
 
 ## 図の取り込み（figure）
 
 - `svg` は文書のディレクトリからの相対パスで、区切りは `/` だけを使う。
-- 絶対パス、`\`、`<root>` の外を指すパス、途中にシンボリックリンクやジャンクションを含むパスはエラーにする。
-- SVG は UTF-8 で、ルート要素は `<svg>` とする。`<!DOCTYPE>` と `<!ENTITY>` はエラーにする。
-- 1 つの SVG の中で id が重複していればエラーにする。
+- 絶対パス、`\`、`.` と `..` と空の区間、途中にシンボリックリンクやジャンクションを含むパスはエラーにする。図は文書のディレクトリより下に置く。
+- SVG は UTF-8 で、NUL を含まず、UTF-8 以外の `encoding` を宣言しない。ルート要素は `<svg>` とする。`<!DOCTYPE>` と `<!ENTITY>` はエラーにする。
+- 1 つの SVG の中で id が重複しているか、空の id があればエラーにする。
 - 埋め込むたびに文書内の出現順で接頭辞 `f<番号>-` を割り当て、`id`、`href="#..."`、`xlink:href`、`url(#...)`、`aria-labelledby`、`aria-describedby` を一緒に書き換える。同じ図を 2 回埋め込んでも id は重複しない。未定義の id への参照はエラーにする。
 
 許可する要素（`svgembed.py` の `ELEMENTS`）:
 
-`svg`、`g`、`defs`、`symbol`、`use`、`title`、`desc`、`path`、`rect`、`circle`、`ellipse`、`line`、`polyline`、`polygon`、`text`、`tspan`、`marker`、`filter`、`feDropShadow`、`feGaussianBlur`、`feOffset`、`feFlood`、`feBlend`、`feComposite`、`feMerge`、`feMergeNode`、`linearGradient`、`radialGradient`、`stop`、`clipPath`、`mask`、`pattern`、および下の形の `style`
+`svg`、`g`、`defs`、`symbol`、`use`、`title`、`desc`、`path`、`rect`、`circle`、`ellipse`、`line`、`polyline`、`polygon`、`text`、`tspan`、`marker`、`filter`、`feDropShadow`、`feGaussianBlur`、`feOffset`、`feFlood`、`feBlend`、`feComposite`、`feMerge`、`feMergeNode`、`linearGradient`、`radialGradient`、`stop`、`clipPath`、`pattern`、および下の形の `style`
 
 許可する属性（`svgembed.py` の `ATTRIBUTES`）:
 
-- 表示属性（`PRESENTATION`）: `fill`、`fill-opacity`、`fill-rule`、`stroke`、`stroke-width`、`stroke-linecap`、`stroke-linejoin`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`stroke-miterlimit`、`opacity`、`clip-path`、`clip-rule`、`mask`、`filter`、`marker-start`、`marker-mid`、`marker-end`、`font-family`、`font-size`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`alignment-baseline`、`baseline-shift`、`letter-spacing`、`word-spacing`、`text-decoration`、`visibility`、`display`、`paint-order`、`vector-effect`、`color`、`flood-color`、`flood-opacity`、`stop-color`、`stop-opacity`
-- そのほか: `id`、`role`、`aria-label`、`aria-labelledby`、`aria-describedby`、`aria-hidden`、`x`、`y`、`x1`、`y1`、`x2`、`y2`、`cx`、`cy`、`r`、`rx`、`ry`、`fx`、`fy`、`width`、`height`、`d`、`points`、`pathLength`、`transform`、`viewBox`、`preserveAspectRatio`、`dx`、`dy`、`rotate`、`textLength`、`lengthAdjust`、`href`、`xlink:href`、`refX`、`refY`、`markerWidth`、`markerHeight`、`markerUnits`、`orient`、`filterUnits`、`primitiveUnits`、`stdDeviation`、`in`、`in2`、`result`、`mode`、`operator`、`offset`、`gradientUnits`、`gradientTransform`、`spreadMethod`、`clipPathUnits`、`maskUnits`、`maskContentUnits`、`patternUnits`、`patternContentUnits`、`patternTransform`
+- 表示属性（`PRESENTATION`）: `fill`、`fill-opacity`、`fill-rule`、`stroke`、`stroke-width`、`stroke-linecap`、`stroke-linejoin`、`stroke-dasharray`、`stroke-dashoffset`、`stroke-opacity`、`stroke-miterlimit`、`opacity`、`clip-path`、`clip-rule`、`filter`、`marker-start`、`marker-mid`、`marker-end`、`font-family`、`font-size`、`font-weight`、`font-style`、`text-anchor`、`dominant-baseline`、`alignment-baseline`、`baseline-shift`、`letter-spacing`、`word-spacing`、`text-decoration`、`visibility`、`display`、`paint-order`、`vector-effect`、`color`、`flood-color`、`flood-opacity`、`stop-color`、`stop-opacity`
+- そのほか: `id`、`role`、`aria-label`、`aria-labelledby`、`aria-describedby`、`aria-hidden`、`x`、`y`、`x1`、`y1`、`x2`、`y2`、`cx`、`cy`、`r`、`rx`、`ry`、`fx`、`fy`、`width`、`height`、`d`、`points`、`pathLength`、`transform`、`viewBox`、`preserveAspectRatio`、`dx`、`dy`、`rotate`、`textLength`、`lengthAdjust`、`href`、`xlink:href`、`refX`、`refY`、`markerWidth`、`markerHeight`、`markerUnits`、`orient`、`filterUnits`、`primitiveUnits`、`stdDeviation`、`in`、`in2`、`result`、`mode`、`operator`、`offset`、`gradientUnits`、`gradientTransform`、`spreadMethod`、`clipPathUnits`、`patternUnits`、`patternContentUnits`、`patternTransform`
 
 拒否するもの:
 
 - `script`、`foreignObject`、`image`、`a` など、上にない要素
 - `on` で始まるイベント属性、`style` 属性、`class` 属性など、上にない属性
 - `href` と `xlink:href` の `#id` 以外の値
-- `url` を含む属性の値のうち、値の全体が 1 つの `url(#id)`（`#id` は引用符で囲んでもよい。大文字と小文字を区別しない）でないもの。`http:`、`https:`、`file:`、`data:` を含むすべての外部参照と、閉じていない `url(` がこれに当たる
+- 資源を参照できる属性（`fill`、`stroke`、`filter`、`clip-path`、`marker-start`、`marker-mid`、`marker-end`）の値のうち、全体が英字だけのキーワード、`#` で始まる 16 進の色、`rgb()` か `rgba()` の数値、1 つの `url(#id)`（`#id` は引用符で囲んでもよい。大文字と小文字を区別しない）のどれでもないもの。外部参照、`image()`、`image-set()`、閉じていない `url(` がこれに当たる
+- `transform` 以外の表示属性で、`url`、`image`、`(` を含む値
 - `\` を含む属性の値（CSS のエスケープで `url(` を隠す形を含む）
 
 図内の `<style>` は、属性と子要素を持たず、`要素名{表示属性:値;...}` の規則の並び（セレクタは許可した要素名とそのカンマ区切り）だけを許す。
-規則は同じ図の該当する要素の表示属性に置き換え、`<style>` 要素は出力しない。
+規則は同じ図の該当する要素の表示属性に置き換え、`<style>` 要素は出力しない。置き換えた値も上の属性の検査を受ける。
 `url(`、`@`、`\`、`<`、`>`、`expression`、コメントを含む値と、それ以外の形はエラーにする。
 
 ## ファイル

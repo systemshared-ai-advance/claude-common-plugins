@@ -13,12 +13,12 @@ ELEMENTS = {
     "svg", "g", "defs", "symbol", "use", "title", "desc", "path", "rect", "circle", "ellipse",
     "line", "polyline", "polygon", "text", "tspan", "marker", "filter", "feDropShadow",
     "feGaussianBlur", "feOffset", "feFlood", "feBlend", "feComposite", "feMerge", "feMergeNode",
-    "linearGradient", "radialGradient", "stop", "clipPath", "mask", "pattern",
+    "linearGradient", "radialGradient", "stop", "clipPath", "pattern",
 }
 PRESENTATION = {
     "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-linecap",
     "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity",
-    "stroke-miterlimit", "opacity", "clip-path", "clip-rule", "mask", "filter", "marker-start",
+    "stroke-miterlimit", "opacity", "clip-path", "clip-rule", "filter", "marker-start",
     "marker-mid", "marker-end", "font-family", "font-size", "font-weight", "font-style",
     "text-anchor", "dominant-baseline", "alignment-baseline", "baseline-shift", "letter-spacing",
     "word-spacing", "text-decoration", "visibility", "display", "paint-order", "vector-effect",
@@ -31,10 +31,13 @@ ATTRIBUTES = PRESENTATION | {
     "rotate", "textLength", "lengthAdjust", "href", "xlink:href", "refX", "refY", "markerWidth",
     "markerHeight", "markerUnits", "orient", "filterUnits", "primitiveUnits", "stdDeviation", "in",
     "in2", "result", "mode", "operator", "offset", "gradientUnits", "gradientTransform",
-    "spreadMethod", "clipPathUnits", "maskUnits", "maskContentUnits", "patternUnits",
+    "spreadMethod", "clipPathUnits", "patternUnits",
     "patternContentUnits", "patternTransform",
 }
 ID_LISTS = ("aria-labelledby", "aria-describedby")
+RESOURCE = {"fill", "stroke", "filter", "clip-path", "marker-start", "marker-mid", "marker-end"}
+SAFE_RESOURCE = re.compile(r"[A-Za-z]+|#[0-9A-Fa-f]{3,8}|rgba?\([0-9., %]+\)")
+TRANSFORM = re.compile(r"[A-Za-z0-9(),.\s+-]*")
 LOCAL_URL = re.compile(r"\s*url\(\s*([\"']?)#([^\s\"'()\\]+)\1\s*\)\s*", re.I)
 RULE = re.compile(r"\s*([A-Za-z][A-Za-z, ]*?)\s*\{([^{}]*)\}\s*")
 BAD_STYLE_VALUE = re.compile(r"url\(|\\|@|<|>|expression|/\*", re.I)
@@ -50,6 +53,8 @@ def embed(data, prefix):
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise SvgError("the file is not UTF-8") from None
+    if "\x00" in text or re.search(r"encoding\s*=\s*[\"'](?!utf-8[\"'])", text[:200], re.I):
+        raise SvgError("the file must be UTF-8 without NUL characters")
     if re.search(r"<!DOCTYPE|<!ENTITY", text, re.I):
         raise SvgError("DOCTYPE and ENTITY declarations are not allowed")
     text = re.sub(r"^\s*<\?xml[^>]*\?>", "", text)
@@ -69,7 +74,9 @@ def embed(data, prefix):
     for el in root.iter():
         for key, value in el.attrib.items():
             _check_attr(_local(el), _attr_name(key), value)
-    ids = [el.get("id") for el in root.iter() if el.get("id")]
+    ids = [el.get("id") for el in root.iter() if el.get("id") is not None]
+    if "" in ids:
+        raise SvgError("empty id is not allowed")
     if len(ids) != len(set(ids)):
         raise SvgError(f"duplicate id {sorted(i for i in ids if ids.count(i) > 1)[0]!r}")
     ids = set(ids)
@@ -105,8 +112,14 @@ def _check_attr(el, key, value):
         raise SvgError(f"{key}: backslashes are not allowed in attribute values")
     if key in ("href", "xlink:href") and not value.startswith("#"):
         raise SvgError(f"{key}={value!r}: only local references '#id' are allowed")
-    if "url" in value.lower() and not LOCAL_URL.fullmatch(value):
-        raise SvgError(f"{key}={value!r}: only a single local reference url(#id) is allowed")
+    if key in RESOURCE:
+        if not (SAFE_RESOURCE.fullmatch(value.strip()) or LOCAL_URL.fullmatch(value)):
+            raise SvgError(f"{key}={value!r}: only a keyword, a color or a single url(#id) is allowed")
+    elif key == "transform":
+        if not TRANSFORM.fullmatch(value) or "url" in value.lower():
+            raise SvgError(f"transform={value!r} is not allowed")
+    elif key in PRESENTATION and re.search(r"url|image|\(", value, re.I):
+        raise SvgError(f"{key}={value!r}: url, image and '(' are not allowed in this attribute")
 
 
 def _apply_style(root, css):
