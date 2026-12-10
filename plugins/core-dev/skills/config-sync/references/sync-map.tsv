@@ -5,17 +5,17 @@ skills/orchestration-core/	claude-codex/skills/orchestration-core/	plugins/core-
 skills/japanese-tech-writing/SKILL.md	skills/japanese-tech-writing/SKILL.md	plugins/docs/skills/japanese-tech-writing/SKILL.md	mirror	variant	-	-	CCP は末尾に `## Origin` 節を追加
 skills/cognitive-rhythm-writing/SKILL.md	skills/cognitive-rhythm-writing/SKILL.md	plugins/docs/skills/cognitive-rhythm-writing/SKILL.md	mirror	variant	-	-	CCP は `## Origin` 節の追加と、相互参照を `docs:japanese-tech-writing` に書き換え
 skills/test-run-discipline/	skills/test-run-discipline/	plugins/core-dev/skills/test-run-discipline/	mirror	variant	-	-	CCP は SKILL.md のパスを ${CLAUDE_PLUGIN_ROOT} に置換し description を調整、scripts/run-tests.sh の shebang が `#!/usr/bin/env bash`（HOME/TPS は `#!/bin/sh`）
-skills/html-design-doc/SKILL.md	skills/html-design-doc/SKILL.md	plugins/docs/skills/html-design-doc/SKILL.md	mirror	variant	-	-	CCP は `## Origin` 節、参照を `docs:` 形式に、PlantUML jar の解決手順を追記
-skills/html-design-doc/references/plantuml-conventions.md	skills/html-design-doc/references/plantuml-conventions.md	plugins/docs/skills/html-design-doc/references/plantuml-conventions.md	mirror	variant	-	-	CCP は jar 非同梱前提の解決順（PLANTUML_JAR→plantuml コマンド→同梱パス）と原典パス記載の削除
-skills/html-design-doc/references/mermaid-conventions.md	skills/html-design-doc/references/mermaid-conventions.md	plugins/docs/skills/html-design-doc/references/mermaid-conventions.md	mirror	mirror	-	-	HOME/TPS/CCP すべて一致
-skills/html-design-doc/references/style.css	skills/html-design-doc/references/style.css	plugins/docs/skills/html-design-doc/references/style.css	mirror	mirror	-	-	HOME/TPS/CCP すべて一致
-skills/html-design-doc/references/template.html	skills/html-design-doc/references/template.html	plugins/docs/skills/html-design-doc/references/template.html	mirror	mirror	-	-	HOME/TPS/CCP すべて一致
-skills/html-design-doc/scripts/pack_doc.py	skills/html-design-doc/scripts/pack_doc.py	plugins/docs/skills/html-design-doc/scripts/pack_doc.py	mirror	mirror	-	-	HOME/TPS/CCP すべて一致
-skills/html-design-doc/scripts/test_pack_doc.py	skills/html-design-doc/scripts/test_pack_doc.py	plugins/docs/skills/html-design-doc/scripts/test_pack_doc.py	mirror	mirror	-	-	HOME/TPS/CCP すべて一致
-skills/html-design-doc/references/interactive.css	skills/html-design-doc/references/interactive.css	plugins/docs/skills/html-design-doc/references/interactive.css	mirror	mirror	-	-	HOME/TPS/CCP すべて一致（手順D 用）
-skills/html-design-doc/references/interactive.js	skills/html-design-doc/references/interactive.js	plugins/docs/skills/html-design-doc/references/interactive.js	mirror	mirror	-	-	HOME/TPS/CCP すべて一致（手順D 用）
-skills/html-design-doc/references/interactive-components.md	skills/html-design-doc/references/interactive-components.md	plugins/docs/skills/html-design-doc/references/interactive-components.md	mirror	mirror	-	-	HOME/TPS/CCP すべて一致（手順D 用）
-skills/html-design-doc/references/interactive-template.html	skills/html-design-doc/references/interactive-template.html	plugins/docs/skills/html-design-doc/references/interactive-template.html	mirror	mirror	-	-	HOME/TPS/CCP すべて一致（手順D 用）
+skills/html-design-doc/SKILL.md	skills/html-design-doc/SKILL.md	plugins/docs/skills/html-handout/SKILL.md	mirror	variant	-	-	CCP はスキル名を html-handout にし、設計書を対象から外して `docs:html-design-doc` へ送る（description、適用条件）。ほかに `## Origin` 節、参照を `docs:` 形式に、PlantUML jar の解決手順を追記
+skills/html-design-doc/references/plantuml-conventions.md	skills/html-design-doc/references/plantuml-conventions.md	plugins/docs/skills/html-handout/references/plantuml-conventions.md	mirror	variant	-	-	CCP は jar 非同梱前提の解決順（PLANTUML_JAR→plantuml コマンド→同梱パス）と原典パス記載の削除。スキル名の記載を html-handout に置き換え
+skills/html-design-doc/references/mermaid-conventions.md	skills/html-design-doc/references/mermaid-conventions.md	plugins/docs/skills/html-handout/references/mermaid-conventions.md	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
+skills/html-design-doc/references/style.css	skills/html-design-doc/references/style.css	plugins/docs/skills/html-handout/references/style.css	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
+skills/html-design-doc/references/template.html	skills/html-design-doc/references/template.html	plugins/docs/skills/html-handout/references/template.html	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
+skills/html-design-doc/scripts/pack_doc.py	skills/html-design-doc/scripts/pack_doc.py	plugins/docs/skills/html-handout/scripts/pack_doc.py	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
+skills/html-design-doc/scripts/test_pack_doc.py	skills/html-design-doc/scripts/test_pack_doc.py	plugins/docs/skills/html-handout/scripts/test_pack_doc.py	mirror	mirror	-	-	HOME/TPS/CCP すべて一致
+skills/html-design-doc/references/interactive.css	skills/html-design-doc/references/interactive.css	plugins/docs/skills/html-handout/references/interactive.css	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
+skills/html-design-doc/references/interactive.js	skills/html-design-doc/references/interactive.js	plugins/docs/skills/html-handout/references/interactive.js	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
+skills/html-design-doc/references/interactive-components.md	skills/html-design-doc/references/interactive-components.md	plugins/docs/skills/html-handout/references/interactive-components.md	mirror	mirror	-	-	HOME/TPS/CCP すべて一致（手順D 用）
+skills/html-design-doc/references/interactive-template.html	skills/html-design-doc/references/interactive-template.html	plugins/docs/skills/html-handout/references/interactive-template.html	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
 skills/markdown-conventions/SKILL.md	-	plugins/docs/skills/markdown-conventions/SKILL.md	-	variant	-	-	TPS に対応物なし。CCP は `## Origin` 節を追加
 skills/workshop-slides/	skills/workshop-slides/	-	mirror	-	-	-	HOME/TPS で一致。CCP には置かない
 skills/config-sync/	claude-codex/skills/config-sync/	plugins/core-dev/skills/config-sync/	mirror	variant	-	-	本スキル。CCP は `## Origin` 節を追加、スクリプトパスを ${CLAUDE_PLUGIN_ROOT} に置換
@@ -24,8 +24,9 @@ commands/generate-design-doc/	commands/generate-design-doc/	-	mirror	-	-	-	4フ�
 commands/MajorLectureMaterials/	commands/MajorLectureMaterials/	-	mirror	-	-	-	7ファイル
 # exclude: skills/officecli, skills/frontend-slides — CCP に同名スキルがあるが系統が別。同期しない
 # exclude: skills/codex-brief-review — HOME 専用
-# exclude: skills/html-design-doc/scripts/plantuml.jar — マシンごとに用意するバイナリ（HOME は /skills/**/*.jar、CCP は *.jar で gitignore 済み）
+# exclude: scripts/plantuml.jar（HOME/TPS は skills/html-design-doc/ の下、CCP は plugins/docs/skills/html-handout/ の下） — マシンごとに用意するバイナリ（HOME は /skills/**/*.jar、CCP は *.jar で gitignore 済み）
 # exclude: CCP plugins/*/agents/*.md — HOME に対応物なし。CCP 単独で保守する
 # exclude: 上記以外の HOME の skills/ 配下すべて（ECC 等から取り込んだ外部由来スキル）
 # exclude: CDT の .claude/settings.json, .claude/hooks/, .github/ — HOME に対応物なし。CDT 単独で保守する
 # exclude: CCP plugins/docs/skills/uml-svg — HOME/TPS に対応物なし。CCP 単独で保守する
+# exclude: CCP plugins/docs/skills/html-design-doc — docsys の .doc.yaml から HTML を生成する CCP 単独のスキル。HOME/TPS の skills/html-design-doc の対応先は CCP の plugins/docs/skills/html-handout
