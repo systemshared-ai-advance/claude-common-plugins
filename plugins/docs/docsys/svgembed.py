@@ -137,19 +137,35 @@ def _apply_style(root, css):
         raise SvgError("<style> must contain only 'element{property:value;...}' rules")
     for selectors, body in rules:
         names = [s.strip() for s in selectors.split(",")]
-        decls = [d.split(":", 1) for d in body.split(";") if d.strip()]
+        decls = [d.split(":", 1) for d in _split_decls(body) if d.strip()]
         for name in names:
             if name not in ELEMENTS:
                 raise SvgError(f"<style> selector {name!r} is not an allowed element name")
         for decl in decls:
-            # An odd quote count means a ';' inside quotes split the declaration.
             if (len(decl) != 2 or decl[0].strip() not in PRESENTATION or not decl[1].strip()
-                    or decl[1].count('"') % 2 or decl[1].count("'") % 2 or BAD_STYLE_VALUE.search(decl[1])):
+                    or BAD_STYLE_VALUE.search(decl[1])):
                 raise SvgError(f"<style> declaration {':'.join(decl).strip()!r} is not allowed")
         for el in root.iter():
             if el.tag[len(SVG):] in names:
                 for prop, value in decls:
                     el.set(prop.strip(), value.strip())
+
+
+def _split_decls(body):
+    """Split a rule body on ';' outside "..." and '...' strings."""
+    decls, cur, quote = [], "", None
+    for c in body:
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c == ";":
+            decls, cur = decls + [cur], ""
+            continue
+        cur += c
+    if quote:
+        raise SvgError("<style> has an unterminated string")
+    return decls + [cur]
 
 
 def _rewrite(key, value, prefix, ids):
