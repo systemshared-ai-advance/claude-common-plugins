@@ -403,7 +403,7 @@ class FigurePaths(Base):
             self.skipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
         code, err = self.build_with("link.svg")
         self.assertEqual(code, 1)
-        self.assertIn("symbolic links are not allowed", err)
+        self.assertIn("symbolic links and junctions are not allowed", err)
 
 
 if __name__ == "__main__":
