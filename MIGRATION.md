@@ -116,7 +116,7 @@
 - `java-dev:springboot-patterns` → `references/resilience-and-middleware.md`（リトライ、レート制限、フィルタ、可観測性）
 - `core-dev/skills/api-design/SKILL.md` の Implementation Patterns（TypeScript/Next.js, Python/DRF, Go の実装例）を `references/implementation-examples.md` に分離（526 行 → 421 行）。
 
-`docs:html-handout`（移行時の名前は `docs:html-design-doc`）は移行前から `references/`（mermaid-conventions、plantuml-conventions、style.css、template.html）と `scripts/embed_images.py` を持っており、構成をそのまま維持している。
+`docs:html-handout`（移行時の名前は `docs:html-design-doc`）は移行前から `references/`（mermaid-conventions、plantuml-conventions、style.css、template.html）を持っており、構成をそのまま維持している。画像の data URI 化は `scripts/pack_doc.py` が行う。
 
 ### docs スキルの分割（#33）
 
