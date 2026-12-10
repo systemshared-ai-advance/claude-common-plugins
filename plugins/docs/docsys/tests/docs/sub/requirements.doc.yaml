@@ -1,0 +1,20 @@
+schema: docsys/1
+kind: requirements
+title: 要件定義
+version: "0.1"
+status: ドラフト
+date: 2026-12-10
+sections:
+  - title: 機能要件
+    blocks:
+      - requirements:
+          - id: FR-010
+            title: 設計書を YAML から HTML に生成する
+            priority: 必須
+            acceptance:
+              - "`docgen.py build` が `<name>.html` を作る。"
+            related:
+              - "[[decisions#D-01]]"
+          - id: NFR-01
+            title: 生成結果が OS によらず同じバイト列になる
+            priority: 必須

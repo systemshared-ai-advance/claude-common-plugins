@@ -1,0 +1,4 @@
+# expect: duplicate key 'k'
+list:
+  - k: 1
+    k: 2

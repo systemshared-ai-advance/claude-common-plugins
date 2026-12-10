@@ -1,0 +1,11 @@
+# すべての scalar は文字列になる。空の値は空文字列
+int: 1
+bool: true
+null-word: null
+float: 1.5
+date: 2026-12-10
+empty:
+empty-comment: # comment only
+empty-list: []
+empty-list-comment: [] # comment
+empty-quoted: ""

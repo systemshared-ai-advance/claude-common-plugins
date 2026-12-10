@@ -1,0 +1,2 @@
+# expect: unterminated double-quoted
+a: "abc

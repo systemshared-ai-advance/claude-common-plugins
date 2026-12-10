@@ -1,0 +1,119 @@
+<!-- docsys:generated version=0.1.0 source=security.doc.yaml -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="docsys 0.1.0">
+<title>セキュリティ設計</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --muted: #5a6472;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d5dbe3;
+  --accent: #1b6ac9;
+  --note-bg: #eef5fd;
+  --font-body: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SFMono-Regular", "Courier New", monospace;
+  --toc-width: 260px;
+}
+* { box-sizing: border-box; }
+html { font-size: 15.5px; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--font-body); line-height: 1.8; color: var(--fg); background: var(--bg); }
+#toc-toggle { position: fixed; top: 10px; left: 10px; z-index: 10; padding: 0.3em 0.7em; font: inherit; font-size: 0.87rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#toc-toggle[hidden] { display: none; }
+#toc { position: fixed; top: 0; bottom: 0; left: 0; width: var(--toc-width); overflow-y: auto; padding: 3.5rem 1rem 2rem 1.5rem; border-right: 1px solid var(--border); font-size: 0.87rem; line-height: 1.6; }
+#toc ul { margin: 0; padding: 0; list-style: none; }
+#toc ul ul { padding-left: 1rem; }
+#toc a { display: block; padding: 0.15em 0; color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--accent); }
+#main { max-width: 900px; margin-left: calc(var(--toc-width) + 3rem); padding: 2rem 1.5rem 4rem; }
+body.toc-collapsed #toc { display: none; }
+body.toc-collapsed #main { margin-left: auto; margin-right: auto; }
+h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 0.3em; }
+h2 { font-size: 1.45rem; margin: 2.2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 2px solid var(--border); }
+h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
+.meta { color: var(--muted); font-size: 0.87rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 0.1em 0.3em; background: var(--surface); border-radius: 4px; }
+pre { margin: 0; padding: 0.5em 0.8em; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+pre code { padding: 0; background: none; }
+table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 0.45em 0.7em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+td ul { margin: 0; padding-left: 1.2em; }
+dl { margin: 1em 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 0.6em 1.5em; }
+dd ul { margin: 0; padding-left: 1.2em; }
+.note { margin: 1em 0; padding: 0.6em 1em; background: var(--note-bg); border-left: 4px solid var(--accent); border-radius: 4px; }
+figure { margin: 1.5em 0; text-align: center; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
+@media (max-width: 900px) {
+  #toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  #main { margin-left: auto; }
+}
+@media print {
+  #toc-toggle { display: none; }
+  #toc { position: static; width: auto; border: none; }
+  #main { margin-left: 0; max-width: none; }
+}
+</style>
+</head>
+<body>
+<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>
+<nav id="toc" aria-label="目次">
+<ul>
+<li><a href="#sec-1">1. 脅威</a></li>
+<li><a href="#sec-2">2. 統制</a></li>
+<li><a href="#sec-3">3. 残存リスク</a></li>
+</ul>
+</nav>
+<main id="main">
+<h1>セキュリティ設計</h1>
+<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-10</p>
+<section id="sec-1">
+<h2>1. 脅威</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>影響</th><th>統制</th></tr></thead>
+<tbody>
+<tr id="T-01"><td>T-01</td><td>秘密情報のリポジトリへの混入</td><td><ul><li>API キーやトークンが履歴に残り、取り消すまで悪用できる。</li></ul></td><td><ul><li><a href="#S-01">S-01</a></li></ul></td></tr>
+<tr id="T-05"><td>T-05</td><td>AI 生成コードの無審査マージ</td><td><ul><li>レビューを経ない変更が main に入る。</li></ul></td><td><ul><li><a href="#S-02">S-02</a></li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="sec-2">
+<h2>2. 統制</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>対策</th><th>対象の脅威</th></tr></thead>
+<tbody>
+<tr id="S-01"><td>S-01</td><td>コミット前の秘密情報の検査</td><td><ul><li><code>core-dev:security-check</code> でコミット前に検査する。</li><li><code>.env</code> と <code>credentials.json</code> をコミットしない。</li></ul></td><td><ul><li><a href="#T-01">T-01</a></li></ul></td></tr>
+<tr id="S-02"><td>S-02</td><td>main へのマージを人間に限る</td><td><ul><li><a href="./decisions.html#D-02">decisions#D-02</a> に従い、main へのマージは人間だけが行う。</li><li>ブランチの保護で main への直接 push を拒否する。</li></ul></td><td><ul><li><a href="#T-05">T-05</a></li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="sec-3">
+<h2>3. 残存リスク</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>残す理由</th><th>対応</th></tr></thead>
+<tbody>
+<tr id="R-01"><td>R-01</td><td>レビュアーの見落とし</td><td><ul><li>人間のレビューでも、差分の大きい PR では見落としが起きる。</li></ul></td><td><ul><li>PR を Issue 単位に小さく保つ（<a href="./decisions.html#D-03">D-03</a> の種別で範囲を示す）。</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<script>
+(function () {
+  var button = document.getElementById("toc-toggle");
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var collapsed = document.body.classList.toggle("toc-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  });
+})();
+</script>
+</body>
+</html>

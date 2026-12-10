@@ -1,0 +1,49 @@
+# セキュリティ設計の実例（T は脅威、S は統制、R は残存リスク）
+schema: docsys/1
+kind: security
+title: セキュリティ設計
+version: "0.1"
+status: ドラフト
+date: 2026-12-10
+sections:
+  - title: 脅威
+    blocks:
+      - threats:
+          - id: T-01
+            title: 秘密情報のリポジトリへの混入
+            impact:
+              - API キーやトークンが履歴に残り、取り消すまで悪用できる。
+            controls:
+              - "[[S-01]]"
+          - id: T-05
+            title: AI 生成コードの無審査マージ
+            impact:
+              - レビューを経ない変更が main に入る。
+            controls:
+              - "[[S-02]]"
+  - title: 統制
+    blocks:
+      - controls:
+          - id: S-01
+            title: コミット前の秘密情報の検査
+            measures:
+              - "`core-dev:security-check` でコミット前に検査する。"
+              - "`.env` と `credentials.json` をコミットしない。"
+            threats:
+              - "[[T-01]]"
+          - id: S-02
+            title: main へのマージを人間に限る
+            measures:
+              - "[[decisions#D-02]] に従い、main へのマージは人間だけが行う。"
+              - "ブランチの保護で main への直接 push を拒否する。"
+            threats:
+              - "[[T-05]]"
+  - title: 残存リスク
+    blocks:
+      - risks:
+          - id: R-01
+            title: レビュアーの見落とし
+            reason:
+              - 人間のレビューでも、差分の大きい PR では見落としが起きる。
+            response:
+              - "PR を Issue 単位に小さく保つ（[[D-03]] の種別で範囲を示す）。"

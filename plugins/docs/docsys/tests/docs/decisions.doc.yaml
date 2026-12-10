@@ -1,0 +1,64 @@
+# 決定記録の実例（claude-dev-template の decisions.md の D-01〜D-03 を表と箇条書きに直したもの）
+schema: docsys/1
+kind: decisions
+title: 決定記録（ADR）
+version: "0.1"
+status: ドラフト
+date: 2026-12-10
+sections:
+  - id: how-to-read
+    title: この文書の読み方
+    blocks:
+      - list:
+          - 各決定は、ステータス、決定内容、理由、却下した代替案、関連の 5 項目で書く。
+          - text: ステータスの値
+            items:
+              - 採用
+              - 却下
+              - 保留
+          - 新しい決定は末尾に追記し、番号は既存の決定を上書きしない。
+      - note: "決定を覆すときは、元の項目を「却下」に変え、新しい決定を別の番号で追加する。"
+  - id: records
+    title: 決定
+    blocks:
+      - decision:
+          id: D-01
+          title: リリース方式
+          status: 採用
+          decision:
+            - "Claude が `claude/release-vX.Y.Z` の PR で `docs/CHANGELOG.md` を更新し、人間がマージする。"
+            - "`release.yml` が `push: main` の `paths: [docs/CHANGELOG.md]` で起動し、先頭見出しの版でタグと Release を作る。"
+          reasons:
+            - タグを起点にするリリースはこの構成では動かない。
+            - "`GITHUB_TOKEN` で作った push やタグは、ほかのワークフローを起動しないためである。"
+          rejected:
+            - "タグの push を起点にする方式（`GITHUB_TOKEN` で作ったタグでは後続のワークフローが動かない）"
+            - Claude が直接タグを打つ方式（[[D-02]] と矛盾する）
+          related:
+            - "[[D-02]]"
+      - decision:
+          id: D-02
+          title: マージは人間のみ
+          status: 採用
+          decision:
+            - Claude はブランチと PR を作るところまでを担当し、main へのマージは常に人間が行う。
+            - Claude が main へ直接 push する経路は設けない。
+          reasons:
+            - マージという不可逆な操作だけは人間の判断を通す。
+            - "AI 生成コードの無審査マージという脅威（[[security#T-05]]）を統制する。"
+          rejected:
+            - 受入基準を満たしたと Claude が判断したら自動でマージする方式（レビューを経ない変更が main に入る）
+          related:
+            - "[[D-01]]"
+            - "[[S-02]]"
+      - decision:
+          id: D-03
+          title: Conventional Commits
+          status: 採用
+          decision:
+            - "コミットメッセージは Conventional Commits の `<type>: <description>` に従う。"
+          reasons:
+            - "`core-dev:git-workflow` が Conventional Commits を定めており、種別を機械的に読める。"
+          related:
+            - "[[D-01]]"
+            - "[[D-02]]"

@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "text": {
+      "type": "string"
+    },
+    "texts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "priority"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(FR-[0-9]{3}|NFR-[0-9]{2}|CON-[0-9]{2})$"
+          },
+          "title": {
+            "$ref": "#/$defs/text"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "必須",
+              "推奨",
+              "任意"
+            ]
+          },
+          "acceptance": {
+            "$ref": "#/$defs/texts"
+          },
+          "related": {
+            "$ref": "#/$defs/texts"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "text": {
+      "type": "string"
+    },
+    "texts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "status",
+        "decision",
+        "reasons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^D-[0-9]{2,}$"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "採用",
+            "却下",
+            "保留"
+          ]
+        },
+        "decision": {
+          "$ref": "#/$defs/texts"
+        },
+        "reasons": {
+          "$ref": "#/$defs/texts"
+        },
+        "rejected": {
+          "$ref": "#/$defs/texts"
+        },
+        "related": {
+          "$ref": "#/$defs/texts"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+# expect: tab indentation
+a:
+	b: 1

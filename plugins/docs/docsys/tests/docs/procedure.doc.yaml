@@ -1,0 +1,42 @@
+# コマンドを含む手順書の実例（docsys の写しを更新する手順）
+schema: docsys/1
+kind: procedure
+title: docsys の写しを更新する手順
+version: "0.1"
+status: ドラフト
+date: 2026-12-10
+sections:
+  - title: 前提
+    blocks:
+      - deflist:
+          - term: 実行環境
+            desc: "Python 3.12 以降（標準ライブラリだけ）、git、bash"
+          - term: 作業ブランチ
+            desc: "`claude/<Issue 番号>-<slug>` の形で作る。"
+      - list:
+          - text: 規則の本文
+            link: https://github.com/systemshared-ai-advance/claude-dev-template
+  - title: 手順
+    blocks:
+      - steps:
+          - id: P-01
+            title: 固定元を更新する
+            commands:
+              - "git -C ../claude-common-plugins fetch origin"
+              - "jq '.plugin_sha' .claude/repo-workflow.json"
+            checks:
+              - "`plugin_sha` が claude-common-plugins の main の履歴にある。"
+          - id: P-02
+            title: 写しを取り込む
+            commands:
+              - "bash scripts/vendor-docsys.sh --from ../claude-common-plugins"
+          - id: P-03
+            title: すべての文書を作り直して検査する
+            commands:
+              - "python -X utf8 -I -B .claude/vendor/docsys/docgen.py build ."
+              - "python -X utf8 -I -B .claude/vendor/docsys/docgen.py check ."
+              - "bash scripts/validate-repo.sh"
+            checks:
+              - "`check` の終了コードが 0 である。"
+              - "[[decisions#D-01]] のリリースの前に実行する。"
+      - note: "`check` が 1 を返したら、表示された文書を build し直してから [[P-03]] をやり直す。"
