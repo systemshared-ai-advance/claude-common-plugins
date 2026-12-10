@@ -1,4 +1,4 @@
-# Mermaid 作図ルール（html-design-doc スキル）
+# Mermaid 作図ルール（html-handout スキル）
 
 このファイルは、利用者が **明示的にMermaidでの作図を指示した場合のみ**参照する（手順B-2）。既定の作図手法はSVG直書き（`references/svg-conventions.md`）である。
 

@@ -22,7 +22,7 @@
 | `web-dev` | 4 | 1 | TypeScript / React + Vite / Hono の規約・パターン、Vitest のテスト |
 | `python-dev` | 3 | 1 | Python / uv / FastAPI / Pydantic の規約・パターン、pytest のテスト |
 | `repo-workflow` | 5 | 0 | テンプレートから作ったリポジトリの Issue -> PR -> develop の手順（着手、PR の引き渡しと develop へのマージ、リリース準備、親セッションによる子のセッションの起動。凍結した自動着手の手順書を含む）、マージのスクリプト（と凍結したロックのスクリプト）、push のガードのフック |
-| `docs` | 8 | 1 | 技術文書作成（日本語ライティング、Markdown、HTML 設計書、Office 文書、HTML スライド） |
+| `docs` | 9 | 1 | 技術文書作成（日本語ライティング、Markdown、YAML 正本から生成する HTML 設計書、HTML 資料、Office 文書、HTML スライド、SVG の図） |
 
 プラグインは個別にインストールでき、必要なものだけを有効化してよい。
 
@@ -98,11 +98,12 @@
 | `docs:anydoc` | Office ファイル（xlsx/docx/pptx/pdf/ods 等）を Markdown へ変換する CLI `anydoc` の導入と使用 |
 | `docs:cognitive-rhythm-writing` | 説明的な文章に緩急（認知モードの切替と未回収の緊張）を設計するための規範 |
 | `docs:frontend-slides` | アニメーション付き HTML プレゼンテーションの新規作成、および PowerPoint からの変換 |
-| `docs:html-design-doc` | 設計書・説明書をスタンドアロン HTML（左サイドバー目次＋本文 1 カラム）で生成する。作図は既定で Mermaid |
+| `docs:html-design-doc` | 設計書を正本の `.doc.yaml`（表・箇条書き・図だけ。説明の散文なし）に書き、docsys（`plugins/docs/docsys/`）の `docgen.py build` で HTML を生成し、`check` で一致を確かめる |
+| `docs:html-handout` | 設計書以外の HTML 資料（講義資料の PDF 保存、手順 D のインタラクティブ版、Mermaid・PlantUML の図）を手書きのスタンドアロン HTML で作り、`pack_doc.py` で 1 ファイルにまとめる |
 | `docs:japanese-tech-writing` | 日本語技術文書の整形、段落と論証の構成、論証の厳密さ、冗長の排除 |
-| `docs:markdown-conventions` | Markdown 出力時に必ず適用する記述規範（HTML 変換を前提とした空行ルール等） |
+| `docs:markdown-conventions` | Markdown 出力時に必ず適用する記述規範。md は人間が読まないメモだけに使い、README.md と CONTRIBUTING.md は md のまま（HTML 変換を前提とした空行ルール等） |
 | `docs:officecli` | `officecli` CLI による Office 文書（.docx/.xlsx/.pptx）の作成・解析・校正・修正 |
-| `docs:uml-svg` | UML 8 種を、編集できて拡大しても劣化しない手書き SVG で作図する（PNG 描画と記法チェックリストで検証）。構成案パッケージ図・画像からの SVG 再現・UML 以外の図は `/docs:uml-svg` の明示呼び出し時のみ |
+| `docs:uml-svg` | UML 8 種を、編集できて拡大しても劣化しない手書き SVG で作図する（部品は `docsys/diagrams/`。PNG 描画と記法チェックリストで検証）。設計書の `figure` で取り込む図（UML 以外を含む）にも自動で使う。それ以外の構成案パッケージ図・画像からの SVG 再現・UML 以外の図は `/docs:uml-svg` の明示呼び出し時のみ |
 
 ## Available Agents
 
@@ -117,7 +118,7 @@
 | `dotnet-dev:dotnet-reviewer` | sonnet | C# / .NET の変更（ASP.NET Core、EF Core、xUnit/NUnit テストプロジェクト）のレビュー |
 | `web-dev:web-reviewer` | sonnet | TypeScript の Web の変更（React + Vite、Hono、Vitest のテスト、tsconfig・ESLint・package.json）のレビュー |
 | `python-dev:python-reviewer` | sonnet | Python の変更（FastAPI、Pydantic、pytest のテスト、pyproject.toml・uv.lock）のレビュー |
-| `docs:doc-reviewer` | sonnet | 日本語技術文書・Markdown 成果物を、このプラグインのライティング規範に照らしてレビュー |
+| `docs:doc-reviewer` | sonnet | 日本語技術文書・Markdown 成果物・設計書の正本（`.doc.yaml`）を、このプラグインのライティング規範に照らしてレビュー |
 
 ## Team CLAUDE.md template
 
@@ -364,4 +365,4 @@ python -c "import json,os; fs=[os.path.join(r,n) for r,d,f in os.walk('.') if '.
 
 このリポジトリは、ドメインに依存しない再利用可能なプラグインを担当する。
 
-現時点で両方に存在するスキルがある（`cognitive-rhythm-writing`、`html-design-doc`、`japanese-tech-writing`、`test-run-discipline`、`changelog-commit`、および `claude-share/skills/*`）。これらは、このマーケットプレイスの公開後に、別作業として `training-project-skills` 側から削除する予定である。
+現時点で両方に存在するスキルがある（`cognitive-rhythm-writing`、`html-design-doc`（このリポジトリでは `docs:html-handout`）、`japanese-tech-writing`、`test-run-discipline`、`changelog-commit`、および `claude-share/skills/*`）。これらは、このマーケットプレイスの公開後に、別作業として `training-project-skills` 側から削除する予定である。

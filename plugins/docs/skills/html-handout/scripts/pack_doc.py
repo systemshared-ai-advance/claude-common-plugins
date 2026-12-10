@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack an html-design-doc source page into one standalone HTML file.
+"""Pack an html-handout source page into one standalone HTML file.
 
 Usage:
     python pack_doc.py SOURCE.html [-o OUT.html] [--lint-only] [--allow NAME ...]
@@ -422,7 +422,7 @@ def assert_output(out):
 
 
 def parse_args(argv):
-    p = argparse.ArgumentParser(description='Pack an html-design-doc source page.')
+    p = argparse.ArgumentParser(description='Pack an html-handout source page.')
     p.add_argument('source', type=Path)
     p.add_argument('-o', dest='out', type=Path, help='output path (default: <stem>.packed.html)')
     p.add_argument('--lint-only', action='store_true', help='run the checks, write nothing')

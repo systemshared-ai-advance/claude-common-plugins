@@ -4,6 +4,20 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.18] - 2026-12-10
+
+### 追加
+- docs プラグイン: docsys（設計書の正本 `.doc.yaml` から HTML を決定論的に生成し、`check` で一致を確かめる生成器。#32、#36、docs 0.1.8〜0.1.9）
+- docs プラグイン: html-handout スキル（設計書以外の HTML 資料。講義資料の PDF 保存、手順 D のインタラクティブ版、Mermaid、PlantUML。html-design-doc から `pack_doc.py`、`references/`、試験を移した）（docs 0.2.0）
+
+### 変更
+- docs プラグイン: html-design-doc を、`.doc.yaml` を書いて `docgen.py build` で HTML を生成する手順に書き換えた。手書き HTML の手順は html-handout に移した
+- docs プラグイン: uml-svg の部品の参照先を `docsys/diagrams/` にし、設計書の `figure` に取り込む SVG の決まりを追加した。`scripts/diagsvg.py` と `scripts/pkgplan.py`（互換の入口）を削除した
+- docs プラグイン: markdown-conventions に、md は人間が読まないメモだけに使い、README.md と CONTRIBUTING.md は md のままとする決まりを追加した
+- docs プラグイン: doc-reviewer が `.doc.yaml` を対象にできるようにした。frontend-slides の誘導を html-design-doc と html-handout に直した
+- core-dev プラグイン: config-sync の対応表（sync-map.tsv）の CCP 側の html-design-doc を html-handout に直した（core-dev 0.2.8）
+- README、MIGRATION.md、marketplace.json: スキル一覧、スキル分割の対応表、docs の説明を更新した
+
 ## [0.1.17] - 2026-11-24
 
 ### 変更

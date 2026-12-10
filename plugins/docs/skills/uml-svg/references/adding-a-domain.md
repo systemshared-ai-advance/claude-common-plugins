@@ -33,7 +33,7 @@ ER図、クラウド構成図、フローチャート、ネットワーク図な
    - 記法チェックリスト（実際に見つかった誤りから作る）
    - 図種ごとの組み立て方
    - レビュー記録の書き方
-3. 新しい部品は `scripts/diagsvg.py` に追加する。配色は既存の定数を使い、新しい色を増やさない。
+3. 新しい部品は `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/diagsvg.py`（リポジトリでは `plugins/docs/docsys/diagrams/diagsvg.py`）に追加する。配色は既存の定数を使い、新しい色を増やさない。
 4. 生成コード・レビュー記録・完成見本を `examples/<分野>/` に置く。
 5. SKILL.md の「分野別ルール」の表に1行追加する。
 6. 必要であれば、SKILL.md の description に分野名を追加する。

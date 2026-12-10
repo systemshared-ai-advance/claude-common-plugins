@@ -1,6 +1,6 @@
 # UML 分野ルール
 
-UML図を描くとき、または再現するときに読む。汎用の手順は SKILL.md、部品の実装は `scripts/diagsvg.py` にある。
+UML図を描くとき、または再現するときに読む。汎用の手順は SKILL.md、部品の実装は `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/diagsvg.py` にある。
 実例は `examples/uml/` にある。
 
 - `diagrams.py`：8図の生成コード。新しいUML図の座標の雛形にする。

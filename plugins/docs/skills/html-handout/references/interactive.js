@@ -1,4 +1,4 @@
-/* html-design-doc — 手順D interaction script.
+/* html-handout — 手順D interaction script.
    The source page references it with <script src="interactive.js"> as
    the first element child of <body>; pack_doc.py inlines it. Display switching
    only: no fetch, no storage, no globals. */

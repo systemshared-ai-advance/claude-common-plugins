@@ -38,7 +38,7 @@
     {
       "name": "docs",
       "source": "./plugins/docs",
-      "description": "Technical writing and documentation workflows: Japanese tech writing, Markdown conventions, HTML design docs, Office document tooling, HTML slides, hand-written SVG diagrams (UML, package plans)"
+      "description": "Technical writing and documentation workflows: Japanese tech writing, Markdown conventions, HTML design docs generated from YAML sources (docsys), HTML handouts, Office document tooling, HTML slides, hand-written SVG diagrams (UML, package plans)"
     }
   ]
 }
