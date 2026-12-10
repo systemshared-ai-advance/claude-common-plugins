@@ -280,6 +280,16 @@ class Handwritten(Base):
         self.assertEqual(code, 1)
         self.assertIn("hand-written HTML", err)
 
+    def test_output_that_is_a_directory_stops_before_any_write(self):
+        self.write({"a.doc.yaml": doc(section("note: x")), "b.doc.yaml": doc(section("note: y"))})
+        os.mkdir(os.path.join(self.root, "b.html"))
+        for replace in ([], ["--replace-handwritten"]):
+            with self.subTest(replace):
+                code, err = self.run_cmd("build", *replace, self.root)
+                self.assertEqual(code, 1)
+                self.assertIn("b.html: the output path exists and is not a file", err)
+                self.assertEqual(sorted(os.listdir(self.root)), ["a.doc.yaml", "b.doc.yaml", "b.html"])
+
     def test_replace_flag(self):
         self.write(self.FILES)
         self.assertEqual(self.run_cmd("build", "--replace-handwritten", self.root)[0], 0)
