@@ -255,6 +255,11 @@ class Validation(Base):
         err = self.errors(doc(section("unknown: x"), kind="decisions"))
         self.assertIn("block 'unknown' is not allowed in kind 'decisions'", err)
 
+    def test_non_string_schema_kind_and_encoding(self):
+        self.assertIn("'schema' must be one of", self.errors(doc(section("note: x")).replace("schema: docsys/1", "schema: []")))
+        self.assertIn("kind", self.errors(doc(section("note: x")).replace("kind: generic", "kind: []")))
+        self.assertIn("not UTF-8", self.errors(doc(section("note: x")).encode("utf-8") + b"\xff"))
+
     def test_unknown_schema_value(self):
         self.assertIn("'schema' must be one of ['docsys/1']", self.errors(doc(section("note: x")).replace("docsys/1", "docsys/9")))
 

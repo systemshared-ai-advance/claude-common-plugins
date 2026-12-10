@@ -100,20 +100,24 @@ class Doc:
         self.errors.append(f"{self.rel}:{self.lines.get(p, 1)}: {where + ': ' if where else ''}{msg}")
 
     def load(self):
-        with open(self.path, "rb") as f:
-            text = f.read().decode("utf-8")
+        try:
+            with open(self.path, "rb") as f:
+                text = f.read().decode("utf-8")
+        except UnicodeDecodeError as e:
+            self.errors.append(f"{self.rel}:1: not UTF-8 ({e.reason})")
+            return
         try:
             data, self.lines = yamlsub.parse(text)
         except yamlsub.YamlError as e:
             self.errors.append(f"{self.rel}:{e.line}: {e.msg}")
             return
-        if not isinstance(data, dict) or data.get("schema") not in FRAME:
+        if not isinstance(data, dict) or not isinstance(data.get("schema"), str) or data["schema"] not in FRAME:
             self.error((), f"'schema' must be one of {sorted(FRAME)}")
             return
         errs = []
         frame = schema(FRAME[data["schema"]])
         data = schemacheck.validate(frame, frame, data, (), errs)
-        sections = data.get("sections") if data.get("kind") in KIND_BLOCKS else None
+        sections = data.get("sections") if isinstance(data.get("kind"), str) and data["kind"] in KIND_BLOCKS else None
         for si, sec in enumerate(sections if isinstance(sections, list) else []):
             for bi, block in enumerate(sec.get("blocks", []) if isinstance(sec, dict) and isinstance(sec.get("blocks"), list) else []):
                 at = ("sections", si, "blocks", bi)

@@ -48,6 +48,8 @@ class Rejects(unittest.TestCase):
         "style comment": '<style>/* x */rect{fill:red}</style>',
         "undefined ref": '<use href="#nope"/>',
         "foreign namespace": '<x:y xmlns:x="urn:x"/>',
+        "url upper case": '<rect fill="URL(http://example.com/x.svg#p)"/>',
+        "css escape": '<rect fill="u\\72l(http://example.com/x.svg#p)"/>',
     }
 
     def test_rejects(self):
@@ -83,6 +85,15 @@ class Rewrites(unittest.TestCase):
         self.assertIn('<use href="#f7-i">', out)
         self.assertIn('<use xlink:href="#f7-i">', out)
         self.assertIn('marker-end="url(#f7-m)" filter="url(#f7-s)"', out)
+
+    def test_upper_case_url_gets_the_prefix(self):
+        out = svgembed.embed(svg('<filter id="s"/><rect filter="URL(#s)"/>'), "f1-")
+        self.assertIn('filter="url(#f1-s)"', out)
+
+    def test_crlf_input_gives_the_same_output(self):
+        with open(os.path.join(HERE, "docs", "figures", "activity.svg"), "rb") as f:
+            data = f.read().replace(b"\r\n", b"\n")
+        self.assertEqual(svgembed.embed(data, "f1-"), svgembed.embed(data.replace(b"\n", b"\r\n"), "f1-"))
 
     def test_same_figure_twice_has_unique_ids(self):
         with open(os.path.join(HERE, "docs", "figures", "activity.svg"), "rb") as f:

@@ -35,7 +35,7 @@ ATTRIBUTES = PRESENTATION | {
     "patternContentUnits", "patternTransform",
 }
 ID_LISTS = ("aria-labelledby", "aria-describedby")
-URL = re.compile(r"url\(\s*([^)]*?)\s*\)")
+URL = re.compile(r"url\(\s*([^)]*?)\s*\)", re.I)
 RULE = re.compile(r"\s*([A-Za-z][A-Za-z, ]*?)\s*\{([^{}]*)\}\s*")
 BAD_STYLE_VALUE = re.compile(r"url\(|\\|@|<|>|expression|/\*", re.I)
 
@@ -94,6 +94,8 @@ def _check_attr(el, key, value):
         raise SvgError(f"event attribute {key!r} on <{el}> is not allowed")
     if key not in ATTRIBUTES:
         raise SvgError(f"attribute {key!r} on <{el}> is not allowed")
+    if "\\" in value:
+        raise SvgError(f"{key}: backslashes are not allowed in attribute values")
     if key in ("href", "xlink:href") and not value.startswith("#"):
         raise SvgError(f"{key}={value!r}: only local references '#id' are allowed")
     for target in URL.findall(value):

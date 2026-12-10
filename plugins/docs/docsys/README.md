@@ -39,6 +39,7 @@ python -X utf8 -I -B <docsys>/docgen.py check <root>
 | 文書名 | `<name>`。`<root>` の中で一意でなければエラー |
 | 生成済みマーカー | HTML の 1 行目に `<!-- docsys:generated version=<VERSION> source=<name>.doc.yaml -->` |
 | 手書きの HTML | 出力先にマーカーのない HTML があると、`build` はエラーで止まり上書きしない。置き換えるときは `build --replace-handwritten` を使う |
+| 改行 | 生成済み HTML は LF で置く（git では `eol=lf`）。CRLF でチェックアウトすると `check` はマーカーを読めず、内容も一致しない |
 | 決定論 | 出力は UTF-8（BOM なし）、改行は LF。時刻、乱数、絶対パスを入れない。版は `VERSION` から入れる。ディレクトリの一覧は名前順に並べる |
 | 埋め込み | CSS（`style.css`）は `<style>` に埋め込む。JS（`toc.js`）は目次の開閉だけ |
 
@@ -177,7 +178,8 @@ sections:
 
 - `script`、`foreignObject`、`image`、`a` など、上にない要素
 - `on` で始まるイベント属性、`style` 属性、`class` 属性など、上にない属性
-- `href` と `xlink:href` の `#id` 以外の値、`url(#id)` 以外の `url(...)`（`http:`、`https:`、`file:`、`data:` を含むすべての外部参照）
+- `href` と `xlink:href` の `#id` 以外の値、`url(#id)` 以外の `url(...)`（大文字と小文字を区別しない）（`http:`、`https:`、`file:`、`data:` を含むすべての外部参照）
+- `\` を含む属性の値（CSS のエスケープで `url(` を隠す形を含む）
 
 図内の `<style>` は、`要素名{表示属性:値;...}` の規則の並び（セレクタは許可した要素名とそのカンマ区切り）だけを許す。
 規則は同じ図の該当する要素の表示属性に置き換え、`<style>` 要素は出力しない。
