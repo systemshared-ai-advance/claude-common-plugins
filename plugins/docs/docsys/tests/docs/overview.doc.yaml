@@ -1,0 +1,37 @@
+# 汎用の文書の実例（同じ図を 2 回埋め込む）
+schema: docsys/1
+kind: generic
+title: docsys の概要
+version: "0.1"
+status: レビュー中
+date: 2026-12-10
+sections:
+  - id: blocks
+    title: ブロックの見本
+    blocks:
+      - table:
+          columns:
+            - ブロック
+            - 用途
+          rows:
+            - - "`table`"
+              - 列と行の表
+            - - "`list`"
+              - 2 段までの箇条書き
+            - - "`figure`"
+              - "SVG の図（`svg: <文書からの相対パス>`）"
+      - list:
+          - "記号 `<`、`>`、`&` はエスケープされる: a < b && c > d"
+          - text: 入れ子の項目
+            items:
+              - 2 段目の項目
+              - "参照の例: [[decisions#D-01]]、[[FR-010]]"
+  - id: figures
+    title: 図
+    blocks:
+      - figure:
+          svg: figures/activity.svg
+          caption: アクティビティ図（1 回目）
+      - figure:
+          svg: figures/activity.svg
+          caption: 同じ図の 2 回目（id は接頭辞で区別する）

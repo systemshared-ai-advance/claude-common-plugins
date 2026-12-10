@@ -1,0 +1,46 @@
+{
+  "$defs": {
+    "text": {"type": "string"},
+    "texts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+    "table": {
+      "type": "object",
+      "required": ["columns", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "columns": {"$ref": "#/$defs/texts"},
+        "rows": {"type": "array", "minItems": 1, "items": {"type": "array", "items": {"$ref": "#/$defs/text"}}}
+      }
+    },
+    "list": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/item"}},
+    "item": {
+      "type": ["string", "object"],
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": {"$ref": "#/$defs/text"},
+        "items": {"$ref": "#/$defs/texts"},
+        "link": {"type": "string", "pattern": "^https://[^\\s\"<>]+$"}
+      }
+    },
+    "deflist": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["term", "desc"],
+        "additionalProperties": false,
+        "properties": {"term": {"$ref": "#/$defs/text"}, "desc": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "figure": {
+      "type": "object",
+      "required": ["svg", "caption"],
+      "additionalProperties": false,
+      "properties": {
+        "svg": {"type": "string", "pattern": "\\.svg$"},
+        "caption": {"$ref": "#/$defs/text"}
+      }
+    },
+    "note": {"$ref": "#/$defs/text"}
+  }
+}

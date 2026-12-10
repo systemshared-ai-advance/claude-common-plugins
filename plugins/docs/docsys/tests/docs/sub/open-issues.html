@@ -1,0 +1,97 @@
+<!-- docsys:generated version=0.1.0 source=open-issues.doc.yaml -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="docsys 0.1.0">
+<title>未決定事項</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --muted: #5a6472;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d5dbe3;
+  --accent: #1b6ac9;
+  --note-bg: #eef5fd;
+  --font-body: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SFMono-Regular", "Courier New", monospace;
+  --toc-width: 260px;
+}
+* { box-sizing: border-box; }
+html { font-size: 15.5px; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--font-body); line-height: 1.8; color: var(--fg); background: var(--bg); }
+#toc-toggle { position: fixed; top: 10px; left: 10px; z-index: 10; padding: 0.3em 0.7em; font: inherit; font-size: 0.87rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#toc-toggle[hidden] { display: none; }
+#toc { position: fixed; top: 0; bottom: 0; left: 0; width: var(--toc-width); overflow-y: auto; padding: 3.5rem 1rem 2rem 1.5rem; border-right: 1px solid var(--border); font-size: 0.87rem; line-height: 1.6; }
+#toc ul { margin: 0; padding: 0; list-style: none; }
+#toc ul ul { padding-left: 1rem; }
+#toc a { display: block; padding: 0.15em 0; color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--accent); }
+#main { max-width: 900px; margin-left: calc(var(--toc-width) + 3rem); padding: 2rem 1.5rem 4rem; }
+body.toc-collapsed #toc { display: none; }
+body.toc-collapsed #main { margin-left: auto; margin-right: auto; }
+h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 0.3em; }
+h2 { font-size: 1.45rem; margin: 2.2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 2px solid var(--border); }
+h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
+.meta { color: var(--muted); font-size: 0.87rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 0.1em 0.3em; background: var(--surface); border-radius: 4px; }
+pre { margin: 0; padding: 0.5em 0.8em; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+pre code { padding: 0; background: none; }
+table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 0.45em 0.7em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+td ul { margin: 0; padding-left: 1.2em; }
+dl { margin: 1em 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 0.6em 1.5em; }
+dd ul { margin: 0; padding-left: 1.2em; }
+.note { margin: 1em 0; padding: 0.6em 1em; background: var(--note-bg); border-left: 4px solid var(--accent); border-radius: 4px; }
+figure { margin: 1.5em 0; text-align: center; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
+@media (max-width: 900px) {
+  #toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  #main { margin-left: auto; }
+}
+@media print {
+  #toc-toggle { display: none; }
+  #toc { position: static; width: auto; border: none; }
+  #main { margin-left: 0; max-width: none; }
+}
+</style>
+</head>
+<body>
+<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>
+<nav id="toc" aria-label="目次">
+<ul>
+<li><a href="#sec-1">1. 一覧</a></li>
+</ul>
+</nav>
+<main id="main">
+<h1>未決定事項</h1>
+<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-10</p>
+<section id="sec-1">
+<h2>1. 一覧</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>状態</th><th>選択肢</th><th>次の行動</th></tr></thead>
+<tbody>
+<tr id="OI-01"><td>OI-01</td><td>最低 Python 版を 3.12 より下げるか</td><td>未決定</td><td><ul><li>3.12 のまま</li><li>3.10 に下げて試験する</li></ul></td><td><ul><li><a href="requirements.html#FR-010">FR-010</a> の検査環境の Python を調べる。</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<script>
+(function () {
+  var button = document.getElementById("toc-toggle");
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var collapsed = document.body.classList.toggle("toc-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  });
+})();
+</script>
+</body>
+</html>

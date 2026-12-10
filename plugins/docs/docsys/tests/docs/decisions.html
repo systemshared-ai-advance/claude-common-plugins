@@ -1,0 +1,130 @@
+<!-- docsys:generated version=0.1.0 source=decisions.doc.yaml -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="docsys 0.1.0">
+<title>決定記録（ADR）</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --muted: #5a6472;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d5dbe3;
+  --accent: #1b6ac9;
+  --note-bg: #eef5fd;
+  --font-body: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SFMono-Regular", "Courier New", monospace;
+  --toc-width: 260px;
+}
+* { box-sizing: border-box; }
+html { font-size: 15.5px; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--font-body); line-height: 1.8; color: var(--fg); background: var(--bg); }
+#toc-toggle { position: fixed; top: 10px; left: 10px; z-index: 10; padding: 0.3em 0.7em; font: inherit; font-size: 0.87rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#toc-toggle[hidden] { display: none; }
+#toc { position: fixed; top: 0; bottom: 0; left: 0; width: var(--toc-width); overflow-y: auto; padding: 3.5rem 1rem 2rem 1.5rem; border-right: 1px solid var(--border); font-size: 0.87rem; line-height: 1.6; }
+#toc ul { margin: 0; padding: 0; list-style: none; }
+#toc ul ul { padding-left: 1rem; }
+#toc a { display: block; padding: 0.15em 0; color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--accent); }
+#main { max-width: 900px; margin-left: calc(var(--toc-width) + 3rem); padding: 2rem 1.5rem 4rem; }
+body.toc-collapsed #toc { display: none; }
+body.toc-collapsed #main { margin-left: auto; margin-right: auto; }
+h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 0.3em; }
+h2 { font-size: 1.45rem; margin: 2.2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 2px solid var(--border); }
+h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
+.meta { color: var(--muted); font-size: 0.87rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 0.1em 0.3em; background: var(--surface); border-radius: 4px; }
+pre { margin: 0; padding: 0.5em 0.8em; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+pre code { padding: 0; background: none; }
+table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 0.45em 0.7em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+td ul { margin: 0; padding-left: 1.2em; }
+dl { margin: 1em 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 0.6em 1.5em; }
+dd ul { margin: 0; padding-left: 1.2em; }
+.note { margin: 1em 0; padding: 0.6em 1em; background: var(--note-bg); border-left: 4px solid var(--accent); border-radius: 4px; }
+figure { margin: 1.5em 0; text-align: center; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
+@media (max-width: 900px) {
+  #toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  #main { margin-left: auto; }
+}
+@media print {
+  #toc-toggle { display: none; }
+  #toc { position: static; width: auto; border: none; }
+  #main { margin-left: 0; max-width: none; }
+}
+</style>
+</head>
+<body>
+<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>
+<nav id="toc" aria-label="目次">
+<ul>
+<li><a href="#how-to-read">1. この文書の読み方</a></li>
+<li><a href="#records">2. 決定</a><ul><li><a href="#D-01">D-01 リリース方式</a></li><li><a href="#D-02">D-02 マージは人間のみ</a></li><li><a href="#D-03">D-03 Conventional Commits</a></li></ul></li>
+</ul>
+</nav>
+<main id="main">
+<h1>決定記録（ADR）</h1>
+<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-10</p>
+<section id="how-to-read">
+<h2>1. この文書の読み方</h2>
+<ul>
+<li>各決定は、ステータス、決定内容、理由、却下した代替案、関連の 5 項目で書く。</li>
+<li>ステータスの値<ul><li>採用</li><li>却下</li><li>保留</li></ul></li>
+<li>新しい決定は末尾に追記し、番号は既存の決定を上書きしない。</li>
+</ul>
+<p class="note">決定を覆すときは、元の項目を「却下」に変え、新しい決定を別の番号で追加する。</p>
+</section>
+<section id="records">
+<h2>2. 決定</h2>
+<section id="D-01">
+<h3>D-01 リリース方式</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>Claude が <code>claude/release-vX.Y.Z</code> の PR で <code>docs/CHANGELOG.md</code> を更新し、人間がマージする。</li><li><code>release.yml</code> が <code>push: main</code> の <code>paths: [docs/CHANGELOG.md]</code> で起動し、先頭見出しの版でタグと Release を作る。</li></ul></dd>
+<dt>理由</dt><dd><ul><li>タグを起点にするリリースはこの構成では動かない。</li><li><code>GITHUB_TOKEN</code> で作った push やタグは、ほかのワークフローを起動しないためである。</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>タグの push を起点にする方式（<code>GITHUB_TOKEN</code> で作ったタグでは後続のワークフローが動かない）</li><li>Claude が直接タグを打つ方式（<a href="#D-02">D-02</a> と矛盾する）</li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="#D-02">D-02</a></li></ul></dd>
+</dl>
+</section>
+<section id="D-02">
+<h3>D-02 マージは人間のみ</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>Claude はブランチと PR を作るところまでを担当し、main へのマージは常に人間が行う。</li><li>Claude が main へ直接 push する経路は設けない。</li></ul></dd>
+<dt>理由</dt><dd><ul><li>マージという不可逆な操作だけは人間の判断を通す。</li><li>AI 生成コードの無審査マージという脅威（<a href="security.html#T-05">security#T-05</a>）を統制する。</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>受入基準を満たしたと Claude が判断したら自動でマージする方式（レビューを経ない変更が main に入る）</li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="#D-01">D-01</a></li><li><a href="security.html#S-02">S-02</a></li></ul></dd>
+</dl>
+</section>
+<section id="D-03">
+<h3>D-03 Conventional Commits</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>コミットメッセージは Conventional Commits の <code>&lt;type&gt;: &lt;description&gt;</code> に従う。</li></ul></dd>
+<dt>理由</dt><dd><ul><li><code>core-dev:git-workflow</code> が Conventional Commits を定めており、種別を機械的に読める。</li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="#D-01">D-01</a></li><li><a href="#D-02">D-02</a></li></ul></dd>
+</dl>
+</section>
+</section>
+</main>
+<script>
+(function () {
+  var button = document.getElementById("toc-toggle");
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var collapsed = document.body.classList.toggle("toc-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  });
+})();
+</script>
+</body>
+</html>

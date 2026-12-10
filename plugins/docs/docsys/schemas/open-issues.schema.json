@@ -1,0 +1,49 @@
+{
+  "$defs": {
+    "text": {
+      "type": "string"
+    },
+    "texts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "issues": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^OI-[0-9]{2,}$"
+          },
+          "title": {
+            "$ref": "#/$defs/text"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "未決定",
+              "決定済み"
+            ]
+          },
+          "options": {
+            "$ref": "#/$defs/texts"
+          },
+          "next": {
+            "$ref": "#/$defs/texts"
+          }
+        }
+      }
+    }
+  }
+}

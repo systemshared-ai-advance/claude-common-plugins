@@ -1,0 +1,18 @@
+schema: docsys/1
+kind: open-issues
+title: 未決定事項
+version: "0.1"
+status: ドラフト
+date: 2026-12-10
+sections:
+  - title: 一覧
+    blocks:
+      - issues:
+          - id: OI-01
+            title: 最低 Python 版を 3.12 より下げるか
+            status: 未決定
+            options:
+              - 3.12 のまま
+              - 3.10 に下げて試験する
+            next:
+              - "[[FR-010]] の検査環境の Python を調べる。"
