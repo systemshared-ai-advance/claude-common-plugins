@@ -55,7 +55,7 @@
 | `skills/japanese-tech-writing` | `docs:japanese-tech-writing` |
 | `skills/cognitive-rhythm-writing` | `docs:cognitive-rhythm-writing` |
 | `skills/markdown-conventions` | `docs:markdown-conventions` |
-| `skills/html-design-doc` | `docs:html-design-doc` |
+| `skills/html-design-doc` | `docs:html-handout`（#33 で改名。下の「docs スキルの分割（#33）」を参照） |
 | `skills/officecli` | `docs:officecli` |
 | `skills/anydoc` | `docs:anydoc` |
 | `skills/frontend-slides` | `docs:frontend-slides` |
@@ -75,7 +75,7 @@
 - **`.ecc-design/` → `.slide-previews/`**: `docs:frontend-slides` のプレビュー出力先を、ECC 由来の名前から中立な名前に変更した。
 - **ECC 節の削除**: `docs:frontend-slides` から ECC プラグイン固有の記述を除去した。
 - **サンドボックス可否の追記**: `docs:anydoc` と `docs:officecli` に、ネイティブ CLI バイナリの導入・実行が許可されない環境（Claude Code on the web 等）では実行できず、迂回策を試みずに中断する旨の節を追加した。
-- **PlantUML jar の解決順**: `docs:html-design-doc` で、jar の解決を `PLANTUML_JAR` 環境変数 → PATH 上の `plantuml` コマンド → `scripts/plantuml.jar` の順とした。`plantuml.jar`（約 17MB）はリポジトリに含めず、`.gitignore` で `*.jar` を除外している。あわせて、Mermaid 経路は追加セットアップ不要でサンドボックスでも動作するが PlantUML 経路は動作しない場合がある旨を明記した。
+- **PlantUML jar の解決順**: `docs:html-handout`（移行時の名前は `docs:html-design-doc`）で、jar の解決を `PLANTUML_JAR` 環境変数 → PATH 上の `plantuml` コマンド → `scripts/plantuml.jar` の順とした。`plantuml.jar`（約 17MB）はリポジトリに含めず、`.gitignore` で `*.jar` を除外している。あわせて、Mermaid 経路は追加セットアップ不要でサンドボックスでも動作するが PlantUML 経路は動作しない場合がある旨を明記した。
 - **プロジェクト固有識別子の一般化**: `core-dev:changelog-commit` から特定プロジェクトの識別子を除去し、コマンド固有の `arguments:` フロントマターを削除した（スキルには不要なため）。
 - **相互参照の名前空間化**: core-dev の各スキルの description 内の相互参照を `core-dev:security-check` のような名前空間付き表記に書き換えた。
 - **フック定義の非同梱**: `~/.claude/settings.json` に `hooks` キーは存在せず（grep 一致 0 件）、`rules/*/hooks.md` はドキュメントにすぎなかった。この内容は `java-dev:java-conventions` と `dotnet-dev:dotnet-conventions` の「Recommended Hooks」節（利用者が自分の settings に設定するための推奨事項）として畳み込み、`hooks.json` は同梱していない。
@@ -116,7 +116,19 @@
 - `java-dev:springboot-patterns` → `references/resilience-and-middleware.md`（リトライ、レート制限、フィルタ、可観測性）
 - `core-dev/skills/api-design/SKILL.md` の Implementation Patterns（TypeScript/Next.js, Python/DRF, Go の実装例）を `references/implementation-examples.md` に分離（526 行 → 421 行）。
 
-`docs:html-design-doc` は移行前から `references/`（mermaid-conventions、plantuml-conventions、style.css、template.html）と `scripts/embed_images.py` を持っており、構成をそのまま維持している。
+`docs:html-handout`（移行時の名前は `docs:html-design-doc`）は移行前から `references/`（mermaid-conventions、plantuml-conventions、style.css、template.html）と `scripts/embed_images.py` を持っており、構成をそのまま維持している。
+
+### docs スキルの分割（#33）
+
+設計書は YAML の正本から docsys で HTML を生成する方針にし、設計書以外の用途を別のスキルに分けた。
+
+| 旧 | 新 |
+| --- | --- |
+| `docs:html-design-doc` の設計書の作成（手順 A〜C の手書き HTML） | `docs:html-design-doc`（`.doc.yaml` を書き、`docsys/docgen.py build` で HTML を生成する。手書き HTML の手順は載せない） |
+| `docs:html-design-doc` の講義資料の PDF 保存、手順 D、Mermaid、PlantUML | `docs:html-handout` |
+| `plugins/docs/skills/html-design-doc/references/`（テンプレート、CSS、JS、作図の規約） | `plugins/docs/skills/html-handout/references/` |
+| `plugins/docs/skills/html-design-doc/scripts/pack_doc.py`、`test_pack_doc.py` | `plugins/docs/skills/html-handout/scripts/pack_doc.py`、`test_pack_doc.py` |
+| `plugins/docs/skills/uml-svg/scripts/diagsvg.py`、`pkgplan.py`（#32 で残した互換の入口） | 削除。部品は `plugins/docs/docsys/diagrams/diagsvg.py`、`pkgplan.py` |
 
 ## New
 
