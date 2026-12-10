@@ -100,9 +100,9 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dl>
 <dt>状態</dt><dd>採用</dd>
 <dt>決定内容</dt><dd><ul><li>Claude はブランチと PR を作るところまでを担当し、main へのマージは常に人間が行う。</li><li>Claude が main へ直接 push する経路は設けない。</li></ul></dd>
-<dt>理由</dt><dd><ul><li>マージという不可逆な操作だけは人間の判断を通す。</li><li>AI 生成コードの無審査マージという脅威（<a href="security.html#T-05">security#T-05</a>）を統制する。</li></ul></dd>
+<dt>理由</dt><dd><ul><li>マージという不可逆な操作だけは人間の判断を通す。</li><li>AI 生成コードの無審査マージという脅威（<a href="./security.html#T-05">security#T-05</a>）を統制する。</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>受入基準を満たしたと Claude が判断したら自動でマージする方式（レビューを経ない変更が main に入る）</li></ul></dd>
-<dt>関連</dt><dd><ul><li><a href="#D-01">D-01</a></li><li><a href="security.html#S-02">S-02</a></li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="#D-01">D-01</a></li><li><a href="./security.html#S-02">S-02</a></li></ul></dd>
 </dl>
 </section>
 <section id="D-03">

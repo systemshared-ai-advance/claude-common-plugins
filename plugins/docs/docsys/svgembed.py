@@ -35,7 +35,7 @@ ATTRIBUTES = PRESENTATION | {
     "patternContentUnits", "patternTransform",
 }
 ID_LISTS = ("aria-labelledby", "aria-describedby")
-URL = re.compile(r"url\(\s*([^)]*?)\s*\)", re.I)
+LOCAL_URL = re.compile(r"\s*url\(\s*([\"']?)#([^\s\"'()\\]+)\1\s*\)\s*", re.I)
 RULE = re.compile(r"\s*([A-Za-z][A-Za-z, ]*?)\s*\{([^{}]*)\}\s*")
 BAD_STYLE_VALUE = re.compile(r"url\(|\\|@|<|>|expression|/\*", re.I)
 
@@ -46,26 +46,33 @@ class SvgError(Exception):
 
 def embed(data, prefix):
     """data: SVG file bytes. Return the <svg> element as a str with ids prefixed."""
-    text = data.decode("utf-8")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SvgError("the file is not UTF-8") from None
     if re.search(r"<!DOCTYPE|<!ENTITY", text, re.I):
         raise SvgError("DOCTYPE and ENTITY declarations are not allowed")
+    text = re.sub(r"^\s*<\?xml[^>]*\?>", "", text)
     try:
-        root = ET.fromstring(data)
+        root = ET.fromstring(text)
     except ET.ParseError as e:
         raise SvgError(f"not well-formed XML: {e}") from None
+    if root.tag != SVG + "svg":
+        raise SvgError("the root element must be <svg>")
     parents = {c: p for p in root.iter() for c in p}
-    styles = []
-    for el in root.iter():
-        name = _local(el)
-        if name == "style":
-            styles.append(el)
-            continue
-        for key, value in el.attrib.items():
-            _check_attr(name, _attr_name(key), value)
+    styles = [el for el in root.iter() if _local(el) == "style"]
     for el in styles:
+        if el.attrib or len(el):
+            raise SvgError("<style> must have no attributes and no child elements")
         _apply_style(root, el.text or "")
         parents[el].remove(el)
-    ids = {el.get("id") for el in root.iter() if el.get("id")}
+    for el in root.iter():
+        for key, value in el.attrib.items():
+            _check_attr(_local(el), _attr_name(key), value)
+    ids = [el.get("id") for el in root.iter() if el.get("id")]
+    if len(ids) != len(set(ids)):
+        raise SvgError(f"duplicate id {sorted(i for i in ids if ids.count(i) > 1)[0]!r}")
+    ids = set(ids)
     for el in root.iter():
         for key, value in list(el.attrib.items()):
             el.set(key, _rewrite(_attr_name(key), value, prefix, ids))
@@ -98,9 +105,8 @@ def _check_attr(el, key, value):
         raise SvgError(f"{key}: backslashes are not allowed in attribute values")
     if key in ("href", "xlink:href") and not value.startswith("#"):
         raise SvgError(f"{key}={value!r}: only local references '#id' are allowed")
-    for target in URL.findall(value):
-        if not target.startswith("#"):
-            raise SvgError(f"url({target}): only local references url(#id) are allowed")
+    if "url" in value.lower() and not LOCAL_URL.fullmatch(value):
+        raise SvgError(f"{key}={value!r}: only a single local reference url(#id) is allowed")
 
 
 def _apply_style(root, css):
@@ -139,7 +145,8 @@ def _rewrite(key, value, prefix, ids):
         return "#" + ref(value[1:])
     if key in ID_LISTS:
         return " ".join(ref(t) for t in value.split())
-    return URL.sub(lambda m: f"url(#{ref(m.group(1)[1:])})", value)
+    m = LOCAL_URL.fullmatch(value)
+    return f"url(#{ref(m.group(2))})" if m else value
 
 
 def _esc(s, attr=False):

@@ -45,6 +45,15 @@ class Loading(unittest.TestCase):
         with self.assertRaisesRegex(schemacheck.SchemaError, "circular"):
             self.load({"$defs": {"a": {"type": "array", "items": {"$ref": "#/$defs/a"}}}})
 
+    def test_enum_only_on_scalars(self):
+        for t in ("array", "object"):
+            with self.subTest(t), self.assertRaisesRegex(schemacheck.SchemaError, "enum"):
+                self.load({"type": t, "enum": [[]]})
+
+    def test_ref_with_trailing_newline_is_rejected(self):
+        with self.assertRaises(schemacheck.SchemaError):
+            self.load({"$ref": "#/$defs/a\n", "$defs": {"a": {"type": "string"}}})
+
     def test_additional_properties_must_be_false(self):
         with self.assertRaises(schemacheck.SchemaError):
             self.load({"type": "object", "additionalProperties": True})
@@ -84,6 +93,16 @@ class Phases(unittest.TestCase):
         self.assertEqual(check(s, "一文目。二文目。")[2], 6)
         self.assertEqual(check(s, "一文だけ。")[1], [])
         self.assertEqual(check(s, "a\nb")[2], 6)
+
+    def test_huge_integer_is_a_conversion_error(self):
+        _, errs, phase = check({"type": "integer"}, "9" * 40)
+        self.assertEqual(phase, 2)
+
+    def test_uniform_checks_keys_and_unicode_line_separators(self):
+        self.assertEqual(check({"type": "string"}, "a\u2028b")[2], 6)
+        self.assertEqual(check({"type": "string"}, "a\u2029b")[2], 6)
+        _, errs, phase = check({"type": "object"}, {"k" * 161: "v"})
+        self.assertEqual((phase, errs[0][0]), (6, ("k" * 161,)))
 
     def test_pattern_and_max_length(self):
         s = {"type": "string", "pattern": "^D-[0-9]+$", "maxLength": 4}

@@ -47,6 +47,13 @@ class Behaviour(unittest.TestCase):
     def test_crlf_is_accepted(self):
         self.assertEqual(yamlsub.parse("a: 1\r\nb: 2\r\n")[0], {"a": "1", "b": "2"})
 
+    def test_nesting_depth_is_limited(self):
+        deep = "".join("  " * i + "- \n" for i in range(40)) + "  " * 40 + "- x\n"
+        with self.assertRaisesRegex(yamlsub.YamlError, "nesting deeper than"):
+            yamlsub.parse(deep)
+        nested = "".join("  " * i + f"k{i}:\n" for i in range(10)) + "  " * 10 + "v: x\n"
+        self.assertEqual(yamlsub.parse(nested)[1][tuple(f"k{i}" for i in range(10)) + ("v",)], 11)
+
     def test_bom_is_rejected(self):
         with self.assertRaises(yamlsub.YamlError):
             yamlsub.parse("\ufeffa: 1\n")

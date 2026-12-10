@@ -175,9 +175,69 @@ class Check(Base):
         self.assertEqual(code, 1)
         self.assertIn("a.doc.yaml:10: sections.0.blocks.0.note: [[X-01]]: undefined", err)
 
+    def test_marker_must_name_the_matching_yaml(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        self.run_cmd("build", self.root)
+        shutil.copy(os.path.join(self.root, "a.html"), os.path.join(self.root, "c.html"))
+        code, err = self.run_cmd("check", self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("c.html: marker names a.doc.yaml, not the YAML for this file", err)
+
     def test_dot_directories_and_docsys_are_skipped(self):
         self.write({".claude/x.doc.yaml": "broken: [", ".git/y.html": "<!-- docsys:generated version=0 source=y.doc.yaml -->\n"})
         self.assertEqual(self.run_cmd("check", self.root)[0], 0)
+
+
+def link_dir(target, link):
+    """Create a directory symlink, or a junction on Windows without the symlink privilege."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise unittest.SkipTest("SKIP: cannot create a directory link")
+        subprocess.run(["cmd", "/c", "mklink", "/J", link, target], check=True, stdout=subprocess.DEVNULL)
+
+
+class Links(Base):
+    def test_document_through_a_linked_directory(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        with open(os.path.join(outside, "a.doc.yaml"), "w", encoding="utf-8") as f:
+            f.write(doc(section("note: x")))
+        link_dir(outside, os.path.join(self.root, "j"))
+        code, err = self.run_cmd("build", self.root)
+        if code == 0:
+            self.assertFalse(os.path.exists(os.path.join(outside, "a.html")))
+        else:
+            self.assertIn("goes through a link", err)
+            self.assertFalse(os.path.exists(os.path.join(outside, "a.html")))
+
+    def test_svg_through_a_linked_directory(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        shutil.copy(os.path.join(FIXTURES, "figures", "activity.svg"), outside)
+        link_dir(outside, os.path.join(self.root, "j"))
+        for path in ("j/activity.svg", "j/../j/activity.svg"):
+            with self.subTest(path):
+                self.write({"a.doc.yaml": doc(section(f"figure:\n          svg: {path}\n          caption: c"))})
+                code, err = self.run_cmd("build", self.root)
+                self.assertEqual(code, 1)
+                self.assertIn("symbolic links and junctions are not allowed", err)
+
+    def test_output_symlink_is_not_followed(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        target = os.path.join(outside, "victim.html")
+        try:
+            os.symlink(target, os.path.join(self.root, "a.html"))
+        except OSError as e:
+            self.skipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+        for replace in ([], ["--replace-handwritten"]):
+            code, err = self.run_cmd("build", *replace, self.root)
+            self.assertEqual(code, 1)
+            self.assertIn("goes through a link", err)
+            self.assertFalse(os.path.lexists(target))
 
 
 class Handwritten(Base):
@@ -228,6 +288,38 @@ class Ids(Base):
         self.assertEqual(self.run_cmd("build", self.root)[0], 0)
         html = self.read("sub/b.html").decode("utf-8")
         self.assertIn('<a href="../a.html#intro">intro</a> <a href="../a.html#intro">a#intro</a> <a href="#here">here</a>', html)
+
+    def test_local_id_wins_over_another_document(self):
+        self.write({"a.doc.yaml": doc(section("note: x", sid="intro")),
+                    "b.doc.yaml": doc(section("note: \"[[intro]]\"", sid="intro"))})
+        self.assertEqual(self.run_cmd("build", self.root)[0], 0)
+        self.assertIn('<a href="#intro">intro</a>', self.read("b.html").decode("utf-8"))
+
+    def test_cross_document_href_is_encoded_and_relative(self):
+        self.write({"d #%/a.doc.yaml": doc(section("note: x", sid="intro")),
+                    "b.doc.yaml": doc(section("note: \"[[a#intro]]\""))})
+        self.assertEqual(self.run_cmd("build", self.root)[0], 0)
+        self.assertIn('<a href="./d%20%23%25/a.html#intro">a#intro</a>', self.read("b.html").decode("utf-8"))
+
+    def test_file_names_are_restricted(self):
+        names = ["a b", "-x"] + ([] if os.name == "nt" else ["x--><script>alert(1)</script>"])
+        for name in names:
+            with self.subTest(name):
+                self.root = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, self.root)
+                err = self.errors({name + ".doc.yaml": doc(section("note: x"))})
+                self.assertIn("document file names must match", err)
+                self.assertFalse(os.path.exists(os.path.join(self.root, name + ".html")))
+
+    def test_titles_cannot_hold_references(self):
+        err = self.errors({"a.doc.yaml": doc(section("note: x")).replace("title: T", "title: \"T [[x]]\"")})
+        self.assertIn("title", err)
+        err = self.errors({"a.doc.yaml": doc(section("note: x")).replace("  - title: S", "  - title: \"[[x]]\"")})
+        self.assertIn("sections.0.title", err)
+
+    def test_linked_item_cannot_hold_a_reference(self):
+        err = self.errors({"a.doc.yaml": doc(section("list:\n          - text: \"[[intro]]\"\n            link: https://example.com/", sid="intro"))})
+        self.assertIn("an item with 'link' cannot contain [[ID]]", err)
 
     def test_reserved_ids(self):
         for sid in ("toc", "toc-toggle", "main", "sec-1", "f1-x"):

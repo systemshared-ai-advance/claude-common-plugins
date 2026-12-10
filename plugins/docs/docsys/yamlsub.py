@@ -10,6 +10,7 @@ INDICATORS = {"&": "anchor", "*": "alias", "!": "tag", "|": "block scalar '|'",
               ">": "block scalar '>'", "{": "flow mapping", "[": "flow sequence",
               "%": "directive", "@": "reserved indicator", "`": "reserved indicator",
               "?": "complex key"}
+MAX_DEPTH = 32
 ESCAPES = {"\\": "\\", '"': '"', "/": "/", "n": "\n", "t": "\t"}
 
 
@@ -53,6 +54,8 @@ class _Parser:
         self.rows, self.lines = rows, lines
 
     def block(self, i, ind, path):
+        if len(path) > MAX_DEPTH:
+            raise YamlError(f"nesting deeper than {MAX_DEPTH} levels", self.rows[i][0])
         self.lines.setdefault(path, self.rows[i][0])
         if _is_item(self.rows[i][2]):
             return self.seq(i, ind, path)
@@ -154,6 +157,8 @@ def _double(s, no):
                 i += 2
                 continue
             if e == "u" and re.fullmatch(r"[0-9A-Fa-f]{4}", s[i + 2:i + 6]):
+                if 0xD800 <= int(s[i + 2:i + 6], 16) <= 0xDFFF:
+                    raise YamlError("surrogate code points are not allowed in \\u escapes", no)
                 out.append(chr(int(s[i + 2:i + 6], 16)))
                 i += 6
                 continue

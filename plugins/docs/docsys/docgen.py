@@ -15,6 +15,8 @@ import argparse  # noqa: E402
 import html  # noqa: E402
 import posixpath  # noqa: E402
 import re  # noqa: E402
+import tempfile  # noqa: E402
+import urllib.parse  # noqa: E402
 
 import schemacheck  # noqa: E402
 import svgembed  # noqa: E402
@@ -22,7 +24,8 @@ import yamlsub  # noqa: E402
 
 SUFFIX = ".doc.yaml"
 MARKER = "<!-- docsys:generated version={} source={} -->\n"
-MARKER_RE = re.compile(rb"<!-- docsys:generated version=\S+ source=(\S+) -->\n")
+MARKER_RE = re.compile(rb"<!-- docsys:generated version=[0-9A-Za-z.-]+ source=([A-Za-z0-9._-]+) -->\n")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
 RESERVED_IDS = re.compile(r"(toc|toc-toggle|main|sec-[0-9]+|f[0-9]+-.*)$")
 INLINE = re.compile(r"`([^`]+)`|\[\[([^\[\]]+)\]\]")
 
@@ -67,6 +70,15 @@ def rel(path, root):
     return os.path.relpath(path, root).replace(os.sep, "/")
 
 
+def no_links(path, root):
+    """True when path is inside root and no component from root down to path is a link or junction."""
+    inside = os.path.relpath(os.path.abspath(path), os.path.abspath(root))
+    if inside == os.pardir or inside.startswith(os.pardir + os.sep) or os.path.isabs(inside):
+        return False
+    expected = os.path.join(os.path.realpath(root), inside)
+    return os.path.normcase(os.path.realpath(path)) == os.path.normcase(expected)
+
+
 def discover(root):
     """Return (yaml files, html files) under root, sorted; skips dot-directories and docsys itself."""
     yamls, htmls = [], []
@@ -100,6 +112,12 @@ class Doc:
         self.errors.append(f"{self.rel}:{self.lines.get(p, 1)}: {where + ': ' if where else ''}{msg}")
 
     def load(self):
+        if not NAME.match(self.name):
+            self.errors.append(f"{self.rel}:1: document file names must match [A-Za-z0-9][A-Za-z0-9._-]*.doc.yaml")
+            return
+        if not no_links(self.path, self.root) or not no_links(self.html, self.root):
+            self.errors.append(f"{self.rel}:1: the document or its HTML is a link or goes through a link")
+            return
         try:
             with open(self.path, "rb") as f:
                 text = f.read().decode("utf-8")
@@ -188,10 +206,12 @@ class Renderer:
                 why = "undefined" if not owners else "ambiguous; qualify it as [[doc-name#ID]]"
                 self.doc.error(path, f"[[{target}]]: {why}")
                 return esc(target)
-        href = "#" + ident
+        href = "#" + urllib.parse.quote(ident, safe="")
         if owners[0] is not self.doc:
             start = posixpath.dirname("/" + self.doc.html_rel)
-            href = posixpath.relpath("/" + owners[0].html_rel, start) + href
+            target_path = posixpath.relpath("/" + owners[0].html_rel, start)
+            href = "/".join(urllib.parse.quote(s, safe="") for s in target_path.split("/")) + href
+            href = href if href.startswith("../") else "./" + href
         return f'<a href="{esc(href)}">{esc(target)}</a>'
 
     def inline(self, text, path):
@@ -252,6 +272,8 @@ class Renderer:
         if isinstance(v, str):
             return f"<li>{self.inline(v, path)}</li>\n"
         text = self.inline(v["text"], path + ("text",))
+        if "link" in v and "[[" in v["text"]:
+            self.doc.error(path + ("text",), "an item with 'link' cannot contain [[ID]]")
         if "link" in v:
             text = f'<a href="{esc(v["link"])}">{text}</a>'
         sub = ""
@@ -307,15 +329,13 @@ def svg_path(doc, value):
     """Return the absolute SVG path; ValueError for a path that is not allowed."""
     if "\\" in value or value.startswith("/") or re.match(r"[A-Za-z]:", value) or os.path.isabs(value):
         raise ValueError("absolute paths and backslashes are not allowed")
-    full = os.path.normpath(os.path.join(os.path.dirname(doc.path), value))
+    joined = os.path.join(os.path.dirname(doc.path), value)
+    full = os.path.normpath(joined)
     inside = os.path.relpath(full, doc.root)
     if inside == os.pardir or inside.startswith(os.pardir + os.sep):
         raise ValueError("outside the document root")
-    cur = doc.root
-    for part in inside.split(os.sep):
-        cur = os.path.join(cur, part)
-        if os.path.islink(cur):
-            raise ValueError("symbolic links are not allowed")
+    if not no_links(joined, doc.root):
+        raise ValueError("symbolic links and junctions are not allowed")
     if not os.path.isfile(full):
         raise ValueError("file not found")
     return full
@@ -348,20 +368,27 @@ def render_all(root):
 def generated_source(path):
     with open(path, "rb") as f:
         m = MARKER_RE.match(f.read(300))
-    return m.group(1).decode("utf-8") if m else None
+    return m.group(1).decode("ascii") if m else None
+
+
+def owned(path):
+    """True when path carries the marker naming the YAML that maps to it."""
+    return generated_source(path) == os.path.basename(path)[:-len(".html")] + SUFFIX
 
 
 def build(root, replace):
     outputs, errors, _ = render_all(root)
     for path in sorted(outputs):
-        if os.path.exists(path) and generated_source(path) is None and not replace:
+        if os.path.lexists(path) and not replace and not owned(path):
             errors.append(f"{rel(path, root)}: hand-written HTML exists; rerun with --replace-handwritten to replace it")
     if errors:
         print("\n".join(["build: NG"] + errors), file=sys.stderr)
         return 1
     for path in sorted(outputs):
-        with open(path, "wb") as f:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".docsys-")
+        with os.fdopen(fd, "wb") as f:
             f.write(outputs[path])
+        os.replace(tmp, path)
     print(f"build: OK ({len(outputs)} document(s))")
     return 0
 
@@ -374,11 +401,16 @@ def check(root):
             continue
         with open(path, "rb") as f:
             if f.read() != outputs[path]:
-                hand = generated_source(path) is None
+                hand = not owned(path)
                 errors.append(f"{rel(path, root)}: " + ("hand-written HTML; build with --replace-handwritten" if hand else "HTML is stale; run build"))
+    sources = {d[:-len(SUFFIX)] + ".html" for d in discover(os.path.abspath(root))[0]}
     for path in htmls:
         src = generated_source(path)
-        if src is not None and not os.path.isfile(os.path.join(os.path.dirname(path), src)):
+        if src is None:
+            continue
+        if not owned(path):
+            errors.append(f"{rel(path, root)}: marker names {src}, not the YAML for this file")
+        elif os.path.abspath(path) not in sources:
             errors.append(f"{rel(path, root)}: generated HTML without its source {src}")
     if errors:
         print("\n".join(["check: NG"] + errors), file=sys.stderr)

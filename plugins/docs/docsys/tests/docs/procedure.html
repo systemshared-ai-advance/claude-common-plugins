@@ -91,7 +91,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tbody>
 <tr id="P-01"><td>P-01</td><td>固定元を更新する</td><td><pre><code>git -C ../claude-common-plugins fetch origin</code></pre><pre><code>jq &#x27;.plugin_sha&#x27; .claude/repo-workflow.json</code></pre></td><td><ul><li><code>plugin_sha</code> が claude-common-plugins の main の履歴にある。</li></ul></td></tr>
 <tr id="P-02"><td>P-02</td><td>写しを取り込む</td><td><pre><code>bash scripts/vendor-docsys.sh --from ../claude-common-plugins</code></pre></td><td></td></tr>
-<tr id="P-03"><td>P-03</td><td>すべての文書を作り直して検査する</td><td><pre><code>python -X utf8 -I -B .claude/vendor/docsys/docgen.py build .</code></pre><pre><code>python -X utf8 -I -B .claude/vendor/docsys/docgen.py check .</code></pre><pre><code>bash scripts/validate-repo.sh</code></pre></td><td><ul><li><code>check</code> の終了コードが 0 である。</li><li><a href="decisions.html#D-01">decisions#D-01</a> のリリースの前に実行する。</li></ul></td></tr>
+<tr id="P-03"><td>P-03</td><td>すべての文書を作り直して検査する</td><td><pre><code>python -X utf8 -I -B .claude/vendor/docsys/docgen.py build .</code></pre><pre><code>python -X utf8 -I -B .claude/vendor/docsys/docgen.py check .</code></pre><pre><code>bash scripts/validate-repo.sh</code></pre></td><td><ul><li><code>check</code> の終了コードが 0 である。</li><li><a href="./decisions.html#D-01">decisions#D-01</a> のリリースの前に実行する。</li></ul></td></tr>
 </tbody>
 </table>
 <p class="note"><code>check</code> が 1 を返したら、表示された文書を build し直してから <a href="#P-03">P-03</a> をやり直す。</p>

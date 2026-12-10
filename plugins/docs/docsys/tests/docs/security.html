@@ -91,7 +91,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <thead><tr><th>ID</th><th>項目</th><th>対策</th><th>対象の脅威</th></tr></thead>
 <tbody>
 <tr id="S-01"><td>S-01</td><td>コミット前の秘密情報の検査</td><td><ul><li><code>core-dev:security-check</code> でコミット前に検査する。</li><li><code>.env</code> と <code>credentials.json</code> をコミットしない。</li></ul></td><td><ul><li><a href="#T-01">T-01</a></li></ul></td></tr>
-<tr id="S-02"><td>S-02</td><td>main へのマージを人間に限る</td><td><ul><li><a href="decisions.html#D-02">decisions#D-02</a> に従い、main へのマージは人間だけが行う。</li><li>ブランチの保護で main への直接 push を拒否する。</li></ul></td><td><ul><li><a href="#T-05">T-05</a></li></ul></td></tr>
+<tr id="S-02"><td>S-02</td><td>main へのマージを人間に限る</td><td><ul><li><a href="./decisions.html#D-02">decisions#D-02</a> に従い、main へのマージは人間だけが行う。</li><li>ブランチの保護で main への直接 push を拒否する。</li></ul></td><td><ul><li><a href="#T-05">T-05</a></li></ul></td></tr>
 </tbody>
 </table>
 </section>
@@ -100,7 +100,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>ID</th><th>項目</th><th>残す理由</th><th>対応</th></tr></thead>
 <tbody>
-<tr id="R-01"><td>R-01</td><td>レビュアーの見落とし</td><td><ul><li>人間のレビューでも、差分の大きい PR では見落としが起きる。</li></ul></td><td><ul><li>PR を Issue 単位に小さく保つ（<a href="decisions.html#D-03">D-03</a> の種別で範囲を示す）。</li></ul></td></tr>
+<tr id="R-01"><td>R-01</td><td>レビュアーの見落とし</td><td><ul><li>人間のレビューでも、差分の大きい PR では見落としが起きる。</li></ul></td><td><ul><li>PR を Issue 単位に小さく保つ（<a href="./decisions.html#D-03">D-03</a> の種別で範囲を示す）。</li></ul></td></tr>
 </tbody>
 </table>
 </section>

@@ -11,7 +11,7 @@ import re
 KEYWORDS = {"type", "required", "properties", "additionalProperties", "items", "enum",
             "pattern", "maxLength", "minItems", "$ref"}
 TYPES = {"string", "object", "array", "integer", "boolean"}
-REF = re.compile(r"#/\$defs/([A-Za-z0-9_-]+)$")
+REF = re.compile(r"#/\$defs/([A-Za-z0-9_-]+)")
 
 MAX_CHARS = 160
 MAX_PERIODS = 1
@@ -44,7 +44,7 @@ def _check(s, defs, refs, where):
     if unknown:
         raise SchemaError(f"{where}: unknown schema keyword {unknown[0]!r}")
     if "$ref" in s:
-        m = REF.match(s["$ref"]) if isinstance(s["$ref"], str) else None
+        m = REF.fullmatch(s["$ref"]) if isinstance(s["$ref"], str) else None
         if not m or len(s) != 1:
             raise SchemaError(f"{where}: $ref must be the only keyword and of the form '#/$defs/<name>'")
         if m.group(1) not in defs:
@@ -54,6 +54,8 @@ def _check(s, defs, refs, where):
     for t in types if isinstance(types, list) else [types]:
         if t not in TYPES:
             raise SchemaError(f"{where}: unsupported type {t!r}")
+    if "enum" in s and set(types if isinstance(types, list) else [types]) & {"object", "array"}:
+        raise SchemaError(f"{where}: enum is supported only on scalar types")
     if "additionalProperties" in s and s["additionalProperties"] is not False:
         raise SchemaError(f"{where}: additionalProperties must be false")
     for key, sub in s.get("properties", {}).items():
@@ -79,10 +81,10 @@ def _types(s):
 def validate(root, s, v, path, errs):
     """Return v with schema type conversions applied; append (phase, path, message) to errs."""
     while "$ref" in s:
-        s = root["$defs"][REF.match(s["$ref"]).group(1)]
+        s = root["$defs"][REF.fullmatch(s["$ref"]).group(1)]
     types = _types(s)
     if isinstance(v, str) and types and "string" not in types:
-        if "integer" in types and re.fullmatch(r"-?[0-9]+", v):
+        if "integer" in types and re.fullmatch(r"-?[0-9]{1,18}", v):
             v = int(v)
         elif "boolean" in types and v in ("true", "false"):
             v = v == "true"
@@ -97,6 +99,8 @@ def validate(root, s, v, path, errs):
         for key in s.get("required", []):
             if key not in v:
                 errs.append((4, path, f"missing required key '{key}'"))
+        for key in v:
+            errs.extend((6, path + (key,), m) for m in uniform(key))
         props = s.get("properties", {})
         if s.get("additionalProperties") is False:
             for key in v:
@@ -127,6 +131,6 @@ def uniform(text):
         out.append(f"longer than {MAX_CHARS} characters ({len(text)})")
     if text.count("。") > MAX_PERIODS:
         out.append(f"more than {MAX_PERIODS} '。' (one sentence per item)")
-    if "\n" in text or "\r" in text:
+    if any(c in text for c in "\n\r\u2028\u2029"):
         out.append("line breaks are not allowed")
     return out

@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,12 @@ class Rejects(unittest.TestCase):
         "style comment": '<style>/* x */rect{fill:red}</style>',
         "undefined ref": '<use href="#nope"/>',
         "foreign namespace": '<x:y xmlns:x="urn:x"/>',
+        "unterminated url": '<rect fill="url(http://example.com/x.svg#p"/>',
+        "unterminated local url": '<rect id="p" fill="url(#p"/>',
+        "url with fallback": '<rect id="p" fill="url(#p) url(http://x/y)"/>',
+        "duplicate id": '<rect id="a"/><circle id="a"/>',
+        "style media": '<style media="print">rect{fill:red}</style>',
+        "style child": '<style><rect/></style>',
         "url upper case": '<rect fill="URL(http://example.com/x.svg#p)"/>',
         "css escape": '<rect fill="u\\72l(http://example.com/x.svg#p)"/>',
     }
@@ -56,6 +63,17 @@ class Rejects(unittest.TestCase):
         for name, body in sorted(self.CASES.items()):
             with self.subTest(name), self.assertRaises(svgembed.SvgError):
                 svgembed.embed(svg(body), "f1-")
+
+    def test_root_must_be_svg(self):
+        with self.assertRaisesRegex(svgembed.SvgError, "root element"):
+            svgembed.embed(b'<g xmlns="http://www.w3.org/2000/svg"><rect/></g>', "f1-")
+        with self.assertRaisesRegex(svgembed.SvgError, "root element"):
+            svgembed.embed(b'<style xmlns="http://www.w3.org/2000/svg">svg{fill:red}</style>', "f1-")
+
+    def test_utf16_is_rejected(self):
+        data = '<?xml version="1.0" encoding="UTF-16"?>'.encode("utf-16") + svg("<rect/>").decode().encode("utf-16")
+        with self.assertRaises(svgembed.SvgError):
+            svgembed.embed(data, "f1-")
 
     def test_doctype_and_entity(self):
         data = b'<!DOCTYPE svg [<!ENTITY a "x">]>' + svg("<text>&a;</text>")
@@ -85,6 +103,22 @@ class Rewrites(unittest.TestCase):
         self.assertIn('<use href="#f7-i">', out)
         self.assertIn('<use xlink:href="#f7-i">', out)
         self.assertIn('marker-end="url(#f7-m)" filter="url(#f7-s)"', out)
+
+    def test_quoted_local_url_is_accepted(self):
+        out = svgembed.embed(svg('<filter id="s"/><rect filter="url(\'#s\')"/><rect filter=\'url("#s")\'/>'), "f1-")
+        self.assertEqual(out.count('filter="url(#f1-s)"'), 2)
+
+    def test_copied_compat_shim_explains_the_new_location(self):
+        shim = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "uml-svg", "scripts", "diagsvg.py")
+        if not os.path.isfile(shim):
+            self.skipTest("SKIP: the uml-svg compatibility shim is not next to this copy of docsys")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        shutil.copy(shim, tmp)
+        r = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", "import sys; sys.path.insert(0, '.'); import diagsvg"],
+                           cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(b"docsys/diagrams/diagsvg.py", r.stderr)
 
     def test_upper_case_url_gets_the_prefix(self):
         out = svgembed.embed(svg('<filter id="s"/><rect filter="URL(#s)"/>'), "f1-")
