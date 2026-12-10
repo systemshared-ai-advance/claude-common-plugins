@@ -1,6 +1,6 @@
 ---
 name: uml-svg
-description: UML 図（配置・コンポーネント・ステートマシン・アクティビティ・シーケンス・クラス・ユースケース・パッケージの 8 種）を描く依頼があった時だけ自動で使う。編集できて拡大しても劣化しない手書き SVG として作図し、青系フラットの部品ライブラリ diagsvg.py で描いたあと、PNG に描画して見た目を、記法チェックリストで正しさを検証する。「UML図を描いて」「クラス図をSVGで」「シーケンス図を作って」「配置図を作図して」と言われた時に使用。構成案パッケージ図（教材やモジュールの再編を 流用／改写／新規／外す で塗り分ける図）、画像からの SVG 再現、UML 以外の構造図・フロー図（ER 図・クラウド構成図・フローチャート等）にも対応するが、これらはユーザーが `/docs:uml-svg` を明示的に呼んだ時だけ使い、自動では使用しない。HTML 設計書の本文にインライン図を埋め込む場合は使用不可 — `docs:html-design-doc` の SVG 規約に従うこと。PlantUML / Mermaid で描く指示がある場合も使用不可。
+description: UML 図（配置・コンポーネント・ステートマシン・アクティビティ・シーケンス・クラス・ユースケース・パッケージの 8 種）を描く依頼があった時だけ自動で使う。編集できて拡大しても劣化しない手書き SVG として作図し、青系フラットの部品ライブラリ diagsvg.py で描いたあと、PNG に描画して見た目を、記法チェックリストで正しさを検証する。「UML図を描いて」「クラス図をSVGで」「シーケンス図を作って」「配置図を作図して」と言われた時に使用。構成案パッケージ図（教材やモジュールの再編を 流用／改写／新規／外す で塗り分ける図）、画像からの SVG 再現、UML 以外の構造図・フロー図（ER 図・クラウド構成図・フローチャート等）にも対応するが、これらはユーザーが `/docs:uml-svg` を明示的に呼んだ時だけ使い、自動では使用しない。設計書（`docs:html-design-doc`）の図は、このスキルで SVG ファイルを作り、`figure` で取り込ませる。`docs:html-handout` の資料の本文に直接書くインライン図には使用不可 — `docs:html-handout` の SVG 規約に従うこと。PlantUML / Mermaid で描く指示がある場合も使用不可 — `docs:html-handout` を使用すること。
 ---
 
 # 図解をSVGで作図・再現する
@@ -16,9 +16,9 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 
 ## 発動条件
 
-- 自動で使うのは UML 図（8 種）を描く依頼があった時だけ。
-- 構成案パッケージ図、画像からの SVG 再現、UML 以外の構造図・フロー図は、ユーザーが `/docs:uml-svg` を明示的に呼んだ時だけ使う。依頼文に「図を描いて」とあるだけでは使わない。
-- HTML 設計書の本文に埋め込む図は `docs:html-design-doc` の SVG 規約に従い、このスキルは使わない。PlantUML / Mermaid の指示がある場合も使わない。
+- 自動で使うのは、UML 図（8 種）を描く依頼があった時と、`docs:html-design-doc` の設計書に `figure` で取り込む図を描く時。
+- 構成案パッケージ図、画像からの SVG 再現、設計書に取り込まない UML 以外の構造図・フロー図は、ユーザーが `/docs:uml-svg` を明示的に呼んだ時だけ使う。依頼文に「図を描いて」とあるだけでは使わない。
+- `docs:html-handout` の資料の本文に直接書くインライン図は、`docs:html-handout` の SVG 規約に従い、このスキルは使わない。PlantUML / Mermaid の指示がある場合も使わない。
 
 ## 分野別ルール（必要なものだけ読む）
 
@@ -34,8 +34,8 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 
 | ファイル | 用途 |
 |---|---|
-| `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/diagsvg.py` | 部品ライブラリ。汎用部品とUML部品を収録 |
-| `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/pkgplan.py` | 構成案パッケージ図の部品。`plan_diagram(spec, path)`（構成案）と `migration_diagram(spec, path)`（集約・移行）。高さ自動、矢印のレーン分け付き |
+| `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/diagsvg.py` | 部品ライブラリ。汎用部品とUML部品を収録 |
+| `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/pkgplan.py` | 構成案パッケージ図の部品。`plan_diagram(spec, path)`（構成案）と `migration_diagram(spec, path)`（集約・移行）。高さ自動、矢印のレーン分け付き |
 | `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/compare.py` | 元画像との4分割比較（再現のときだけ使う）。`python3 "${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/compare.py" out.svg original.png cmp.png` |
 | `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/montage.py` | 複数のSVGを1枚の一覧画像にする。`python3 "${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/montage.py" montage.png out/*.svg` |
 | `examples/uml/` | UML図8種の生成コード、レビュー記録、完成見本 |
@@ -63,7 +63,22 @@ description: UML 図（配置・コンポーネント・ステートマシン・
    - 問題は【記法】と【意味】に分けて `*_review.md` に記録する。
    - 再現の元画像がAI生成の場合、記法の誤りはほぼ必ず含まれている。見た目より正しさを優先して直す。
 7. **直して再検証する**：手順5と6を、問題が無くなるまで繰り返す。通常は2〜3周で収まる。
-8. **渡す**：SVG一式、生成スクリプト、レビュー記録をまとめて渡す。スクリプトがあれば、受け取った人が文言や配置を1行単位で直せる。
+8. **渡す**：SVG一式、生成スクリプト、レビュー記録をまとめて渡す。スクリプトがあれば、受け取った人が文言や配置を1行単位で直せる。設計書の図は、下の「設計書への取り込み」に従って置く。
+
+## 設計書への取り込み（figure）
+
+`docs:html-design-doc` の設計書は、SVG ファイルを `figure` で取り込む。docsys は取り込む SVG を許可リストで検査する（詳細は `${CLAUDE_PLUGIN_ROOT}/docsys/README.md` の「図の取り込み」）。
+
+| 項目 | 決まり |
+|---|---|
+| 置き場所 | `.doc.yaml` のディレクトリより下（例: `figures/flow.svg`）。`figure` の `svg` に `/` 区切りの相対パスで書く |
+| 形式 | UTF-8、ルート要素は `<svg>`。`<!DOCTYPE>` と `<!ENTITY>` を書かない |
+| 要素と属性 | `diagsvg.py` と `pkgplan.py` の出力は検査を通る。`raw()` で足す SVG も許可リストの要素と属性だけを使う（`class` 属性、`style` 属性、`<image>`、`<a>`、`<script>`、`<foreignObject>` は不可） |
+| 参照 | `href` と `xlink:href` は同じ SVG の `#id` だけ。`url(...)` は `url(#id)` だけ |
+| `<style>` | `要素名{表示属性:値;...}` の規則だけ。docsys が表示属性に置き換える |
+| id | 1 つの SVG の中で重複させない。docsys が `f<番号>-` の接頭辞を付ける |
+
+取り込んだ後に `python -X utf8 -I -B "${CLAUDE_PLUGIN_ROOT}/docsys/docgen.py" check <root>` が終了コード 0 になることを確かめる。
 
 ## レイアウトの目安（1448×1086、新規作図のとき）
 
@@ -132,7 +147,7 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 | 症状 | 原因 | 対処 |
 |---|---|---|
 | 線がすべて消える | 背景の枠を、線より後のレイヤーに入れている | 背景の枠は `bg` に入れる |
-| グラデーションや帯が出ない | CSSクラスの `fill` が、要素の fill 属性より優先される | クラスに fill を書かない |
+| グラデーションや帯が出ない | CSSクラスの `fill` が、要素の fill 属性より優先される | `class` 属性を使わない（設計書の `figure` では `class` 属性は拒否される） |
 | 日本語が豆腐（□）になる | cairosvg が font-family の先頭しか見ない | インストール済みのフォントを先頭に書く |
 | 線上のラベルが消える | `paint-order` が効かない処理系がある | `text(bg=True)` で白い下地を敷く |
 | `duplicate attribute` エラー | 共通の属性文字列と個別の指定が重複している | 個別に指定するときは共通文字列を使わない |

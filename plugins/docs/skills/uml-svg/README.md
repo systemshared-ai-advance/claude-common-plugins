@@ -16,8 +16,6 @@ uml-svg/
 │   ├── package-plan.md         構成案・再編・集約の提案図（pkgplan.py の使い方とチェックリスト）
 │   └── adding-a-domain.md      分野ファイルが無い図の描き方と、分野の追加手順
 ├── scripts/
-│   ├── diagsvg.py              部品ライブラリ（汎用部品とUML部品）
-│   ├── pkgplan.py              構成案パッケージ図（plan_diagram / migration_diagram）
 │   ├── compare.py              元画像との比較画像を作る
 │   └── montage.py              一覧画像を作る
 ├── examples/uml/
@@ -30,6 +28,9 @@ uml-svg/
     ├── package-plan_review.md  レビュー記録
     └── out/*.svg               完成見本
 ```
+
+部品ライブラリの `diagsvg.py`（汎用部品とUML部品）と `pkgplan.py`（構成案パッケージ図）は、プラグインの `docsys/diagrams/` にあります。
+作った SVG は、設計書（`docs:html-design-doc`）の `figure` で取り込めます。
 
 SKILL.md は毎回読み込まれます。`references/` 以下は、必要な分野のときだけ読み込まれます。
 
@@ -54,6 +55,8 @@ claude plugin install docs@mori-claude-tools
 
 ## 試し方
 
+スキルのディレクトリで実行します。
+
 ```
 python examples/uml/diagrams.py                     # examples/uml/out/ に8枚のSVGを生成
 python scripts/montage.py check.png examples/uml/out/*.svg
@@ -62,5 +65,6 @@ python examples/package-plan/diagrams.py            # examples/package-plan/out/
 
 ## 更新履歴
 
+- 2026-12-10: 部品ライブラリを `docsys/diagrams/` に移し、`scripts/` の互換の入口（`diagsvg.py`、`pkgplan.py`）を削除。設計書の `figure` への取り込みの決まりを SKILL.md に追加。
 - 2026-11-02: 構成案パッケージ図（`scripts/pkgplan.py`、`references/package-plan.md`、`examples/package-plan/`）を追加。
 - 2026-10: 初版（UML 8 種）。

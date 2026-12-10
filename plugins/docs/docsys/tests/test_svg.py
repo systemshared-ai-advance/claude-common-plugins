@@ -1,7 +1,6 @@
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -101,7 +100,19 @@ class Rejects(unittest.TestCase):
         with open(skill, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("`${CLAUDE_PLUGIN_ROOT}/docsys/diagrams` を `sys.path` に追加", text)
-        self.assertNotIn("skills/uml-svg/scripts/diagsvg.py` を作業ディレクトリへコピー", text)
+        scripts = os.path.join(os.path.dirname(skill), "scripts")
+        self.assertFalse(os.path.exists(os.path.join(scripts, "diagsvg.py")))
+        self.assertFalse(os.path.exists(os.path.join(scripts, "pkgplan.py")))
+
+    def test_skill_examples_pass_the_allowlist(self):
+        examples = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "uml-svg", "examples")
+        if not os.path.isdir(examples):
+            self.skipTest("SKIP: the uml-svg skill is not next to this copy of docsys")
+        paths = sorted(os.path.join(d, n) for d, _, ns in os.walk(examples) for n in ns if n.endswith(".svg"))
+        self.assertEqual(len(paths), 10)
+        for path in paths:
+            with self.subTest(path), open(path, "rb") as f:
+                svgembed.embed(f.read(), "f1-")
 
     def test_utf16_is_rejected(self):
         data = '<?xml version="1.0" encoding="UTF-16"?>'.encode("utf-16") + svg("<rect/>").decode().encode("utf-16")
@@ -150,18 +161,6 @@ class Rewrites(unittest.TestCase):
     def test_quoted_local_url_is_accepted(self):
         out = svgembed.embed(svg('<filter id="s"/><rect filter="url(\'#s\')"/><rect filter=\'url("#s")\'/>'), "f1-")
         self.assertEqual(out.count('filter="url(#f1-s)"'), 2)
-
-    def test_copied_compat_shim_explains_the_new_location(self):
-        shim = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "uml-svg", "scripts", "diagsvg.py")
-        if not os.path.isfile(shim):
-            self.skipTest("SKIP: the uml-svg compatibility shim is not next to this copy of docsys")
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        shutil.copy(shim, tmp)
-        r = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", "import sys; sys.path.insert(0, '.'); import diagsvg"],
-                           cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn(b"docsys/diagrams/diagsvg.py", r.stderr)
 
     def test_upper_case_url_gets_the_prefix(self):
         out = svgembed.embed(svg('<filter id="s"/><rect filter="URL(#s)"/>'), "f1-")

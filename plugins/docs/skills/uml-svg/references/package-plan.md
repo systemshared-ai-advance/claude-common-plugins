@@ -7,7 +7,7 @@ UML パッケージ図の見た目（タブ付きの枠）を借り、中身の 
 出発点は、研修教材 6 冊の再編を 1 回の MTG で承認まで持っていった実例（2026-10）。
 以下のルールはその図 8 枚を描いて直した結果から作った。
 
-## 部品（scripts/pkgplan.py）
+## 部品（docsys/diagrams/pkgplan.py）
 
 | 関数 | 用途 |
 |---|---|
@@ -15,7 +15,7 @@ UML パッケージ図の見た目（タブ付きの枠）を借り、中身の 
 | `migration_diagram(spec, path)` | 集約・移行。左に現状のパッケージ群、右に移行先、間を «move» でつなぐ。高さは自動 |
 | `STATUS` | 節の状態 → （塗り、破線、文字色、凡例の文言）。文言を変えたいときはここを書き換える |
 
-どちらも `diagsvg.Doc` の上に載っている。細部を変えたいときは `pkgplan.py` を作業ディレクトリへコピーして直す。
+どちらも `diagsvg.Doc` の上に載っている。細部を変えたいときは `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/pkgplan.py` を作業ディレクトリへコピーして直す。
 生成例は `examples/package-plan/diagrams.py`、完成見本は `examples/package-plan/out/`。
 
 ### plan_diagram の spec

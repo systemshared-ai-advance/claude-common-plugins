@@ -4,7 +4,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "docsys", "diagrams"))
 from diagsvg import Doc, INK, ACCENT, BAND  # noqa: E402
 
 OUT = os.path.join(HERE, "out") + os.sep
