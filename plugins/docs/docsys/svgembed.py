@@ -40,7 +40,7 @@ SAFE_RESOURCE = re.compile(r"[A-Za-z]+|#[0-9A-Fa-f]{3,8}|rgba?\([0-9., %]+\)")
 TRANSFORM = re.compile(r"[A-Za-z0-9(),.\s+-]*")
 LOCAL_URL = re.compile(r"\s*url\(\s*([\"']?)#([^\s\"'()\\]+)\1\s*\)\s*", re.I)
 RULE = re.compile(r"\s*([A-Za-z][A-Za-z, ]*?)\s*\{([^{}]*)\}\s*")
-BAD_STYLE_VALUE = re.compile(r"url\(|\\|@|<|>|expression|/\*", re.I)
+BAD_STYLE_VALUE = re.compile(r"url\(|\\|@|<|>|!|expression|/\*", re.I)
 
 
 class SvgError(Exception):
@@ -64,6 +64,9 @@ def embed(data, prefix):
         raise SvgError(f"not well-formed XML: {e}") from None
     if root.tag != SVG + "svg":
         raise SvgError("the root element must be <svg>")
+    for el in root.iter():
+        if any("\r" in t for t in (el.text or "", el.tail or "", *el.attrib.values())):
+            raise SvgError("carriage returns (&#13;) are not allowed")
     parents = {c: p for p in root.iter() for c in p}
     styles = [el for el in root.iter() if _local(el) == "style"]
     for el in styles:
@@ -139,7 +142,8 @@ def _apply_style(root, css):
             if name not in ELEMENTS:
                 raise SvgError(f"<style> selector {name!r} is not an allowed element name")
         for decl in decls:
-            if len(decl) != 2 or decl[0].strip() not in PRESENTATION or BAD_STYLE_VALUE.search(decl[1]):
+            if (len(decl) != 2 or decl[0].strip() not in PRESENTATION or not decl[1].strip()
+                    or BAD_STYLE_VALUE.search(decl[1])):
                 raise SvgError(f"<style> declaration {':'.join(decl).strip()!r} is not allowed")
         for el in root.iter():
             if el.tag[len(SVG):] in names:

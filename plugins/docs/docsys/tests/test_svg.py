@@ -65,6 +65,13 @@ class Rejects(unittest.TestCase):
         "style child": '<style><rect/></style>',
         "url upper case": '<rect fill="URL(http://example.com/x.svg#p)"/>',
         "css escape": '<rect fill="u\\72l(http://example.com/x.svg#p)"/>',
+        "cr in id": '<rect id="a&#13;"/>',
+        "ids differing in cr and lf": '<rect id="a&#xD;"/><circle id="a&#10;"/>',
+        "cr in text": '<text>a&#13;b</text>',
+        "cr in tail": '<g><rect/>a&#xd;</g>',
+        "style important": '<style>rect{opacity:0.5 !important}</style><rect/>',
+        "style important no space": '<style>rect{opacity:0.5!important}</style><rect/>',
+        "style empty value": '<style>rect{opacity:}</style><rect/>',
     }
 
     def test_rejects(self):
