@@ -4,6 +4,15 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.19] - 2026-12-10
+
+### 変更
+- docs プラグイン: 設計書そのものは Mermaid の図やインタラクティブ版を求められても html-design-doc で作り、図は uml-svg の SVG にすると、html-design-doc、html-handout、uml-svg に書いた。html-handout は設計書とは別の資料を明示的に求められた時だけ使う（docs 0.2.1）
+- docs プラグイン: uml-svg の発動条件を description にそろえ、figure の確認を build の後の check にし、`*_review.md` を人に渡さない作業メモにし、package-plan.md に pkgplan.py と diagsvg.py を一緒にコピーすると書いた
+- docs プラグイン: html-handout の見本の文面と出力ファイル名の例を、設計書以外の資料に直した
+- core-dev プラグイン: config-sync の対応表（sync-map.tsv）の html-handout の既知の差分を更新した（core-dev 0.2.9）
+- MIGRATION.md: html-handout の構成の記述から embed_images.py を除いた
+
 ## [0.1.18] - 2026-12-10
 
 ### 追加
