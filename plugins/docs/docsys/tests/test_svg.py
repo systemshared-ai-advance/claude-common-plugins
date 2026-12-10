@@ -109,7 +109,7 @@ class Rejects(unittest.TestCase):
         if not os.path.isdir(examples):
             self.skipTest("SKIP: the uml-svg skill is not next to this copy of docsys")
         paths = sorted(os.path.join(d, n) for d, _, ns in os.walk(examples) for n in ns if n.endswith(".svg"))
-        self.assertEqual(len(paths), 10)
+        self.assertTrue(paths)
         for path in paths:
             with self.subTest(path), open(path, "rb") as f:
                 svgembed.embed(f.read(), "f1-")

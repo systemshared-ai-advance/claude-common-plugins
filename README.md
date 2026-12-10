@@ -103,7 +103,7 @@
 | `docs:japanese-tech-writing` | 日本語技術文書の整形、段落と論証の構成、論証の厳密さ、冗長の排除 |
 | `docs:markdown-conventions` | Markdown 出力時に必ず適用する記述規範。md は人間が読まないメモだけに使い、README.md と CONTRIBUTING.md は md のまま（HTML 変換を前提とした空行ルール等） |
 | `docs:officecli` | `officecli` CLI による Office 文書（.docx/.xlsx/.pptx）の作成・解析・校正・修正 |
-| `docs:uml-svg` | UML 8 種を、編集できて拡大しても劣化しない手書き SVG で作図する（部品は `docsys/diagrams/`。PNG 描画と記法チェックリストで検証）。設計書の図は `figure` で取り込む。構成案パッケージ図・画像からの SVG 再現・UML 以外の図は `/docs:uml-svg` の明示呼び出し時のみ |
+| `docs:uml-svg` | UML 8 種を、編集できて拡大しても劣化しない手書き SVG で作図する（部品は `docsys/diagrams/`。PNG 描画と記法チェックリストで検証）。設計書の `figure` で取り込む図（UML 以外を含む）にも自動で使う。それ以外の構成案パッケージ図・画像からの SVG 再現・UML 以外の図は `/docs:uml-svg` の明示呼び出し時のみ |
 
 ## Available Agents
 

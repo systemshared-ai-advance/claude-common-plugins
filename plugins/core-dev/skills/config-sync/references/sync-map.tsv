@@ -16,7 +16,7 @@ skills/html-design-doc/references/interactive.css	skills/html-design-doc/referen
 skills/html-design-doc/references/interactive.js	skills/html-design-doc/references/interactive.js	plugins/docs/skills/html-handout/references/interactive.js	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
 skills/html-design-doc/references/interactive-components.md	skills/html-design-doc/references/interactive-components.md	plugins/docs/skills/html-handout/references/interactive-components.md	mirror	mirror	-	-	HOME/TPS/CCP すべて一致（手順D 用）
 skills/html-design-doc/references/interactive-template.html	skills/html-design-doc/references/interactive-template.html	plugins/docs/skills/html-handout/references/interactive-template.html	mirror	variant	-	-	CCP はスキル名の記載を html-design-doc から html-handout に置き換えた。それ以外は HOME/TPS と一致
-skills/markdown-conventions/SKILL.md	-	plugins/docs/skills/markdown-conventions/SKILL.md	-	variant	-	-	TPS に対応物なし。CCP は `## Origin` 節を追加
+skills/markdown-conventions/SKILL.md	-	plugins/docs/skills/markdown-conventions/SKILL.md	-	variant	-	-	TPS に対応物なし。CCP は `## Origin` 節を追加。CCP は「mdで書いてよい文書」節（md は人間が読まないメモだけ、README.md と CONTRIBUTING.md は md のまま）と、それに合わせた description を追加
 skills/workshop-slides/	skills/workshop-slides/	-	mirror	-	-	-	HOME/TPS で一致。CCP には置かない
 skills/config-sync/	claude-codex/skills/config-sync/	plugins/core-dev/skills/config-sync/	mirror	variant	-	-	本スキル。CCP は `## Origin` 節を追加、スクリプトパスを ${CLAUDE_PLUGIN_ROOT} に置換
 commands/changelog-commit.md	commands/changelog-commit.md	plugins/core-dev/skills/changelog-commit/SKILL.md	variant	variant	-	-	3拠点とも分岐済み。TPS は CHANGELOG 記述ルールの例が簡略。CCP は description/argument-hint を拡張、コマンド名を `/core-dev:changelog-commit` に、SlideGen 固有の記述を一般化
