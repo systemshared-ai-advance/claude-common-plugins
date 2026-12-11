@@ -78,8 +78,8 @@
 # このスクリプトは、セッションの種別を PR 本文、引数、環境変数の自己申告から判定しないし、出力にも記録しない。
 # 確かめる順（最初に当てはまった理由で止まる）:
 #   not-open / merged、base-not-main base=<ref>、head-not-develop head=<ref>、head-from-fork、head-moved actual=<sha>、
-#   draft、mergeable-false、label-* on=<pr|issue-N>、linked-issue-unidentified on=pr（PR の timeline に connected の
-#   事象があるか、本文のクローズキーワードが別のリポジトリの Issue を指す）、review-requested、changes-requested、
+#   draft、mergeable-false、linked-issue-unidentified on=pr（本文のクローズキーワードが別のリポジトリの Issue を指す）、
+#   label-* on=<pr|issue-N>、linked-issue-unidentified on=pr（PR の timeline に connected の事象がある）、review-requested、changes-requested、
 #   check-failed、check-pending、main-moved actual=<sha|none>（origin の main が M でない）、
 #   develop-moved actual=<sha|none>（origin の develop が H でない）、config-missing、config-invalid、
 #   phase-not-allowed phase=<p>（bugfix、production、キーなし）、first-main-pr（base が main の PR が 1 件もマージ
