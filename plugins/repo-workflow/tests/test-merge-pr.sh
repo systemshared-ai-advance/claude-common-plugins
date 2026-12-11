@@ -124,10 +124,10 @@ main_raw() {
 # main_config <gated_paths の JSON>: origin の main の gated_paths を変える。
 main_config() { main_raw "$(config_json "$1")"; }
 
-# run <args...>: merge-pr.sh を clone a で実行し、OUT と RC を設定する。
+# run <args...>: merge-pr.sh を clone a（RUN_SUBDIR があればその下のディレクトリ）で実行し、OUT と RC を設定する。
 run() {
   RC=0
-  OUT="$(cd "${D}/a" && bash "${SCRIPT_UNDER_TEST:-${script}}" "$@" 2>>"${D}/stderr")" || RC=$?
+  OUT="$(cd "${D}/a/${RUN_SUBDIR:-}" && bash "${SCRIPT_UNDER_TEST:-${script}}" "$@" 2>>"${D}/stderr")" || RC=$?
 }
 run_crlf() {
   local saved="${PATH}"
@@ -622,15 +622,15 @@ new_case merge-failed-but-merged
 echo 502 > "${FIXTURE_DIR}/merge.http"
 : > "${FIXTURE_DIR}/merge.applied"
 merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once
-# PR の読み取りは、確認の 2 回（PUT の直前の再読を含む）と、失敗した PUT の後の 1 回。
-[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 3 ] || fail "PR was not read again after the failed PUT"
+# PR の読み取りは、確認の 2 回、PUT の直前の 1 回、失敗した PUT の後の 1 回。
+[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 4 ] || fail "PR was not read again after the failed PUT"
 done_case
 
 # 405 / 409 は読み直さない（GitHub がマージを拒否した）。
 new_case merge-refused-no-reread
 echo 409 > "${FIXTURE_DIR}/merge.http"
 merge; expect_rc 1; expect_out "result=stop pr=7 reason=merge-refused http=409"
-[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 2 ] || fail "PR was read again after 409"
+[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 3 ] || fail "PR was read again after 409"
 done_case
 
 # 読み直しも失敗したときは unknown step=merge のままにする。
@@ -1102,6 +1102,60 @@ merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; don
 new_case merge-verify-other-head
 echo "${H2}" > "${FIXTURE_DIR}/merge.head"
 merge; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
+
+# マージコミットの親が D、H の順でなければ merged としない（H でない head、develop が動いた後のマージ）。
+new_case merge-ambiguous-other-parent
+: > "${FIXTURE_DIR}/merge.ambiguous"
+: > "${FIXTURE_DIR}/merge.applied"
+fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${DEVELOP}\"},{\"sha\":\"${H2}\"}]}"
+merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+
+new_case merge-verify-develop-moved
+fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
+merge; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
+
+# ---------------------------------------------------------------- PUT の直前の読み直し（#42）
+
+# 2 回目の確認の後（2 回目の status の後）に base が変わる。PUT の直前の読み直しで止める。
+new_case stop-final-read-base-changed
+printf '%s\n' "jq '.base.ref = \"main\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'" \
+  > "${D}/retarget.sh"
+once status "cp '${D}/retarget.sh' '${FIXTURE_DIR}/status.once.sh'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put
+[ -f "${FIXTURE_DIR}/status.once.sh.done" ] && [ ! -f "${FIXTURE_DIR}/status.once.sh" ] || fail "base was not changed in the second pass"
+done_case
+
+# 1 回目と 2 回目でレビューの状態が違う（APPROVED の後に DISMISSED）。
+new_case stop-review-changed
+fixture reviews-7 '[{"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-10T00:00:00Z"}]'
+printf '%s\n' '[{"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-10T00:00:00Z"},
+  {"user":{"login":"carol"},"state":"DISMISSED","submitted_at":"2026-12-11T00:00:00Z"}]' > "${D}/reviews.json"
+once status "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_no_put; done_case
+
+# ---------------------------------------------------------------- 作業ツリーの位置と NUL（#42）
+
+# サブディレクトリで実行しても、フェーズの変更を見つける。
+new_case stop-phase-change-from-subdir
+branch_change "" "frag '{\"phase\":\"beta\"}'"
+RUN_SUBDIR=.claude expect_stop "phase-change"; done_case
+
+new_case check-ok-from-subdir
+RUN_SUBDIR=.claude check; expect_rc 0; expect_out "result=ok"; done_case
+
+# 設定ファイルの NUL は消さずに config-invalid とする（消すと "be\0ta" が beta になる）。
+new_case stop-phase-config-nul
+printf '{"plugin_sha":"%s","gated_paths":[],"phase":"be\0ta"}\n' "${PLUGIN_SHA}" > "${D}/seed/.claude/repo-workflow.json"
+tgit -C "${D}/seed" commit -q -am "nul"
+tgit -C "${D}/seed" push -q "${ORIGIN}" HEAD:refs/heads/main
+set_reviewed_body; compare_reviewed
+expect_stop "config-invalid"; done_case
+
+# 断片の NUL も消さない（"al\0pha" を alpha と同じとしない）。
+frag_nul() { mkdir -p "$(dirname "${FRAG}")" && printf '{"phase":"al\0pha"}\n' > "${FRAG}"; }
+new_case stop-phase-change-nul
+branch_change "frag '{\"phase\":\"alpha\"}'" "frag_nul"
+expect_stop "phase-change"; done_case
 
 # ---------------------------------------------------------------- 引数
 

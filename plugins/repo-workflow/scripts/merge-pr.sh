@@ -37,7 +37,8 @@
 #   review-requested、changes-requested reviewer=<login>、check-failed name=<name>、check-pending name=<name>、
 #   mergeable-false、evidence-missing、config-missing、config-invalid、main-moved actual=<sha>（merge の再読のときだけ）、
 #   reviewed-not-ancestor reviewed=<R>、files-incomplete listed=<k> changed_files=<n>、gated-path path=<path>、
-#   phase-change。
+#   phase-change、review-changed と pr-changed（merge のときだけ。1 回目と 2 回目のレビューの状態、1 回目と
+#   PUT の直前の PR の状態が違う）。
 # フェーズと止める変更のパスは、M の .claude/repo-workflow.json の phase と gated_paths から読む。M は、
 # origin の main を git fetch して git rev-parse で得た sha で、その後に git ls-remote で読んだ main と一致することを
 # 確かめる。作業ツリーと PR のブランチの設定ファイルは読まない。
@@ -60,9 +61,11 @@
 # PUT repos/{owner}/{repo}/pulls/{n}/merge（merge_method=merge、sha=H）を 1 回呼ぶ。
 #   HTTP 405 / 409 は result=stop reason=merge-refused http=<code>。ほかの失敗は PR を 1 回読み直し、
 #   マージ済みで base が develop、head が H なら result=merged、そうでなければ result=unknown step=merge。
+#   マージ済みのときは、マージコミットの親が D、H の順であることも確かめる。
 #   PUT は再試行しない。成功の後に PR を読み直し、同じ条件のときだけ result=merged を出す（違えば unknown step=verify）。
+#   PUT の直前の PR の読み取りと PUT の間の変更（base の変更など）は防げない（残余リスク）。
 # name= と path= は行の最後のキーで、その後ろはすべてデータである（制御文字は ? に置き換える）。
-# 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除く tr だけである（gh api の --jq は使わない）。
+# 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
 # result=unknown step=repo-mismatch で止める。
 set -euo pipefail
@@ -83,6 +86,8 @@ readonly CONFIG_PATH=".claude/repo-workflow.json"
 # M（load_config が固定した origin の main の sha）と、M の設定ファイルの phase（キーがなければ production）。
 # EXPECT_MAIN は merge の 2 回目の確認で、1 回目の M を入れる。
 MAIN_SHA="" PHASE="" EXPECT_MAIN=""
+# run_checks が読んだ PR の状態（JQ_PR_SNAP）と、人ごとの最新のレビューの状態。
+PR_SNAP="" REVIEW_SNAP=""
 # マージを止める変更のパス（bash のパターン。* は / にも一致する）。load_config が設定ファイルの
 # gated_paths で埋める。PR の変更ファイル（名前を変えたファイルは元の名前も）のどれかが当てはまれば gated-path で止める。
 GATED_PATHS=()
@@ -158,6 +163,10 @@ readonly JQ_PR_LINKS='[ ((.head.ref // "") | capture("^claude/(?<n>[0-9]+)-") | 
   | tonumber ] | unique | .[] | tostring'
 
 # ラベルの名前を 1 行ずつ出す jq の式の、ラベルごとの判定（gate:blocked、ai:blocked、gate:needs-human の順）。
+# PR の状態の比較に使う値（merge の 1 回目の確認と PUT の直前の読み直しを比べる）。
+readonly JQ_PR_SNAP='[.state, .merged, .base.ref, .head.ref, .head.sha, .draft, ([(.labels // [])[].name] | sort),
+  (((.requested_reviewers // []) + (.requested_teams // [])) | length)]'
+
 readonly JQ_STOP_LABELS='(.labels // []) | map(.name) as $l
   | [("gate:blocked", "ai:blocked", "gate:needs-human") | . as $x | ($l | any(. == $x)) | if . then "1" else "0" end]
   | join(" ")'
@@ -194,7 +203,8 @@ load_config() {
   [ "${remote}" = "${MAIN_SHA}" ] || unknown "config"
   [ -z "${EXPECT_MAIN}" ] || [ "${MAIN_SHA}" = "${EXPECT_MAIN}" ] || stop "main-moved actual=${MAIN_SHA}"
   git cat-file -e "${MAIN_SHA}:${CONFIG_PATH}" 2>/dev/null || stop "config-missing"
-  json=$(git show "${MAIN_SHA}:${CONFIG_PATH}" 2>/dev/null) || stop "config-invalid"
+  # NUL は bash の変数に入らず消えるため、JSON にならない文字に置き換えてから読む。
+  json=$(git show "${MAIN_SHA}:${CONFIG_PATH}" 2>/dev/null | tr '\0' '\001') || stop "config-invalid"
   # 1 行目に phase、2 行目からに gated_paths を出す。phase は 6 つの値との完全一致で確かめる（正規表現の $ は
   # 末尾の改行の前にも一致するため使わない）。
   list=$(jq -rs 'if length == 1 and (.[0] | type == "object") and (.[0].gated_paths | type == "array")
@@ -215,12 +225,12 @@ load_config() {
 # 出す（JSON として読めないファイルは値を「invalid <blob の sha>」とする）。ファイルの一覧や内容を読めなければ 1 を返す。
 phase_lines() {
   local c="$1" names p raw v
-  names=$(git -c core.quotePath=false ls-tree -r --name-only "${c}" -- .claude 2>/dev/null) || return 1
+  names=$(git -c core.quotePath=false ls-tree --full-tree -r --name-only "${c}" -- .claude 2>/dev/null) || return 1
   while IFS= read -r p; do
     # 制御文字や " を含む名前は引用符付きで出る。設定ファイルの名前なら確かめられないため止める。
     [[ "${p}" != \"*repo-workflow.json\" ]] || return 1
     [[ "${p}" == "${CONFIG_PATH}" || "${p}" == .claude/ext/*/repo-workflow.json ]] || continue
-    raw=$(git show "${c}:${p}" 2>/dev/null) || return 1
+    raw=$(git show "${c}:${p}" 2>/dev/null | tr '\0' '\001') || return 1
     v=$(jq -cs '[.[] | objects | select(has("phase")) | .phase] | select(length > 0)' <<< "${raw}" 2>/dev/null) \
       || v="invalid $(git rev-parse "${c}:${p}")" || return 1
     [ -z "${v}" ] || printf '%s\t%s\n' "${p}" "${v}"
@@ -260,6 +270,7 @@ run_checks() {
   # 変更ファイルの数（9. で files API の一覧が全件か確かめる）。数でなければ空にする。
   changed_files=$(jq -r '.changed_files | if type == "number" then tostring else "" end' <<< "${json}" 2>/dev/null) \
     || unknown "pr"
+  PR_SNAP=$(jq -c "${JQ_PR_SNAP}" <<< "${json}" 2>/dev/null) || unknown "pr"
   pr_labels=$(jq -r "${JQ_STOP_LABELS}" <<< "${json}") || unknown "pr"
   issues=$(jq -r "${JQ_PR_LINKS}" <<< "${json}") || unknown "pr"
   evidence=$(jq -r --arg e "develop-merge-evidence: head=${HEAD_SHA} develop=${DEVELOP_SHA} review=APPROVE" \
@@ -318,6 +329,12 @@ run_checks() {
   [ "${nreq}" = "0" ] || stop "review-requested"
   local who
   json=$(gh_list "repos/${REPO}/pulls/${PR}/reviews?per_page=100") || unknown "reviews"
+  # 人ごとの最新のレビューの状態（merge の 1 回目と 2 回目で比べる）。
+  REVIEW_SNAP=$(jq -c --arg a "${author}" '
+    map(select((.user.login // "") != "" and .user.login != $a
+      and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")))
+    | group_by(.user.login) | map(sort_by(.submitted_at // "") | last | [.user.login, .state])' \
+    <<< "${json}" 2>/dev/null) || unknown "reviews"
   who=$(jq -r --arg a "${author}" '
     map(select((.user.login // "") != "" and .user.login != $a
       and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")))
@@ -400,6 +417,10 @@ read_merged() {
     <<< "${json}" 2>/dev/null) || return 1
   read -r merged sha <<< "${line}"
   if [ "${merged}" = "true" ] && [[ "${sha:-}" =~ ${RE_SHA} ]]; then
+    # マージコミットの親が、固定した D と H の順であることを確かめる（違えば develop が動いた後のマージ）。
+    json=$(gh api "repos/${REPO}/commits/${sha}") || return 1
+    line=$(jq -r '[(.parents // [])[].sha] | join(" ")' <<< "${json}" 2>/dev/null) || return 1
+    [ "${line}" = "${DEVELOP_SHA} ${HEAD_SHA}" ] || return 1
     echo "result=merged pr=${PR} merge_sha=${sha}"
     exit 0
   fi
@@ -454,8 +475,15 @@ main() {
     exit 0
   fi
   # PUT の直前に、PR、Issue、レビュー、チェック、M を読み直す。M が 1 回目と違えば main-moved で止める。
+  local pr1="${PR_SNAP}" review1="${REVIEW_SNAP}" json snap
   EXPECT_MAIN="${MAIN_SHA}"
   run_checks "${mode}"
+  [ "${REVIEW_SNAP}" = "${review1}" ] || stop "review-changed"
+  # 最後に PR をもう一度読み、1 回目と同じ状態（state、base、head、draft、ラベル、レビューの依頼）であることを確かめる。
+  # sha=H は head しか守らないため、base の変更はここで止める。この読み取りと PUT の間の変更は防げない。
+  json=$(gh api "repos/${REPO}/pulls/${PR}") || unknown "pr"
+  snap=$(jq -c "${JQ_PR_SNAP}" <<< "${json}" 2>/dev/null) || unknown "pr"
+  [ "${snap}" = "${pr1}" ] || stop "pr-changed"
   do_merge
 }
 

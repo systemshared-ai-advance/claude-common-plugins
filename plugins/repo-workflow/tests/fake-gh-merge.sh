@@ -17,6 +17,9 @@
 #   merge.ambiguous があれば、HTTP の状態コードのない失敗（接続の切断など。成功か失敗か判別できない）を返す。
 #   merge.applied もあれば、失敗を返す前に FIXTURE_DIR/merged を作る。
 #   なければ成功し、FIXTURE_DIR/merged を作る（merge.noeffect があれば作らない）。
+#   FIXTURE_DIR/merged を作るときに commit.json がなければ、マージコミットの親を origin の develop の先頭と PUT の
+#   sha にした commit.json を作る。
+# GET repos/owner/repo/commits/<sha> は commit.json を返す（テストが置けば、その親でマージされた形になる）。
 # 知らない引数の形は終了コード 2 で失敗させ、テストで取りこぼさないようにする。
 set -euo pipefail
 
@@ -45,6 +48,17 @@ fail_http() {
   exit 1
 }
 
+# applied: マージされた形にする（merged と、なければ commit.json を作る）。
+applied() {
+  : > "${FIXTURE_DIR}/merged"
+  [ ! -f "${FIXTURE_DIR}/commit.json" ] || return 0
+  local f h="" d
+  for f in "${fields[@]}"; do [[ "${f}" != sha=* ]] || h="${f#sha=}"; done
+  d="$(git ls-remote origin refs/heads/develop | cut -f1)"
+  jq -n --arg d "${d}" --arg h "${h}" '{sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", parents: [{sha: $d}, {sha: $h}]}' \
+    > "${FIXTURE_DIR}/commit.json"
+}
+
 if [ "${method}" = "PUT" ]; then
   case "${path}" in
     repos/owner/repo/pulls/*/merge) ;;
@@ -52,16 +66,16 @@ if [ "${method}" = "PUT" ]; then
   esac
   [ ${#fields[@]} -gt 0 ] || die "PUT without fields"
   if [ -f "${FIXTURE_DIR}/merge.http" ]; then
-    [ ! -f "${FIXTURE_DIR}/merge.applied" ] || : > "${FIXTURE_DIR}/merged"
+    [ ! -f "${FIXTURE_DIR}/merge.applied" ] || applied
     [ ! -f "${FIXTURE_DIR}/merge.breakpr" ] || : > "${FIXTURE_DIR}/pr-${path//[^0-9]/}.fail"
     fail_http "$(cat "${FIXTURE_DIR}/merge.http")" "merge refused"
   fi
   if [ -f "${FIXTURE_DIR}/merge.ambiguous" ]; then
-    [ ! -f "${FIXTURE_DIR}/merge.applied" ] || : > "${FIXTURE_DIR}/merged"
+    [ ! -f "${FIXTURE_DIR}/merge.applied" ] || applied
     echo "gh: unexpected EOF" >&2
     exit 1
   fi
-  [ -f "${FIXTURE_DIR}/merge.noeffect" ] || : > "${FIXTURE_DIR}/merged"
+  [ -f "${FIXTURE_DIR}/merge.noeffect" ] || applied
   echo '{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","merged":true,"message":"Pull Request successfully merged"}'
   exit 0
 fi
@@ -89,6 +103,10 @@ case "${path}" in
     name=check-runs; default='{"total_count":0,"check_runs":[]}' ;;
   repos/owner/repo/commits/*/status\?per_page=100)
     name=status; default='{"state":"pending","statuses":[]}' ;;
+  repos/owner/repo/commits/*)
+    n="${path#repos/owner/repo/commits/}"
+    [[ "${n}" =~ ^[0-9a-f]{40}$ ]] || die "unknown path: ${path}"
+    name=commit ;;
   *) die "unknown path: ${path}" ;;
 esac
 
