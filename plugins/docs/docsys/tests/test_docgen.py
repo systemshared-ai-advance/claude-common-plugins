@@ -187,6 +187,19 @@ class Check(Base):
         self.write({".claude/x.doc.yaml": "broken: [", ".git/y.html": "<!-- docsys:generated version=0 source=y.doc.yaml -->\n"})
         self.assertEqual(self.run_cmd("check", self.root)[0], 0)
 
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
+    def test_unreadable_directory_is_ng(self):
+        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        d = os.path.join(self.root, "d")
+        os.chmod(d, 0)
+        self.addCleanup(os.chmod, d, 0o755)
+        for cmd in ("check", "build"):
+            with self.subTest(cmd):
+                code, err = self.run_cmd(cmd, self.root)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{cmd}: NG", err)
+                self.assertIn("d: cannot read the directory", err)
+
 
 def link_dir(target, link):
     """Create a directory symlink, or a junction on Windows without the symlink privilege; return which."""

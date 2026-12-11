@@ -86,10 +86,14 @@ def no_links(path, root):
 
 
 def discover(root):
-    """Return (yaml files, html files) under root, sorted; skips dot-directories and docsys itself."""
-    yamls, htmls = [], []
+    """Return (yaml files, html files, errors) under root, sorted; skips dot-directories and docsys itself."""
+    yamls, htmls, errors = [], [], []
     here = os.path.normcase(os.path.realpath(HERE))
-    for d, dirs, files in os.walk(root):
+
+    def walk_error(e):
+        errors.append(f"{rel(e.filename, root)}: cannot read the directory ({e.strerror})")
+
+    for d, dirs, files in os.walk(root, onerror=walk_error):
         dirs[:] = sorted(x for x in dirs if not x.startswith(".")
                          and os.path.normcase(os.path.realpath(os.path.join(d, x))) != here)
         for f in sorted(files):
@@ -98,7 +102,7 @@ def discover(root):
                 yamls.append(p)
             elif f.endswith(".html"):
                 htmls.append(p)
-    return yamls, htmls
+    return yamls, htmls, errors
 
 
 class Doc:
@@ -352,9 +356,8 @@ def svg_path(doc, value):
 def render_all(root):
     """Render every document under root. Return ({html path: bytes}, [error], [html path])."""
     root = os.path.abspath(root)
-    yamls, htmls = discover(root)
+    yamls, htmls, errors = discover(root)
     docs = {p: Doc(p, root) for p in yamls}
-    errors = []
     names = {}
     for d in docs.values():
         d.load()
