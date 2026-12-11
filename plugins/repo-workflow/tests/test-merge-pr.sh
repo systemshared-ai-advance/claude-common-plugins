@@ -25,6 +25,8 @@ export PATH="${work}/bin:${PATH}"
 export GH_REPO="owner/repo"
 : > "${work}/gitconfig"
 export GIT_CONFIG_GLOBAL="${work}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+# git がネットワークに出ないようにする（ローカルのパスだけを許す。resolve-repo の URL はすぐに失敗する）。
+export GIT_ALLOW_PROTOCOL=file GIT_SSH_COMMAND=false
 
 # 設定ファイルの例（派生テンプレートの gated_paths を模す）。
 readonly PLUGIN_SHA="0123456789abcdef0123456789abcdef01234567"
@@ -1657,6 +1659,13 @@ main_sp rename-from "mkdir -p other && git mv .claude/hooks/h.sh other/h.sh" .cl
 main_sp chmod "git update-index --chmod=+x scripts/run-checks.sh && chmod +x scripts/run-checks.sh" scripts/run-checks.sh
 main_sp symlink "rm .claude/settings.json && ln -s ../x .claude/settings.json" .claude/settings.json
 main_sp submodule "git init -q .claude/hooks/sub && tgit -C .claude/hooks/sub commit -q --allow-empty -m s" .claude/hooks/sub
+# 作業ツリーの .gitmodules の ignore = all があっても、サブモジュールの変更を見つける。
+new_main_case main-stop-self-protected-submodule-ignored
+main_change "git init -q .claude/hooks/sub && tgit -C .claude/hooks/sub commit -q --allow-empty -m s"
+printf '[submodule "s"]\n\tpath = .claude/hooks/sub\n\turl = ../s\n\tignore = all\n' > "${D}/a/.gitmodules"
+git -C "${D}/a" fetch -q origin
+[ -z "$(git -C "${D}/a" diff-tree -r --name-only "${M}" "${H}" -- .claude)" ] || fail "setup: the submodule change is not ignored"
+expect_stop_main "self-protected path=.claude/hooks/sub"; done_case
 for p in .claude .github scripts; do
   new_main_case "main-stop-self-protected-dir-to-file-${p#.}"
   main_change "git rm -q -r ${p} && echo x > ${p}"
@@ -1678,6 +1687,13 @@ dev_pr 34 "echo b > src/b.txt"
 dev_pr 35 "git rm -q src/b.txt"
 main_pr_sync
 expect_stop_main "gated-path path=src/b.txt"; done_case
+
+# 改行を含む名前は、そのままパターンに当て、出力では ? に置き換える。
+new_main_case main-stop-gated-newline
+main_config_merge "$(config_json '["private[[:space:]]*"]' | jq -c '.phase = "beta"')"
+dev_pr 34 "echo x > \$'private\\nreport'"
+main_pr_sync
+expect_stop_main "gated-path path=private?report"; done_case
 
 # main だけにある変更（develop にない）も、M と H の差分として自己保護に当てる。
 new_main_case main-stop-main-only-change

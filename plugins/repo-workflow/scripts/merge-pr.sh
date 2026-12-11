@@ -94,7 +94,7 @@
 # total_commits と件数が一致することを確かめる（違えば unknown step=history。浅い clone など）。各 PR は
 # commits/<sha>/pulls から、merge_commit_sha がそのコミットで base が develop の PR に限って特定する。
 # 変更ファイルは、PR ごとに（マージコミットの 1 つ目の親からマージコミットまで）と、M から H まで、
-# git diff-tree -r --no-renames で読む（改名は元と先の両方、削除、実行権限とシンボリックリンクの変更、
+# git diff-tree -r --no-renames --ignore-submodules=none で読む（改名は元と先の両方、削除、実行権限とシンボリックリンクの変更、
 # サブモジュールを含む。一覧の上限はない）。
 # 自己保護のパス（RE_SELF_PROTECTED。大文字と小文字を区別しない）に触れる PR は人間がマージする。範囲は
 # このファイルに固定し、設定からは弱められない。M の gated_paths は追加として当てる（空でも自己保護は確かめる）。
@@ -413,19 +413,18 @@ check_unidentified_links() {
 }
 
 # check_paths <from> <to>: 2 つのコミットの間で変わったパス（改名は元と先の両方）を、自己保護のパスと
-# gated_paths に当てる。NUL 区切りで読み、名前の改行は \001 にする（照合の結果は変わらない）。
+# gated_paths に当てる。名前は NUL 区切りのまま読み、出力するときだけ制御文字を置き換える。git が成功したときだけ
+# 最後に //end（パスにならない名前）を出し、それを読めなければ一覧が欠けているとする。submodule の ignore の設定は使わない。
 check_paths() {
-  local names p pat
-  names=$(git diff-tree -r -z --no-renames --name-only "$1" "$2" 2>/dev/null | tr '\n\0' '\001\n') || unknown "files"
-  while IFS= read -r p; do
-    [ -n "${p}" ] || continue
+  local p="" pat
+  while IFS= read -r -d '' p && [ "${p}" != "//end" ]; do
     [[ ! "${p,,}" =~ ${RE_SELF_PROTECTED} ]] || stop "self-protected path=${p//[[:cntrl:]]/?}"
-    [ "${#GATED_PATHS[@]}" -gt 0 ] || continue
-    for pat in "${GATED_PATHS[@]}"; do
+    for pat in ${GATED_PATHS[@]+"${GATED_PATHS[@]}"}; do
       # shellcheck disable=SC2053
       [[ "${p}" != ${pat} ]] || stop "gated-path path=${p//[[:cntrl:]]/?}"
     done
-  done <<< "${names}"
+  done < <(git diff-tree -r -z --no-renames --ignore-submodules=none --name-only "$1" "$2" 2>/dev/null && printf '//end\0')
+  [ "${p}" = "//end" ] || unknown "files"
 }
 
 # develop_evidence <PR の JSON> <H> <D>: develop-merge-evidence の行を読む。review=APPROVE で終わる行があれば full、
