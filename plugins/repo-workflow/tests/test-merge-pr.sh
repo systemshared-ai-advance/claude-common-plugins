@@ -1138,10 +1138,12 @@ merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_
 # サブディレクトリで実行しても、フェーズの変更を見つける。
 new_case stop-phase-change-from-subdir
 branch_change "" "frag '{\"phase\":\"beta\"}'"
-RUN_SUBDIR=.claude expect_stop "phase-change"; done_case
+mkdir -p "${D}/a/sub"
+RUN_SUBDIR=sub expect_stop "phase-change"; done_case
 
 new_case check-ok-from-subdir
-RUN_SUBDIR=.claude check; expect_rc 0; expect_out "result=ok"; done_case
+mkdir -p "${D}/a/sub"
+RUN_SUBDIR=sub check; expect_rc 0; expect_out "result=ok"; done_case
 
 # 設定ファイルの NUL は消さずに config-invalid とする（消すと "be\0ta" が beta になる）。
 new_case stop-phase-config-nul
