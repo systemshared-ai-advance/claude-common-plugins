@@ -3,10 +3,12 @@
 # --jq は受け付けない（merge-pr.sh は gh の出力を jq に渡すため）。
 # --paginate のとき <name>.p2.json があれば、2 ページ目として続けて出す（gh と同じく別々の JSON になる）。
 # 呼び出しは 1 行ずつ FIXTURE_DIR/calls.log に記録する（"GET <path>"、"PUT <path> <field> ..."）。
-# GET の名前: pr-<n>、reviews-<n>、files-<n>、issue-<n>、compare、check-runs、status。
+# GET の名前: pr-<n>、reviews-<n>、files-<n>、issue-<n>、timeline-<n>、pulls-<sha>（commits/<sha>/pulls）、user、
+#   compare、check-runs、status。timeline と pulls は既定で []、user は既定で {"login":"owner1"} を返す。
 #   compare/<B>...<X> は、compare-<B>.json があればそれを、なければ compare.json を返す。
 #   pr-<n> は、PUT が成功した後（FIXTURE_DIR/merged がある）はマージ済みの形にして返す。FIXTURE_DIR/merge.base、
 #   merge.head があれば、マージ済みの形の base.ref、head.sha をその内容にする（実際に取り込まれた base と head）。
+#   merged_by.login は merge.by の内容（なければ owner1）にする。
 #   <name>.once.sh があれば、応答を出した後に bash で 1 回だけ実行して消す（確認と PUT の間の状態の変更を模す）。
 #   reviews と files は既定で []、check-runs と status は既定で空の一覧を返す。ほかは <name>.json がなければ HTTP 404。
 # <name>.fail、または FIXTURE_DIR/gh.fail があれば HTTP 500 として失敗する。
@@ -17,8 +19,8 @@
 #   merge.ambiguous があれば、HTTP の状態コードのない失敗（接続の切断など。成功か失敗か判別できない）を返す。
 #   merge.applied もあれば、失敗を返す前に FIXTURE_DIR/merged を作る。
 #   なければ成功し、FIXTURE_DIR/merged を作る（merge.noeffect があれば作らない）。
-#   FIXTURE_DIR/merged を作るときに commit.json がなければ、マージコミットの親を origin の develop の先頭と PUT の
-#   sha にした commit.json を作る。
+#   FIXTURE_DIR/merged を作るときに commit.json がなければ、マージコミットの親を origin の PR の base（pr-<n> の
+#   base.ref）の先頭と PUT の sha にした commit.json を作る。
 # GET repos/owner/repo/commits/<sha> は commit.json を返す（テストが置けば、その親でマージされた形になる）。
 # 知らない引数の形は終了コード 2 で失敗させ、テストで取りこぼさないようにする。
 set -euo pipefail
@@ -54,7 +56,7 @@ applied() {
   [ ! -f "${FIXTURE_DIR}/commit.json" ] || return 0
   local f h="" d
   for f in "${fields[@]}"; do [[ "${f}" != sha=* ]] || h="${f#sha=}"; done
-  d="$(git ls-remote origin refs/heads/develop | cut -f1)"
+  d="$(git ls-remote origin "refs/heads/$(jq -r .base.ref "${FIXTURE_DIR}/pr-${path//[^0-9]/}.json" | tr -d '\r')" | cut -f1)"
   jq -n --arg d "${d}" --arg h "${h}" '{sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", parents: [{sha: $d}, {sha: $h}]}' \
     > "${FIXTURE_DIR}/commit.json"
 }
@@ -88,6 +90,12 @@ case "${path}" in
     n="${path#repos/owner/repo/pulls/}"; name="reviews-${n%%/*}"; default='[]' ;;
   repos/owner/repo/pulls/*/files\?per_page=100)
     n="${path#repos/owner/repo/pulls/}"; name="files-${n%%/*}"; default='[]' ;;
+  repos/owner/repo/issues/*/timeline\?per_page=100)
+    n="${path#repos/owner/repo/issues/}"; name="timeline-${n%%/*}"; default='[]' ;;
+  repos/owner/repo/commits/*/pulls\?per_page=100)
+    n="${path#repos/owner/repo/commits/}"; name="pulls-${n%%/*}"; default='[]' ;;
+  user)
+    name=user; default='{"login":"owner1"}' ;;
   repos/owner/repo/pulls/*)
     n="${path#repos/owner/repo/pulls/}"
     [[ "${n}" =~ ^[0-9]+$ ]] || die "unknown path: ${path}"
@@ -118,7 +126,8 @@ if [ -f "${file}" ]; then
   if [[ "${name}" == pr-* ]] && [ -f "${FIXTURE_DIR}/merged" ]; then
     mb="$(cat "${FIXTURE_DIR}/merge.base" 2>/dev/null || true)"
     mh="$(cat "${FIXTURE_DIR}/merge.head" 2>/dev/null || true)"
-    jq --arg b "${mb}" --arg h "${mh}" '.state = "closed" | .merged = true
+    by="$(cat "${FIXTURE_DIR}/merge.by" 2>/dev/null || echo owner1)"
+    jq --arg b "${mb}" --arg h "${mh}" --arg by "${by}" '.state = "closed" | .merged = true | .merged_by = {login: $by}
       | .merge_commit_sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       | if $b != "" then .base.ref = $b else . end | if $h != "" then .head.sha = $h else . end' "${file}"
   else

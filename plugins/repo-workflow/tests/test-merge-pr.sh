@@ -1047,6 +1047,15 @@ branch_change "docs_quoted" ":"
 check; expect_rc 0; expect_out "result=ok"
 merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
 
+# 断片は .claude/ext/ の下の 1 階層だけ（#43）。それより深いパスは、phase を変えても、引用符付きの名前でも断片としない。
+new_case check-phase-deep-fragment-ignored
+branch_change "" "frag '{\"phase\":\"beta\"}' .claude/ext/a/b/repo-workflow.json"
+check; expect_rc 0; expect_out "result=ok"; done_case
+
+new_case check-phase-deep-quoted-ignored
+branch_change "" "frag '{\"x\":1}' '.claude/ext/a/b\"c/repo-workflow.json'"
+check; expect_rc 0; expect_out "result=ok"; done_case
+
 # 値が同じなら、書式の変更、ほかのキーの変更、phase のない断片の改名、gated_paths の変更では止めない。
 new_case check-phase-unchanged
 branch_change "frag '{\"phase\":\"alpha\",\"x\":1}'; frag '{\"x\":1}' .claude/ext/c/repo-workflow.json" \
@@ -1221,6 +1230,398 @@ new_case stop-phase-change-nul
 branch_change "frag '{\"phase\":\"alpha\"}'" "frag_nul"
 expect_stop "phase-change"; done_case
 
+# ---------------------------------------------------------------- main 用モード（#43）
+
+# new_main_case <name> [phase]: main（phase と main_allow_no_checks: true の設定、自己保護のパスの見本のファイルを持つ）
+# から develop を作り直し、PR 31（Issue 131 に紐付く）を develop にマージした形にする。PR 7 は develop -> main。
+# M は main の先頭、H は develop の先頭。clone w で develop を進める。
+MAIN_SEEDS=".claude/settings.json .claude/hooks/h.sh scripts/run-checks.sh CLAUDE.md .github/workflows/ci.yml"
+new_main_case() {
+  local f
+  new_case "$1"
+  for f in ${MAIN_SEEDS}; do mkdir -p "${D}/seed/$(dirname "${f}")" && echo seed > "${D}/seed/${f}"; done
+  tgit -C "${D}/seed" add -A
+  main_raw "$(config_json '[]' | jq -c --arg p "${2:-beta}" '.phase = $p | .main_allow_no_checks = true')"
+  M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+  git --git-dir="${ORIGIN}" update-ref refs/heads/develop "${M}"
+  git clone -q "${ORIGIN}" "${D}/w" 2>/dev/null
+  git -C "${D}/w" checkout -q develop
+  H="${M}"
+  dev_pr 31 "mkdir -p src && echo a > src/a.txt"
+  MAIN_PHASE="${2:-beta}"
+  main_pr_sync
+}
+# dev_pr <n> <変更のコマンド> [本文の証跡を書かない]: clone w で develop から claude/<n+100>-x を作って変更し、
+# develop へ --no-ff でマージして push する。commits/<c>/pulls の応答と、PR と Issue のラベルを置く。H を進める。
+dev_pr() {
+  local n="$1" w="${D}/w" x p1 c body
+  git -C "${w}" checkout -q -B "claude/$((n + 100))-x" develop
+  (cd "${w}" && eval "$2")
+  tgit -C "${w}" add -A
+  tgit -C "${w}" commit -q --allow-empty -m "pr ${n}"
+  x="$(git -C "${w}" rev-parse HEAD)"
+  git -C "${w}" checkout -q develop
+  tgit -C "${w}" merge -q --no-ff --no-edit -m "Merge pull request #${n}" "${x}"
+  tgit -C "${w}" push -q origin develop
+  p1="$(git -C "${w}" rev-parse HEAD^1)"
+  c="$(git -C "${w}" rev-parse HEAD)"
+  body="Closes #$((n + 100))"
+  [ -n "${3:-}" ] || body+=$'\n\n'"develop-merge-evidence: head=${x} develop=${p1} review=APPROVE"
+  fixture "pulls-${c}" "$(jq -cn --argjson n "${n}" --arg c "${c}" --arg x "${x}" --arg b "${body}" '[{number: $n,
+    merge_commit_sha: $c, merged_at: "2026-12-10T00:00:00Z", base: {ref: "develop"},
+    head: {ref: "claude/\($n + 100)-x", sha: $x}, labels: [], body: $b}]')"
+  fixture "issue-${n}" "{\"number\":${n},\"labels\":[]}"
+  fixture "issue-$((n + 100))" "{\"number\":$((n + 100)),\"labels\":[]}"
+  H="${c}"
+  LAST_PR_COMMIT="${c}"
+}
+# main_pr_sync: PR 7 を develop -> main の形（head は H、本文の証跡は H、M、MAIN_PHASE）にし、compare M...H の件数を置く。
+main_pr_sync() {
+  pr_set ".base.ref = \"main\" | .head.ref = \"develop\" | .head.sha = \"${H}\""
+  set_body "Closes #12"$'\n\n'"$(main_evidence)"
+  fixture "compare-${M}" "{\"total_commits\":$(git --git-dir="${ORIGIN}" rev-list --count "${H}" "^${M}")}"
+}
+main_evidence() { echo "main-merge-evidence: head=${1:-${H}} main=${2:-${M}} phase=${3:-${MAIN_PHASE}}"; }
+check_main() { run check-main --pr 7 --head "${H}" --main "${M}"; }
+merge_main() { run merge-main --pr 7 --head "${H}" --main "${M}"; }
+expect_stop_main() {
+  check_main; expect_rc 1; expect_out "result=stop pr=7 reason=$1"
+  merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=$1"
+  expect_no_put
+}
+expect_unknown_main() {
+  check_main; expect_rc 3; expect_out "result=unknown step=$1"
+  merge_main; expect_rc 3; expect_out "result=unknown step=$1"
+  expect_no_put
+}
+# main_change <変更のコマンド>: PR 32 として develop に変更を足し、PR 7 を合わせる。
+main_change() { dev_pr 32 "$1"; main_pr_sync; }
+
+new_main_case main-check-ok
+check_main; expect_rc 0; expect_out "result=ok"; expect_no_put
+grep -qF "warning: phase=beta: main-merge-evidence and develop-merge-evidence are self-reported" "${D}/stderr" \
+  || fail "no self-reported evidence warning"
+grep -qF "apply-common.sh --verify" "${D}/stderr" || fail "no apply-common note"
+grep -q '^GET repos/owner/repo/issues/31$' "${FIXTURE_DIR}/calls.log" || fail "included PR labels were not read"
+grep -q '^GET repos/owner/repo/issues/131$' "${FIXTURE_DIR}/calls.log" || fail "included PR issue was not read"
+done_case
+
+new_main_case main-merge-ok
+merge_main; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+expect_put_once
+grep -qx "PUT repos/owner/repo/pulls/7/merge merge_method=merge sha=${H}" "${FIXTURE_DIR}/calls.log" \
+  || fail "PUT was not called with merge_method=merge and sha=H"
+grep -qF "フェーズ beta の規則で Claude が main にマージした（bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb）" "${D}/stderr" \
+  || fail "no comment guidance"
+done_case
+
+# 2 つの PR と、reviewed=<R> の形の証跡を含む履歴。
+new_main_case main-check-two-prs-reviewed
+dev_pr 32 "echo b > b.txt"
+jq --arg r "${R}" '.[0].body += " reviewed=\($r)"' "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json" > "${D}/t" \
+  && mv "${D}/t" "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
+main_pr_sync
+check_main; expect_rc 0; expect_out "result=ok"; done_case
+
+# フェーズ: design から beta だけを受け付ける。
+for p in design prototype alpha beta; do
+  new_main_case "main-check-phase-${p}" "${p}"
+  check_main; expect_rc 0; expect_out "result=ok"
+  merge_main; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+done
+for p in bugfix production; do
+  new_main_case "main-stop-phase-${p}" "${p}"
+  expect_stop_main "phase-not-allowed phase=${p}"; done_case
+done
+new_main_case main-stop-phase-none
+main_raw "$(config_json '[]' | jq -c '.main_allow_no_checks = true')"
+git --git-dir="${ORIGIN}" update-ref refs/heads/develop "$(git -C "${D}/w" rev-parse develop)"
+M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+expect_stop_main "phase-not-allowed phase=production"; done_case
+for bad in '"staging"' 'null' '"Beta"'; do
+  main_bad_no=$((${main_bad_no:-0} + 1))
+  new_main_case "main-stop-phase-invalid-${main_bad_no}"
+  main_raw "$(config_json '[]' | jq -c --argjson p "${bad}" '.phase = $p | .main_allow_no_checks = true')"
+  M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+  expect_stop_main "config-invalid"; done_case
+done
+# main 用の設定のキーの形が違う。
+for bad in '.main_allow_no_checks = "yes"' '.main_required_checks = "ci"' '.main_required_checks = [""]'; do
+  main_bad_no=$((${main_bad_no:-0} + 1))
+  new_main_case "main-stop-config-invalid-${main_bad_no}"
+  main_raw "$(config_json '[]' | jq -c ".phase = \"beta\" | ${bad}")"
+  M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+  expect_stop_main "config-invalid"; done_case
+done
+
+# 証跡の行の完全一致。
+new_main_case main-stop-evidence-missing
+set_body "Closes #12"
+expect_stop_main "evidence-missing"; done_case
+new_main_case main-stop-evidence-other-phase
+set_body "$(main_evidence "${H}" "${M}" alpha)"
+expect_stop_main "evidence-missing"; done_case
+new_main_case main-stop-evidence-other-main
+set_body "$(main_evidence "${H}" "${H2}")"
+expect_stop_main "evidence-missing"; done_case
+new_main_case main-stop-evidence-other-head
+set_body "$(main_evidence "${H2}")"
+expect_stop_main "evidence-missing"; done_case
+new_main_case main-stop-evidence-inline
+set_body "see $(main_evidence)"
+expect_stop_main "evidence-missing"; done_case
+new_main_case main-check-evidence-crlf
+set_body "Closes #12"$'\r\n'"  $(main_evidence)  "$'\r\n'
+check_main; expect_rc 0; expect_out "result=ok"; done_case
+
+# M が origin の main の先頭でない（古い M）。H が develop の先頭でない。
+new_main_case main-stop-main-stale
+real_m="${M}"
+M="${H2}"
+set_body "$(main_evidence)"
+expect_stop_main "main-moved actual=${real_m}"; done_case
+new_main_case main-stop-develop-moved
+tgit -C "${D}/w" commit -q --allow-empty -m "direct" && git -C "${D}/w" push -q origin develop
+expect_stop_main "develop-moved actual=$(git -C "${D}/w" rev-parse HEAD)"; done_case
+
+# PR の形。
+new_main_case main-stop-base
+pr_set '.base.ref = "develop"'
+expect_stop_main "base-not-main base=develop"; done_case
+new_main_case main-stop-head-ref
+pr_set '.head.ref = "release/1.0"'
+expect_stop_main "head-not-develop head=release/1.0"; done_case
+new_main_case main-stop-draft
+pr_set '.draft = true'
+expect_stop_main "draft"; done_case
+new_main_case main-stop-fork
+pr_set '.head.repo.full_name = "someone/repo"'
+expect_stop_main "head-from-fork"; done_case
+new_main_case main-stop-head-moved
+pr_set ".head.sha = \"${H2}\""
+expect_stop_main "head-moved actual=${H2}"; done_case
+new_main_case main-stop-merged
+pr_set '.state = "closed" | .merged = true'
+expect_stop_main "merged"; done_case
+new_main_case main-stop-mergeable-false
+pr_set '.mergeable = false'
+expect_stop_main "mergeable-false"; done_case
+
+# 止めるラベル: PR、PR の Issue、含まれる PR、含まれる PR の Issue。
+new_main_case main-stop-label-pr
+pr_set '.labels += [{name: "gate:needs-human"}]'
+expect_stop_main "label-needs-human on=pr"; done_case
+new_main_case main-stop-label-issue
+fixture issue-12 '{"number":12,"labels":[{"name":"gate:blocked"}]}'
+expect_stop_main "label-gate-blocked on=issue-12"; done_case
+new_main_case main-stop-label-included-pr
+fixture issue-31 '{"number":31,"labels":[{"name":"gate:needs-human"}]}'
+expect_stop_main "label-needs-human on=pr-31"; done_case
+new_main_case main-stop-label-included-issue
+fixture issue-131 '{"number":131,"labels":[{"name":"ai:blocked"}]}'
+expect_stop_main "label-ai-blocked on=issue-131"; done_case
+new_main_case main-unknown-included-issue-missing
+rm "${FIXTURE_DIR}/issue-131.json"
+expect_unknown_main "issue issue=131"; done_case
+
+# 手動の関連付け（timeline の connected）は相手を特定できないため止める。
+new_main_case main-stop-linked-pr
+fixture timeline-7 '[{"event":"connected"}]'
+expect_stop_main "linked-issue-unidentified on=pr"; done_case
+new_main_case main-stop-linked-included
+fixture timeline-31 '[{"event":"cross-referenced"},{"event":"connected"}]'
+expect_stop_main "linked-issue-unidentified on=pr-31"; done_case
+
+# レビュー。
+new_main_case main-stop-review-requested
+pr_set '.requested_reviewers = [{login: "carol"}]'
+expect_stop_main "review-requested"; done_case
+new_main_case main-stop-changes-requested
+fixture reviews-7 '[{"user":{"login":"carol"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-10T00:00:00Z"}]'
+expect_stop_main "changes-requested reviewer=carol"; done_case
+
+# チェック: 失敗、実行中、0 件（main_allow_no_checks が true でない）、必須のチェックの欠落と成功。
+new_main_case main-stop-check-failed
+fixture check-runs '{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"failure"}]}'
+expect_stop_main "check-failed name=ci"; done_case
+new_main_case main-stop-check-pending
+fixture status '{"state":"pending","statuses":[{"context":"ext","state":"pending"}]}'
+expect_stop_main "check-pending name=ext"; done_case
+# main_config_merge <設定の JSON>: 設定の変更を develop に push し、人間が develop を main へマージした形（main の
+# マージコミット。develop は持たない）にする。M はそのマージコミット。
+main_config_merge() {
+  local w="${D}/w"
+  git -C "${w}" checkout -q develop
+  printf '%s\n' "$1" > "${w}/.claude/repo-workflow.json"
+  tgit -C "${w}" commit -q -am "config"
+  tgit -C "${w}" push -q origin develop
+  git -C "${w}" fetch -q origin
+  git -C "${w}" checkout -q -B mm origin/main
+  tgit -C "${w}" merge -q --no-ff --no-edit develop
+  tgit -C "${w}" push -q origin HEAD:refs/heads/main
+  M="$(git -C "${w}" rev-parse mm)"
+  git -C "${w}" checkout -q develop
+}
+# main_checks_case <name> <設定の jq>: 設定を変えた main の後に、PR 33 を develop にマージした形にする。
+main_checks_case() {
+  new_main_case "$1"
+  main_config_merge "$(config_json '[]' | jq -c ".phase = \"beta\" | $2")"
+  dev_pr 33 "echo c > c.txt"
+  main_pr_sync
+}
+main_checks_case main-stop-no-checks '.'
+expect_stop_main "no-checks"; done_case
+main_checks_case main-stop-check-missing '.main_allow_no_checks = true | .main_required_checks = ["ci"]'
+fixture check-runs '{"total_count":1,"check_runs":[{"name":"lint","status":"completed","conclusion":"success"}]}'
+expect_stop_main "check-missing name=ci"; done_case
+main_checks_case main-check-required-ok '.main_required_checks = ["ci", "ext"]'
+fixture check-runs '{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"success"}]}'
+fixture status '{"state":"success","statuses":[{"context":"ext","state":"success"}]}'
+check_main; expect_rc 0; expect_out "result=ok"; done_case
+main_checks_case main-stop-required-skipped '.main_required_checks = ["ci"]'
+fixture check-runs '{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"skipped"}]}'
+expect_stop_main "check-missing name=ci"; done_case
+
+# 含まれる変更の特定。
+new_main_case main-stop-direct-push
+tgit -C "${D}/w" commit -q --allow-empty -m "direct" && git -C "${D}/w" push -q origin develop
+H="$(git -C "${D}/w" rev-parse HEAD)"; main_pr_sync
+expect_stop_main "unattributed-commit commit=${H}"; done_case
+new_main_case main-stop-merge-without-pr
+dev_pr 32 "echo b > b.txt"
+rm "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
+main_pr_sync
+expect_stop_main "unattributed-commit commit=${LAST_PR_COMMIT}"; done_case
+new_main_case main-stop-pr-other-merge-commit
+jq --arg x "${H2}" '.[0].merge_commit_sha = $x' "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json" > "${D}/t" \
+  && mv "${D}/t" "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
+expect_stop_main "unattributed-commit commit=${LAST_PR_COMMIT}"; done_case
+new_main_case main-stop-pr-base-main
+jq '.[0].base.ref = "main"' "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json" > "${D}/t" \
+  && mv "${D}/t" "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
+expect_stop_main "unattributed-commit commit=${LAST_PR_COMMIT}"; done_case
+new_main_case main-stop-develop-evidence-missing
+dev_pr 32 "echo b > b.txt" no-evidence
+main_pr_sync
+expect_stop_main "develop-evidence-missing pr=32"; done_case
+new_main_case main-stop-nothing-to-merge
+H="${M}"; main_pr_sync
+git --git-dir="${ORIGIN}" update-ref refs/heads/develop "${M}"
+expect_stop_main "nothing-to-merge"; done_case
+# 履歴の件数が compare API と違う（浅い clone などで一覧が欠ける）、PR の一覧や compare を読めない。
+new_main_case main-unknown-history-count
+fixture "compare-${M}" '{"total_commits":99}'
+expect_unknown_main "history"; done_case
+new_main_case main-unknown-history-pulls
+: > "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.fail"
+expect_unknown_main "history-pulls commit=${LAST_PR_COMMIT}"; done_case
+new_main_case main-unknown-compare
+: > "${FIXTURE_DIR}/compare-${M}.fail"
+expect_unknown_main "compare"; done_case
+new_main_case main-unknown-checks
+: > "${FIXTURE_DIR}/check-runs.fail"
+expect_unknown_main "check-runs"; done_case
+
+# 自己保護のパス（gated_paths は空）: 追加。
+for p in .claude/repo-workflow.json .claude/ext/repo/repo-workflow.json .claude/ext/stack/settings.json \
+  .claude/ext/a/b/repo-workflow.json .claude/settings.local.json .claude/hooks/new.sh .claude/rules/x.md \
+  .claude/common/settings.base.json .claude/skills/a/b/SKILL.md .claude/agents/r.md .claude/commands/c.md \
+  REVIEW.md .github/workflows/x.yml .github/scripts/a/b.sh .github/codex/review-prompt.md .github/CODEOWNERS \
+  scripts/compose-config.sh scripts/validate-repo.sh scripts/apply-common.sh .mcp.json sub/dir/CLAUDE.md \
+  CLAUDE.local.md .Claude/Settings.json; do
+  main_sp_no=$((${main_sp_no:-0} + 1))
+  new_main_case "main-stop-self-protected-add-${main_sp_no}"
+  main_change "mkdir -p '$(dirname "${p}")' && echo x >> '${p}'"
+  expect_stop_main "self-protected path=${p}"; done_case
+done
+# 変更、削除、改名元、実行権限、シンボリックリンク、サブモジュール、ディレクトリをファイルに変える。
+main_sp() {
+  new_main_case "main-stop-self-protected-$1"
+  main_change "$2"
+  expect_stop_main "self-protected path=$3"; done_case
+}
+main_sp modify "echo y >> CLAUDE.md" CLAUDE.md
+main_sp delete "git rm -q .github/workflows/ci.yml" .github/workflows/ci.yml
+main_sp rename-from "mkdir -p other && git mv .claude/hooks/h.sh other/h.sh" .claude/hooks/h.sh
+main_sp chmod "git update-index --chmod=+x scripts/run-checks.sh && chmod +x scripts/run-checks.sh" scripts/run-checks.sh
+main_sp symlink "rm .claude/settings.json && ln -s ../x .claude/settings.json" .claude/settings.json
+main_sp submodule "git init -q .claude/hooks/sub && tgit -C .claude/hooks/sub commit -q --allow-empty -m s" .claude/hooks/sub
+new_main_case main-stop-self-protected-dir-to-file
+main_change "git rm -q -r .github && echo x > .github"
+check_main; expect_rc 1; expect_out_re '^result=stop pr=7 reason=self-protected path=\.github(/workflows/ci\.yml)?$'
+merge_main; expect_rc 1; expect_out_re '^result=stop pr=7 reason=self-protected path=\.github(/workflows/ci\.yml)?$'
+expect_no_put; done_case
+
+# 自己保護に当たらない .claude の下のファイルは止めない。
+new_main_case main-check-claude-other
+main_change "echo x > .claude/docs-refresh.json && mkdir -p docs && echo x > docs/CLAUDE.txt"
+check_main; expect_rc 0; expect_out "result=ok"; done_case
+
+# gated_paths は PR ごとの変更に当てる（後の PR で元に戻しても止める）。
+new_main_case main-stop-gated-per-pr
+main_config_merge "$(config_json '["src/*"]' | jq -c '.phase = "beta" | .main_allow_no_checks = true')"
+dev_pr 34 "echo b > src/b.txt"
+dev_pr 35 "git rm -q src/b.txt"
+main_pr_sync
+expect_stop_main "gated-path path=src/b.txt"; done_case
+
+# main だけにある変更（develop にない）も、M と H の差分として自己保護に当てる。
+new_main_case main-stop-main-only-change
+echo changed > "${D}/seed/.claude/settings.json"
+tgit -C "${D}/seed" commit -q -am "hotfix on main"
+tgit -C "${D}/seed" push -q "${ORIGIN}" HEAD:refs/heads/main
+M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+main_pr_sync
+expect_stop_main "self-protected path=.claude/settings.json"; done_case
+
+# 確認と PUT の間の状態の変更。
+new_main_case main-stop-recheck-main-moved
+once "compare-${M}" "cd '${D}/seed' && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m m \
+  && git push -q '${ORIGIN}' HEAD:refs/heads/main"
+merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=main-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+expect_no_put; done_case
+new_main_case main-stop-recheck-included-label
+printf '%s\n' '{"number":31,"labels":[{"name":"gate:blocked"}]}' > "${D}/issue-31.json"
+once status "cp '${D}/issue-31.json' '${FIXTURE_DIR}/issue-31.json'"
+merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=label-gate-blocked on=pr-31"; expect_no_put; done_case
+new_main_case main-stop-final-included-label
+printf '%s\n' '{"number":131,"labels":[{"name":"gate:needs-human"}]}' > "${D}/issue-131.json"
+once2 issue-131 "cp '${D}/issue-131.json' '${FIXTURE_DIR}/issue-131.json'"
+merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=label-needs-human on=issue-131"; expect_no_put; done_case
+new_main_case main-stop-final-develop-moved
+once2 status "cd '${D}/w' && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m dev \
+  && git push -q origin develop"
+merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=develop-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/develop)"
+expect_no_put; done_case
+new_main_case main-stop-final-review
+printf '%s\n' '[{"user":{"login":"carol"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-11T00:00:00Z"}]' > "${D}/reviews.json"
+once2 reviews-7 "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
+merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_no_put; done_case
+
+# 実行者を読めなければ PUT しない。曖昧な応答は、マージ先、親、実行者を照合する。PUT は 1 回だけ。
+new_main_case main-unknown-user
+: > "${FIXTURE_DIR}/user.fail"
+merge_main; expect_rc 3; expect_out "result=unknown step=user"; expect_no_put; done_case
+new_main_case main-merge-ambiguous-applied
+: > "${FIXTURE_DIR}/merge.ambiguous"; : > "${FIXTURE_DIR}/merge.applied"
+merge_main; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once; done_case
+new_main_case main-merge-ambiguous-not-applied
+: > "${FIXTURE_DIR}/merge.ambiguous"
+merge_main; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+new_main_case main-merge-ambiguous-other-actor
+: > "${FIXTURE_DIR}/merge.ambiguous"; : > "${FIXTURE_DIR}/merge.applied"; echo someone > "${FIXTURE_DIR}/merge.by"
+merge_main; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+new_main_case main-merge-ambiguous-other-base
+: > "${FIXTURE_DIR}/merge.ambiguous"; : > "${FIXTURE_DIR}/merge.applied"; echo develop > "${FIXTURE_DIR}/merge.base"
+merge_main; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+# main が最後の読み直しと PUT の間に動いた（マージコミットの 1 つ目の親が M でない）。
+new_main_case main-merge-verify-main-moved
+fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
+merge_main; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
+new_main_case main-merge-refused
+echo 409 > "${FIXTURE_DIR}/merge.http"
+merge_main; expect_rc 1; expect_out "result=stop pr=7 reason=merge-refused http=409"; expect_put_once; done_case
+
 # ---------------------------------------------------------------- 引数
 
 new_case bad-args
@@ -1228,7 +1629,10 @@ for args in "" "check" "push --pr 7 --head ${H} --develop ${DEVELOP}" \
   "check --pr 07 --head ${H} --develop ${DEVELOP}" "check --pr x --head ${H} --develop ${DEVELOP}" \
   "check --pr 7 --head ${H:0:7} --develop ${DEVELOP}" "check --pr 7 --head ${H} --develop ABC" \
   "check --pr 7 --head ${H}" "check --pr 7 --head ${H} --develop ${DEVELOP} --extra 1" \
-  "check --pr 7 --head ${DEVELOP^^} --develop ${DEVELOP}" "check --pr 7 --head ${H} --develop"; do
+  "check --pr 7 --head ${DEVELOP^^} --develop ${DEVELOP}" "check --pr 7 --head ${H} --develop" \
+  "check --pr 7 --head ${H} --main ${DEVELOP}" "check-main --pr 7 --head ${H} --develop ${DEVELOP}" \
+  "check-main --pr 7 --head ${H}" "merge-main --pr 7 --head ${H} --main ${DEVELOP:0:7}" \
+  "merge-main --pr 7 --head ${H} --main ${DEVELOP} --develop ${DEVELOP}" "check-main --pr x --head ${H} --main ${DEVELOP}"; do
   # shellcheck disable=SC2086
   run ${args}
   [ "${RC}" = 2 ] || fail "args '${args}': exit code ${RC}, expected 2"
