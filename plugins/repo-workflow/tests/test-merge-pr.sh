@@ -1526,7 +1526,7 @@ expect_unknown_main "check-runs"; done_case
 for p in .claude/repo-workflow.json .claude/ext/repo/repo-workflow.json .claude/ext/stack/settings.json \
   .claude/ext/a/b/repo-workflow.json .claude/settings.local.json .claude/hooks/new.sh .claude/rules/x.md \
   .claude/common/settings.base.json .claude/skills/a/b/SKILL.md .claude/agents/r.md .claude/commands/c.md \
-  REVIEW.md .github/workflows/x.yml .github/scripts/a/b.sh .github/codex/review-prompt.md .github/CODEOWNERS \
+  REVIEW.md .github/workflows/x.yml .github/actions/a/action.yml .github/scripts/a/b.sh .github/codex/review-prompt.md .github/CODEOWNERS \
   scripts/compose-config.sh scripts/validate-repo.sh scripts/apply-common.sh .mcp.json sub/dir/CLAUDE.md \
   CLAUDE.local.md .Claude/Settings.json; do
   main_sp_no=$((${main_sp_no:-0} + 1))

@@ -86,9 +86,9 @@
 #   （本文に main-merge-evidence: head=<H> main=<M> phase=<M の phase> と完全に一致する行がない）、
 #   nothing-to-merge、M..H の first-parent の各コミットについて unattributed-commit commit=<sha>（develop にマージ
 #   された PR のマージコミットでない。直接の push、PR のないマージ、squash）、develop-evidence-missing pr=<n>
-#   （その PR の本文に、マージコミットの親に一致する develop-merge-evidence の行がない）、label-* on=<pr-N|issue-N>、
-#   linked-issue-unidentified on=pr-<n>、self-protected path=<path>、gated-path path=<path>（その PR の変更）、
-#   最後に M と H の差分の self-protected と gated-path。
+#   （その PR の本文に、マージコミットの親に一致する develop-merge-evidence の行がない）、self-protected path=<path>、
+#   gated-path path=<path>（その PR の変更）、すべての PR の後に label-* on=<pr-N|issue-N>、
+#   linked-issue-unidentified on=pr-<n>、最後に M と H の差分の self-protected と gated-path。
 # 含まれる変更の特定: M..H の履歴は、取得した M と H のコミットで git rev-list を使って読み、compare API（M...H）の
 # total_commits と件数が一致することを確かめる（違えば unknown step=history。浅い clone など）。各 PR は
 # commits/<sha>/pulls から、merge_commit_sha がそのコミットで base が develop の PR に限って特定する。
@@ -114,7 +114,9 @@
 #     マージコミットの 1 つ目の親が M でなければ result=unknown step=verify で報告する。
 # 呼び出す側の手順: 初回の develop -> main の PR では bash scripts/apply-common.sh --verify を実行して結果を PR に
 # 添える。マージの後は、標準エラーの案内のとおり、Issue と PR に同じマージ SHA のコメントがないことを確かめてから
-# 「フェーズ <p> の規則で Claude が main にマージした（<sha>）」とコメントする。
+# 「フェーズ <p> の規則で Claude が main にマージした（<sha>）」とコメントする。マージの後に再び実行すると
+# result=stop reason=merged になる。そのときは PR の merge_commit_sha と merged_by を読み、自分のマージであれば同じ
+# 手順でコメントする（同じ SHA のコメントがあれば書かない）。
 #
 # 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
@@ -154,7 +156,7 @@ readonly RE_FRAGMENT_QUOTED='^"\.claude/ext/[^/]+/repo-workflow\.json"$'
 # 自己保護のパス（小文字にしたパスに当てる）。マージの判定を変えられるファイル: 設定、権限、フック、規則、
 # 土台と断片、スキル、エージェント、コマンド、MCP、CLAUDE.md（どの階層でも読み込まれる）、REVIEW.md、
 # CODEOWNERS、workflows と検査の入口、codex のレビュー定義。ディレクトリ自体をファイルやリンクに変える変更も含む。
-readonly RE_SELF_PROTECTED='^(\.claude(/(ext|hooks|rules|common|skills|agents|commands)(/.*)?)?|\.claude/(repo-workflow|settings|settings\.local)\.json|\.github(/(workflows|scripts|codex)(/.*)?)?|(\.github/|docs/)?codeowners|\.mcp\.json|(.*/)?claude(\.local)?\.md|review\.md|scripts|scripts/(compose-config|validate-repo|run-checks|apply-common)\.sh)$'
+readonly RE_SELF_PROTECTED='^(\.claude(/(ext|hooks|rules|common|skills|agents|commands)(/.*)?)?|\.claude/(repo-workflow|settings|settings\.local)\.json|\.github(/(workflows|actions|scripts|codex)(/.*)?)?|(\.github/|docs/)?codeowners|\.mcp\.json|(.*/)?claude(\.local)?\.md|review\.md|scripts|scripts/(compose-config|validate-repo|run-checks|apply-common)\.sh)$'
 
 # jq の出力から CR を除く（pickup.sh と同じ。Windows の jq.exe は改行を CRLF で出力する）。jq の終了コードを返す。
 jq() {
