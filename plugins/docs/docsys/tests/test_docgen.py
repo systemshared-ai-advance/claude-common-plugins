@@ -61,8 +61,8 @@ class Golden(Base):
         self.assertEqual(code, 0, err)
 
     def test_output_is_deterministic_and_portable(self):
-        first, errors, _ = docgen.render_all(FIXTURES)
-        second, _, _ = docgen.render_all(os.path.relpath(FIXTURES))
+        first, errors, _, _ = docgen.render_all(FIXTURES)
+        second, _, _, _ = docgen.render_all(os.path.relpath(FIXTURES))
         self.assertEqual(errors, [])
         self.assertEqual(sorted(first), sorted(second))
         version = docgen.version()
@@ -199,6 +199,67 @@ class Check(Base):
                 self.assertEqual(code, 1)
                 self.assertIn(f"{cmd}: NG", err)
                 self.assertIn("d: cannot read the directory", err)
+
+    def test_entry_that_cannot_be_inspected_is_ng(self):
+        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        real = os.scandir
+
+        class Broken:
+            def __init__(self, entry):
+                self.name, self.path = entry.name, entry.path
+
+            def is_dir(self, **kwargs):
+                raise PermissionError(13, "Permission denied", self.path)
+
+            is_symlink = is_file = is_dir
+
+        class Listing:
+            def __init__(self, path):
+                self.it = real(path)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.it.close()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                e = next(self.it)
+                return Broken(e) if e.name == "d" else e
+
+            def close(self):
+                self.it.close()
+        with mock.patch.object(docgen.os, "scandir", Listing):
+            for cmd in ("check", "build"):
+                with self.subTest(cmd):
+                    code, err = self.run_cmd(cmd, self.root)
+                    self.assertEqual(code, 1)
+                    self.assertIn("d: cannot read the entry", err)
+
+    def test_check_walks_the_tree_once(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        self.run_cmd("build", self.root)
+        with mock.patch.object(docgen, "discover", wraps=docgen.discover) as spy:
+            self.assertEqual(self.run_cmd("check", self.root)[0], 0)
+        self.assertEqual(spy.call_count, 1)
+
+    def test_root_that_cannot_be_read_is_ng_not_a_usage_error(self):
+        real = os.stat
+
+        def fake_stat(path, *args, **kwargs):
+            if path == self.root:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(docgen.os, "stat", fake_stat):
+            for cmd in ("check", "build"):
+                with self.subTest(cmd):
+                    code, err = self.run_cmd(cmd, self.root)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"{cmd}: NG", err)
+                    self.assertIn(f"{self.root}: cannot read the directory", err)
 
 
 def link_dir(target, link):
