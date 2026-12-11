@@ -37,8 +37,8 @@
 #   review-requested、changes-requested reviewer=<login>、check-failed name=<name>、check-pending name=<name>、
 #   mergeable-false、evidence-missing、config-missing、config-invalid、main-moved actual=<sha>（merge の再読のときだけ）、
 #   reviewed-not-ancestor reviewed=<R>、files-incomplete listed=<k> changed_files=<n>、gated-path path=<path>、
-#   phase-change、review-changed と pr-changed（merge のときだけ。1 回目と 2 回目のレビューの状態、1 回目と
-#   PUT の直前の PR の状態が違う）。
+#   phase-change、review-changed と pr-changed（merge のときだけ。1 回目と 2 回目のレビューの状態が違う、または
+#   PUT の直前の最終確認の PR とレビューの状態が 2 回目と違う）。最終確認では main-moved、develop-moved も出す。
 # フェーズと止める変更のパスは、M の .claude/repo-workflow.json の phase と gated_paths から読む。M は、
 # origin の main を git fetch して git rev-parse で得た sha で、その後に git ls-remote で読んだ main と一致することを
 # 確かめる。作業ツリーと PR のブランチの設定ファイルは読まない。
@@ -63,7 +63,8 @@
 #   マージ済みで base が develop、head が H なら result=merged、そうでなければ result=unknown step=merge。
 #   マージ済みのときは、マージコミットの親が D、H の順であることも確かめる。
 #   PUT は再試行しない。成功の後に PR を読み直し、同じ条件のときだけ result=merged を出す（違えば unknown step=verify）。
-#   PUT の直前の PR の読み取りと PUT の間の変更（base の変更など）は防げない（残余リスク）。
+#   PUT の直前の最終確認（PR の state、base、head、draft、ラベル、レビューの依頼、本文、人ごとの最新のレビュー、
+#   origin の main と develop の先頭）と PUT の間の変更は防げない（残余リスク）。
 # name= と path= は行の最後のキーで、その後ろはすべてデータである（制御文字は ? に置き換える）。
 # 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
@@ -87,7 +88,7 @@ readonly CONFIG_PATH=".claude/repo-workflow.json"
 # EXPECT_MAIN は merge の 2 回目の確認で、1 回目の M を入れる。
 MAIN_SHA="" PHASE="" EXPECT_MAIN=""
 # run_checks が読んだ PR の状態（JQ_PR_SNAP）と、人ごとの最新のレビューの状態。
-PR_SNAP="" REVIEW_SNAP=""
+PR_SNAP="" REVIEW_SNAP="" PR_AUTHOR=""
 # マージを止める変更のパス（bash のパターン。* は / にも一致する）。load_config が設定ファイルの
 # gated_paths で埋める。PR の変更ファイル（名前を変えたファイルは元の名前も）のどれかが当てはまれば gated-path で止める。
 GATED_PATHS=()
@@ -163,9 +164,13 @@ readonly JQ_PR_LINKS='[ ((.head.ref // "") | capture("^claude/(?<n>[0-9]+)-") | 
   | tonumber ] | unique | .[] | tostring'
 
 # ラベルの名前を 1 行ずつ出す jq の式の、ラベルごとの判定（gate:blocked、ai:blocked、gate:needs-human の順）。
-# PR の状態の比較に使う値（merge の 1 回目の確認と PUT の直前の読み直しを比べる）。
-readonly JQ_PR_SNAP='[.state, .merged, .base.ref, .head.ref, .head.sha, .draft, ([(.labels // [])[].name] | sort),
-  (((.requested_reviewers // []) + (.requested_teams // [])) | length)]'
+# PR の状態の比較に使う値（merge の 2 回目の確認と PUT の直前の最終確認を比べる）。本文は証跡と Issue の紐付けを含む。
+readonly JQ_PR_SNAP='[.state, .merged, .base.ref, .base.sha, .head.ref, .head.sha, .draft,
+  ([(.labels // [])[].name] | sort), (((.requested_reviewers // []) + (.requested_teams // [])) | length), .body]'
+# 人ごとの最新のレビューの状態（$a は PR の作成者。作成者と COMMENTED は数えない）。
+readonly JQ_REVIEW_SNAP='map(select((.user.login // "") != "" and .user.login != $a
+    and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")))
+  | group_by(.user.login) | map(sort_by(.submitted_at // "") | last | [.user.login, .state])'
 
 readonly JQ_STOP_LABELS='(.labels // []) | map(.name) as $l
   | [("gate:blocked", "ai:blocked", "gate:needs-human") | . as $x | ($l | any(. == $x)) | if . then "1" else "0" end]
@@ -329,12 +334,9 @@ run_checks() {
   [ "${nreq}" = "0" ] || stop "review-requested"
   local who
   json=$(gh_list "repos/${REPO}/pulls/${PR}/reviews?per_page=100") || unknown "reviews"
-  # 人ごとの最新のレビューの状態（merge の 1 回目と 2 回目で比べる）。
-  REVIEW_SNAP=$(jq -c --arg a "${author}" '
-    map(select((.user.login // "") != "" and .user.login != $a
-      and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")))
-    | group_by(.user.login) | map(sort_by(.submitted_at // "") | last | [.user.login, .state])' \
-    <<< "${json}" 2>/dev/null) || unknown "reviews"
+  # 人ごとの最新のレビューの状態（merge の 1 回目、2 回目、最終確認で比べる）。
+  PR_AUTHOR="${author}"
+  REVIEW_SNAP=$(jq -c --arg a "${author}" "${JQ_REVIEW_SNAP}" <<< "${json}" 2>/dev/null) || unknown "reviews"
   who=$(jq -r --arg a "${author}" '
     map(select((.user.login // "") != "" and .user.login != $a
       and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")))
@@ -407,6 +409,23 @@ run_checks() {
   [ "${before}" = "${after}" ] || stop "phase-change"
 }
 
+# final_snapshot: PUT の直前の最後の読み取りとして、PR、レビュー、origin の main と develop を読み、2 回目の確認で
+# 判定に使った値と比べる。違えば pr-changed、review-changed、main-moved、develop-moved で止める。
+# この読み取りと PUT の間の変更は防げない（残余リスク）。
+final_snapshot() {
+  local json snap remote
+  json=$(gh api "repos/${REPO}/pulls/${PR}") || unknown "pr"
+  snap=$(jq -c "${JQ_PR_SNAP}" <<< "${json}" 2>/dev/null) || unknown "pr"
+  [ "${snap}" = "${PR_SNAP}" ] || stop "pr-changed"
+  json=$(gh_list "repos/${REPO}/pulls/${PR}/reviews?per_page=100") || unknown "reviews"
+  snap=$(jq -c --arg a "${PR_AUTHOR}" "${JQ_REVIEW_SNAP}" <<< "${json}" 2>/dev/null) || unknown "reviews"
+  [ "${snap}" = "${REVIEW_SNAP}" ] || stop "review-changed"
+  remote=$(remote_ref_sha refs/heads/main) || unknown "config"
+  [ "${remote}" = "${MAIN_SHA}" ] || stop "main-moved actual=${remote:-none}"
+  remote=$(remote_ref_sha refs/heads/develop) || unknown "develop"
+  [ "${remote}" = "${DEVELOP_SHA}" ] || stop "develop-moved actual=${remote:-none}"
+}
+
 # read_merged: PR を読み直し、マージ済みなら result=merged を出して終了する。そうでなければ 1 を返す。
 read_merged() {
   local json line merged sha
@@ -475,15 +494,11 @@ main() {
     exit 0
   fi
   # PUT の直前に、PR、Issue、レビュー、チェック、M を読み直す。M が 1 回目と違えば main-moved で止める。
-  local pr1="${PR_SNAP}" review1="${REVIEW_SNAP}" json snap
+  local review1="${REVIEW_SNAP}"
   EXPECT_MAIN="${MAIN_SHA}"
   run_checks "${mode}"
   [ "${REVIEW_SNAP}" = "${review1}" ] || stop "review-changed"
-  # 最後に PR をもう一度読み、1 回目と同じ状態（state、base、head、draft、ラベル、レビューの依頼）であることを確かめる。
-  # sha=H は head しか守らないため、base の変更はここで止める。この読み取りと PUT の間の変更は防げない。
-  json=$(gh api "repos/${REPO}/pulls/${PR}") || unknown "pr"
-  snap=$(jq -c "${JQ_PR_SNAP}" <<< "${json}" 2>/dev/null) || unknown "pr"
-  [ "${snap}" = "${pr1}" ] || stop "pr-changed"
+  final_snapshot
   do_merge
 }
 

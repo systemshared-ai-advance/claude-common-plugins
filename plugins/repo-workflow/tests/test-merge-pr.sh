@@ -1133,6 +1133,50 @@ printf '%s\n' '[{"user":{"login":"carol"},"state":"APPROVED","submitted_at":"202
 once status "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
 merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_no_put; done_case
 
+# ---------------------------------------------------------------- PUT の直前の最終確認（#42）
+
+# once2 <fixture の名前> <script>: その fixture を 2 回目に読んだ後（2 回目の確認の中）に script を実行させる。
+once2() {
+  printf '%s\n' "$2" > "${D}/once2-$1.sh"
+  once "$1" "cp '${D}/once2-$1.sh' '${FIXTURE_DIR}/$1.once.sh'"
+}
+
+# 2 回目のレビューの読み取りの後に変更の要求が来る。
+new_case stop-final-review-changes-requested
+printf '%s\n' '[{"user":{"login":"carol"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-11T00:00:00Z"}]' > "${D}/reviews.json"
+once2 reviews-7 "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_no_put; done_case
+
+# 2 回目の R...H の compare の間に main が beta から bugfix に進む。
+new_case stop-final-main-moved
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+config_json '[]' | jq -c '.phase = "bugfix"' > "${D}/bugfix.json"
+once2 "compare-${R}" "cp '${D}/bugfix.json' '${D}/seed/.claude/repo-workflow.json' && cd '${D}/seed' \
+  && git -c user.name=t -c user.email=t@example.invalid commit -q -am bugfix && git push -q '${ORIGIN}' HEAD:refs/heads/main"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=main-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+expect_no_put; done_case
+
+# 2 回目の確認の間（status の後）に develop が進む。
+new_case stop-final-develop-moved
+once2 status "cd '${D}/seed' && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m dev \
+  && git push -q '${ORIGIN}' HEAD:refs/heads/develop"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=develop-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/develop)"
+expect_no_put; done_case
+
+# 2 回目の確認の後に本文から証跡が消える。
+new_case stop-final-evidence-removed
+once2 status "jq '.body = \"Closes #12\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put; done_case
+
+# 2 回目の確認の後に、gate:blocked の Issue への Closes が本文に足される。
+new_case stop-final-blocked-issue-linked
+fixture issue-13 '{"number":13,"labels":[{"name":"gate:blocked"}]}'
+once2 status "jq '.body += \"\\nCloses #13\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put
+grep -q '^GET repos/owner/repo/issues/13$' "${FIXTURE_DIR}/calls.log" && fail "issue 13 was read before the final check" || true
+done_case
+
 # ---------------------------------------------------------------- 作業ツリーの位置と NUL（#42）
 
 # サブディレクトリで実行しても、フェーズの変更を見つける。
