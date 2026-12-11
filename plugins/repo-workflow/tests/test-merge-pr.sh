@@ -1040,6 +1040,13 @@ branch_change "" "frag '{\"x\":1}' '.claude/ext/a\"b/repo-workflow.json'"
 check; expect_rc 3; expect_out "result=unknown step=phase-change"
 merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
 
+# 断片の名前に当たらない、引用符付きで出る名前（.claude/docs/example"repo-workflow.json）は止めない。
+docs_quoted() { mkdir -p .claude/docs && printf '{}\n' > '.claude/docs/example"repo-workflow.json'; }
+new_case check-phase-quoted-other-path
+branch_change "docs_quoted" ":"
+check; expect_rc 0; expect_out "result=ok"
+merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+
 # 値が同じなら、書式の変更、ほかのキーの変更、phase のない断片の改名、gated_paths の変更では止めない。
 new_case check-phase-unchanged
 branch_change "frag '{\"phase\":\"alpha\",\"x\":1}'; frag '{\"x\":1}' .claude/ext/c/repo-workflow.json" \
@@ -1176,6 +1183,17 @@ once2 status "jq '.body += \"\\nCloses #13\"' '${FIXTURE_DIR}/pr-7.json' > '${FI
 merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put
 grep -q '^GET repos/owner/repo/issues/13$' "${FIXTURE_DIR}/calls.log" && fail "issue 13 was read before the final check" || true
 done_case
+
+# 2 回目の Issue の読み取りの後に、紐付く Issue に gate:blocked が付く。
+new_case stop-final-issue-label
+printf '%s\n' '{"number":12,"state":"open","labels":[{"name":"gate:blocked"}]}' > "${D}/issue-12.json"
+once2 issue-12 "cp '${D}/issue-12.json' '${FIXTURE_DIR}/issue-12.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=label-gate-blocked on=issue-12"; expect_no_put; done_case
+
+# 最終確認の PR で base.sha だけが変わる。
+new_case stop-final-base-sha
+once2 status "jq '.base.sha = \"${H2}\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put; done_case
 
 # ---------------------------------------------------------------- 作業ツリーの位置と NUL（#42）
 

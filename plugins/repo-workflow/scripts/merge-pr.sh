@@ -38,7 +38,8 @@
 #   mergeable-false、evidence-missing、config-missing、config-invalid、main-moved actual=<sha>（merge の再読のときだけ）、
 #   reviewed-not-ancestor reviewed=<R>、files-incomplete listed=<k> changed_files=<n>、gated-path path=<path>、
 #   phase-change、review-changed と pr-changed（merge のときだけ。1 回目と 2 回目のレビューの状態が違う、または
-#   PUT の直前の最終確認の PR とレビューの状態が 2 回目と違う）。最終確認では main-moved、develop-moved も出す。
+#   PUT の直前の最終確認の PR とレビューの状態が 2 回目と違う）。最終確認では、紐付く Issue の止めるラベル
+#   （label-*）、main-moved、develop-moved も出す。
 # フェーズと止める変更のパスは、M の .claude/repo-workflow.json の phase と gated_paths から読む。M は、
 # origin の main を git fetch して git rev-parse で得た sha で、その後に git ls-remote で読んだ main と一致することを
 # 確かめる。作業ツリーと PR のブランチの設定ファイルは読まない。
@@ -63,8 +64,8 @@
 #   マージ済みで base が develop、head が H なら result=merged、そうでなければ result=unknown step=merge。
 #   マージ済みのときは、マージコミットの親が D、H の順であることも確かめる。
 #   PUT は再試行しない。成功の後に PR を読み直し、同じ条件のときだけ result=merged を出す（違えば unknown step=verify）。
-#   PUT の直前の最終確認（PR の state、base、head、draft、ラベル、レビューの依頼、本文、人ごとの最新のレビュー、
-#   origin の main と develop の先頭）と PUT の間の変更は防げない（残余リスク）。
+#   PUT の直前の最終確認（PR の state、base、head、draft、ラベル、レビューの依頼、本文、紐付く Issue の止めるラベル、
+#   人ごとの最新のレビュー、origin の main と develop の先頭）と PUT の間の変更は防げない（残余リスク）。
 # name= と path= は行の最後のキーで、その後ろはすべてデータである（制御文字は ? に置き換える）。
 # 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
@@ -88,7 +89,7 @@ readonly CONFIG_PATH=".claude/repo-workflow.json"
 # EXPECT_MAIN は merge の 2 回目の確認で、1 回目の M を入れる。
 MAIN_SHA="" PHASE="" EXPECT_MAIN=""
 # run_checks が読んだ PR の状態（JQ_PR_SNAP）と、人ごとの最新のレビューの状態。
-PR_SNAP="" REVIEW_SNAP="" PR_AUTHOR=""
+PR_SNAP="" REVIEW_SNAP="" PR_AUTHOR="" ISSUES=""
 # マージを止める変更のパス（bash のパターン。* は / にも一致する）。load_config が設定ファイルの
 # gated_paths で埋める。PR の変更ファイル（名前を変えたファイルは元の名前も）のどれかが当てはまれば gated-path で止める。
 GATED_PATHS=()
@@ -232,8 +233,9 @@ phase_lines() {
   local c="$1" names p raw v
   names=$(git -c core.quotePath=false ls-tree --full-tree -r --name-only "${c}" -- .claude 2>/dev/null) || return 1
   while IFS= read -r p; do
-    # 制御文字や " を含む名前は引用符付きで出る。設定ファイルの名前なら確かめられないため止める。
-    [[ "${p}" != \"*repo-workflow.json\" ]] || return 1
+    # 制御文字や " を含む名前は引用符付きで出る。断片の名前なら確かめられないため止める（合成済み設定の名前は
+    # 引用符付きにならない）。
+    [[ "${p}" != \".claude/ext/*/repo-workflow.json\" ]] || return 1
     [[ "${p}" == "${CONFIG_PATH}" || "${p}" == .claude/ext/*/repo-workflow.json ]] || continue
     raw=$(git show "${c}:${p}" 2>/dev/null | tr '\0' '\001') || return 1
     v=$(jq -cs '[.[] | objects | select(has("phase")) | .phase] | select(length > 0)' <<< "${raw}" 2>/dev/null) \
@@ -314,6 +316,7 @@ run_checks() {
   # 4. 止めるラベル（PR と紐付く Issue）
   local -a targets=("pr") flags=("${pr_labels}")
   local n
+  ISSUES="${issues}"
   for n in ${issues}; do
     json=$(gh api "repos/${REPO}/issues/${n}") || unknown "issue issue=${n}"
     line=$(jq -r "${JQ_STOP_LABELS}" <<< "${json}" 2>/dev/null) || unknown "issue issue=${n}"
@@ -409,14 +412,27 @@ run_checks() {
   [ "${before}" = "${after}" ] || stop "phase-change"
 }
 
-# final_snapshot: PUT の直前の最後の読み取りとして、PR、レビュー、origin の main と develop を読み、2 回目の確認で
-# 判定に使った値と比べる。違えば pr-changed、review-changed、main-moved、develop-moved で止める。
+# final_snapshot: PUT の直前の最後の読み取りとして、PR、紐付く Issue、レビュー、origin の main と develop を読み、
+# 2 回目の確認で判定に使った値と比べる。違えば pr-changed、label-*、review-changed、main-moved、develop-moved で止める。
 # この読み取りと PUT の間の変更は防げない（残余リスク）。
 final_snapshot() {
   local json snap remote
   json=$(gh api "repos/${REPO}/pulls/${PR}") || unknown "pr"
   snap=$(jq -c "${JQ_PR_SNAP}" <<< "${json}" 2>/dev/null) || unknown "pr"
   [ "${snap}" = "${PR_SNAP}" ] || stop "pr-changed"
+  # 紐付く Issue の集合と、それぞれの止めるラベル。
+  snap=$(jq -r "${JQ_PR_LINKS}" <<< "${json}") || unknown "pr"
+  [ "${snap}" = "${ISSUES}" ] || stop "pr-changed"
+  local n line
+  local -a f
+  for n in ${ISSUES}; do
+    json=$(gh api "repos/${REPO}/issues/${n}") || unknown "issue issue=${n}"
+    line=$(jq -r "${JQ_STOP_LABELS}" <<< "${json}" 2>/dev/null) || unknown "issue issue=${n}"
+    read -ra f <<< "${line}"
+    [ "${f[0]:-0}" != "1" ] || stop "label-gate-blocked on=issue-${n}"
+    [ "${f[1]:-0}" != "1" ] || stop "label-ai-blocked on=issue-${n}"
+    [ "${f[2]:-0}" != "1" ] || stop "label-needs-human on=issue-${n}"
+  done
   json=$(gh_list "repos/${REPO}/pulls/${PR}/reviews?per_page=100") || unknown "reviews"
   snap=$(jq -c --arg a "${PR_AUTHOR}" "${JQ_REVIEW_SNAP}" <<< "${json}" 2>/dev/null) || unknown "reviews"
   [ "${snap}" = "${REVIEW_SNAP}" ] || stop "review-changed"
