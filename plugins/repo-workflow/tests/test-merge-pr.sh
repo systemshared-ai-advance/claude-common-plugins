@@ -1065,6 +1065,15 @@ set_body "Closes #12"$'\n'"$(evidence)"
 check; expect_rc 3; expect_out "result=unknown step=phase-change"
 merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
 
+# PR の head のブランチは取得できるが、H がない（ファイルの一覧を読めない）。
+new_case unknown-phase-change-list-failed
+branch_change "" ":"
+H="5555555555555555555555555555555555555555"
+pr_set ".head.sha = \"${H}\""
+set_body "Closes #12"$'\n'"$(evidence)"
+check; expect_rc 3; expect_out "result=unknown step=phase-change"
+merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+
 # ---------------------------------------------------------------- 曖昧な応答と取り込まれた先（#42）
 
 # 状態コードのない失敗（成功か失敗か判別できない）。読み直してマージ済みなら merged。PUT はやり直さない。
