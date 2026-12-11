@@ -4,7 +4,8 @@
 # --paginate のとき <name>.p2.json があれば、2 ページ目として続けて出す（gh と同じく別々の JSON になる）。
 # 呼び出しは 1 行ずつ FIXTURE_DIR/calls.log に記録する（"GET <path>"、"PUT <path> <field> ..."）。
 # GET の名前: pr-<n>、reviews-<n>、files-<n>、issue-<n>、timeline-<n>、pulls-<sha>（commits/<sha>/pulls）、user、
-#   compare、check-runs、status。timeline と pulls は既定で []、user は既定で {"login":"owner1"} を返す。
+#   main-pulls（base が main の閉じた PR。既定はマージ済みの 1 件を含む）、compare、check-runs、status。
+#   timeline と pulls は既定で []、user は既定で {"login":"owner1"} を返す。
 #   compare/<B>...<X> は、compare-<B>.json があればそれを、なければ compare.json を返す。
 #   pr-<n> は、PUT が成功した後（FIXTURE_DIR/merged がある）はマージ済みの形にして返す。FIXTURE_DIR/merge.base、
 #   merge.head があれば、マージ済みの形の base.ref、head.sha をその内容にする（実際に取り込まれた base と head）。
@@ -94,6 +95,8 @@ case "${path}" in
     n="${path#repos/owner/repo/issues/}"; name="timeline-${n%%/*}"; default='[]' ;;
   repos/owner/repo/commits/*/pulls\?per_page=100)
     n="${path#repos/owner/repo/commits/}"; name="pulls-${n%%/*}"; default='[]' ;;
+  repos/owner/repo/pulls\?state=closed\&base=main\&per_page=100)
+    name=main-pulls; default='[{"merged_at":null},{"merged_at":"2026-12-01T00:00:00Z"}]' ;;
   user)
     name=user; default='{"login":"owner1"}' ;;
   repos/owner/repo/pulls/*)
