@@ -15,6 +15,7 @@ import argparse  # noqa: E402
 import html  # noqa: E402
 import posixpath  # noqa: E402
 import re  # noqa: E402
+import stat  # noqa: E402
 import tempfile  # noqa: E402
 import urllib.parse  # noqa: E402
 
@@ -86,19 +87,48 @@ def no_links(path, root):
 
 
 def discover(root):
-    """Return (yaml files, html files) under root, sorted; skips dot-directories and docsys itself."""
-    yamls, htmls = [], []
+    """Return (yaml files, html files, errors) under root in walk order; skips dot-directories and docsys itself.
+
+    Every OSError while listing a directory or inspecting an entry becomes an error. Each entry is
+    lstat'ed so a directory that can be listed but not searched is an error, not an empty directory."""
+    yamls, htmls, errors = [], [], []
     here = os.path.normcase(os.path.realpath(HERE))
-    for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if not x.startswith(".")
-                         and os.path.normcase(os.path.realpath(os.path.join(d, x))) != here)
-        for f in sorted(files):
-            p = os.path.join(d, f)
-            if f.endswith(SUFFIX):
-                yamls.append(p)
-            elif f.endswith(".html"):
-                htmls.append(p)
-    return yamls, htmls
+    stack = [root]
+    while stack:
+        d = stack.pop()
+        try:
+            if d is not root:
+                # Re-check at descent: a directory swapped for a link since it was listed is skipped like any link.
+                st = os.lstat(d)
+                if stat.S_ISLNK(st.st_mode):
+                    continue
+                if not stat.S_ISDIR(st.st_mode):
+                    errors.append(f"{rel(d, root)}: no longer a directory")
+                    continue
+            with os.scandir(d) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError as e:
+            errors.append(f"{rel(d, root)}: cannot read the directory ({e.strerror})")
+            continue
+        subdirs = []
+        for e in entries:
+            try:
+                is_link = stat.S_ISLNK(e.stat(follow_symlinks=False).st_mode)
+                is_dir = e.is_dir()
+            except OSError as err:
+                errors.append(f"{rel(e.path, root)}: cannot read the entry ({err.strerror})")
+                continue
+            if is_dir:
+                # Directory links are not followed; junctions are walked and rejected later by no_links.
+                if not is_link and not e.name.startswith(".") \
+                        and os.path.normcase(os.path.realpath(e.path)) != here:
+                    subdirs.append(e.path)
+            elif e.name.endswith(SUFFIX):
+                yamls.append(e.path)
+            elif e.name.endswith(".html"):
+                htmls.append(e.path)
+        stack.extend(reversed(subdirs))
+    return yamls, htmls, errors
 
 
 class Doc:
@@ -350,11 +380,10 @@ def svg_path(doc, value):
 
 
 def render_all(root):
-    """Render every document under root. Return ({html path: bytes}, [error], [html path])."""
+    """Render every document under root. Return ({html path: bytes}, [error], [html path], {html path of each YAML})."""
     root = os.path.abspath(root)
-    yamls, htmls = discover(root)
+    yamls, htmls, errors = discover(root)
     docs = {p: Doc(p, root) for p in yamls}
-    errors = []
     names = {}
     for d in docs.values():
         d.load()
@@ -370,7 +399,7 @@ def render_all(root):
             if not d.errors:
                 outputs[d.html] = text.encode("utf-8")
         errors.extend(d.errors)
-    return outputs, errors, htmls
+    return outputs, errors, htmls, {d.html for d in docs.values()}
 
 
 def generated_source(path):
@@ -385,7 +414,7 @@ def owned(path):
 
 
 def build(root, replace):
-    outputs, errors, _ = render_all(root)
+    outputs, errors, _, _ = render_all(root)
     for path in sorted(outputs):
         if os.path.lexists(path) and not os.path.isfile(path):
             errors.append(f"{rel(path, root)}: the output path exists and is not a file")
@@ -409,7 +438,7 @@ def build(root, replace):
 
 
 def check(root):
-    outputs, errors, htmls = render_all(root)
+    outputs, errors, htmls, sources = render_all(root)
     for path in sorted(outputs):
         if not os.path.exists(path):
             errors.append(f"{rel(path, root)}: HTML is missing; run build")
@@ -418,7 +447,6 @@ def check(root):
             if f.read() != outputs[path]:
                 hand = not owned(path)
                 errors.append(f"{rel(path, root)}: " + ("hand-written HTML; build with --replace-handwritten" if hand else "HTML is stale; run build"))
-    sources = {d[:-len(SUFFIX)] + ".html" for d in discover(os.path.abspath(root))[0]}
     for path in htmls:
         if not no_links(path, root):
             errors.append(f"{rel(path, root)}: the HTML is a link or goes through a link")
@@ -446,11 +474,23 @@ def main(argv=None):
     c = sub.add_parser("check")
     c.add_argument("root")
     args = ap.parse_args(argv)
-    if not os.path.isdir(args.root):
+    try:
+        is_dir = stat.S_ISDIR(os.stat(args.root).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        is_dir = False
+    except OSError as e:
+        print(f"{args.cmd}: NG\n{args.root}: cannot read the directory ({e.strerror})", file=sys.stderr)
+        return 1
+    if not is_dir:
         ap.error(f"{args.root} is not a directory")
-    if args.cmd == "build":
-        return build(args.root, args.replace_handwritten)
-    return check(args.root)
+    try:
+        if args.cmd == "build":
+            return build(args.root, args.replace_handwritten)
+        return check(args.root)
+    except OSError as e:
+        where = rel(e.filename, args.root) if e.filename else args.root
+        print(f"{args.cmd}: NG\n{where}: {e.strerror or e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
