@@ -4,11 +4,16 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
-## [0.1.20] - 2026-12-11
+## [0.1.21] - 2026-12-11
 
 ### 変更
-- repo-workflow プラグイン: merge-pr.sh が origin の main を固定した sha の `.claude/repo-workflow.json` の `phase`（design、prototype、alpha、beta、bugfix、production。ないときは production）を読み、design から beta では証跡 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE reviewed=<R>` も受け付けるようにした（R が H の祖先であることを compare API で確かめ、R から H までの変更を警告に出す）。PR が合成済み設定か断片の `phase` を変えるときは `phase-change` で止め、`merge` は PUT の直前に条件をもう一度確かめ、曖昧な応答の後はマージ先の base と head を照合する。引数と終了コードは変えていない（#42、repo-workflow 0.2.4）
+- repo-workflow プラグイン: merge-pr.sh が origin の main を固定した sha の `.claude/repo-workflow.json` の `phase`（design、prototype、alpha、beta、bugfix、production。ないときは production）を読み、design から beta では証跡 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE reviewed=<R>` も受け付けるようにした（R が H の祖先であることを compare API で確かめ、R から H までの変更を警告に出す）。PR が合成済み設定か断片の `phase` を変えるときは `phase-change` で止め、`merge` は条件を 2 回確かめた後、PUT の直前に PR、紐付く Issue、レビュー、main と develop の先頭を読み直して 2 回目と比べ、曖昧な応答の後はマージ先の base、head、マージコミットの親を照合する。引数と終了コードは変えていない（#42、repo-workflow 0.2.4）
 - README: repo-workflow の設定ファイルに `phase` を足し、`merge-pr.sh` のフェーズの読み方、証跡の形、残余リスクを書いた
+
+## [0.1.20] - 2026-12-11
+
+### 修正
+- docs プラグイン: docsys の文書の探索で読めないディレクトリを飛ばさず、`build` も `check` もそのパスを挙げて NG にした（docs 0.2.2、#46）
 
 ## [0.1.19] - 2026-12-10
 

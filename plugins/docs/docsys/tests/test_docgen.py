@@ -61,8 +61,8 @@ class Golden(Base):
         self.assertEqual(code, 0, err)
 
     def test_output_is_deterministic_and_portable(self):
-        first, errors, _ = docgen.render_all(FIXTURES)
-        second, _, _ = docgen.render_all(os.path.relpath(FIXTURES))
+        first, errors, _, _ = docgen.render_all(FIXTURES)
+        second, _, _, _ = docgen.render_all(os.path.relpath(FIXTURES))
         self.assertEqual(errors, [])
         self.assertEqual(sorted(first), sorted(second))
         version = docgen.version()
@@ -187,6 +187,131 @@ class Check(Base):
         self.write({".claude/x.doc.yaml": "broken: [", ".git/y.html": "<!-- docsys:generated version=0 source=y.doc.yaml -->\n"})
         self.assertEqual(self.run_cmd("check", self.root)[0], 0)
 
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
+    def test_unreadable_directory_is_ng(self):
+        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        d = os.path.join(self.root, "d")
+        os.chmod(d, 0)
+        self.addCleanup(os.chmod, d, 0o755)
+        for cmd in ("check", "build"):
+            with self.subTest(cmd):
+                code, err = self.run_cmd(cmd, self.root)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{cmd}: NG", err)
+                self.assertIn("d: cannot read the directory", err)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
+    def test_directory_that_can_be_listed_but_not_searched_is_ng(self):
+        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        d = os.path.join(self.root, "d")
+        os.chmod(d, 0o444)
+        self.addCleanup(os.chmod, d, 0o755)
+        for cmd in ("check", "build"):
+            with self.subTest(cmd):
+                code, err = self.run_cmd(cmd, self.root)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{cmd}: NG", err)
+                self.assertIn("d/x.html: cannot read the entry", err)
+
+    def test_read_error_after_discovery_is_ng_not_an_exception(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        self.run_cmd("build", self.root)
+        boom = PermissionError(13, "Permission denied", os.path.join(self.root, "a.html"))
+        with mock.patch.object(docgen, "generated_source", side_effect=boom):
+            for cmd in ("check", "build"):
+                with self.subTest(cmd):
+                    code, err = self.run_cmd(cmd, self.root)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"{cmd}: NG\na.html: Permission denied", err)
+
+    def test_directory_swapped_for_a_link_after_listing_is_skipped(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        with open(os.path.join(outside, "x.html"), "w", encoding="utf-8") as f:
+            f.write("<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n")
+        os.mkdir(os.path.join(self.root, "d"))
+        d, root, real = os.path.join(self.root, "d"), os.path.abspath(self.root), os.scandir
+        try:
+            os.symlink(outside, os.path.join(outside, "probe"), target_is_directory=True)
+        except OSError as e:
+            raise unittest.SkipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+
+        @contextlib.contextmanager
+        def scandir(path):
+            with real(path) as it:
+                entries = list(it)
+            for e in entries:
+                e.stat(follow_symlinks=False)  # DirEntry caches this, so the swap below happens after inspection
+                e.is_dir()
+            if path == root and os.path.isdir(d) and not os.path.islink(d):
+                os.rmdir(d)
+                os.symlink(outside, d, target_is_directory=True)
+            yield iter(entries)
+        with mock.patch.object(docgen.os, "scandir", scandir):
+            code, err = self.run_cmd("check", self.root)
+        self.assertEqual((code, err), (0, ""))
+
+    def test_entry_that_cannot_be_inspected_is_ng(self):
+        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        real = os.scandir
+
+        class Broken:
+            def __init__(self, entry):
+                self.name, self.path = entry.name, entry.path
+
+            def is_dir(self, **kwargs):
+                raise PermissionError(13, "Permission denied", self.path)
+
+            is_symlink = is_file = stat = is_dir
+
+        class Listing:
+            def __init__(self, path):
+                self.it = real(path)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.it.close()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                e = next(self.it)
+                return Broken(e) if e.name == "d" else e
+
+            def close(self):
+                self.it.close()
+        with mock.patch.object(docgen.os, "scandir", Listing):
+            for cmd in ("check", "build"):
+                with self.subTest(cmd):
+                    code, err = self.run_cmd(cmd, self.root)
+                    self.assertEqual(code, 1)
+                    self.assertIn("d: cannot read the entry", err)
+
+    def test_check_walks_the_tree_once(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        self.run_cmd("build", self.root)
+        with mock.patch.object(docgen, "discover", wraps=docgen.discover) as spy:
+            self.assertEqual(self.run_cmd("check", self.root)[0], 0)
+        self.assertEqual(spy.call_count, 1)
+
+    def test_root_that_cannot_be_read_is_ng_not_a_usage_error(self):
+        real = os.stat
+
+        def fake_stat(path, *args, **kwargs):
+            if path == self.root:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(docgen.os, "stat", fake_stat):
+            for cmd in ("check", "build"):
+                with self.subTest(cmd):
+                    code, err = self.run_cmd(cmd, self.root)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"{cmd}: NG", err)
+                    self.assertIn(f"{self.root}: cannot read the directory", err)
+
 
 def link_dir(target, link):
     """Create a directory symlink, or a junction on Windows without the symlink privilege; return which."""
@@ -292,8 +417,10 @@ class Handwritten(Base):
 
     def test_failed_write_removes_the_temporary_file(self):
         self.write({"a.doc.yaml": doc(section("note: x"))})
-        with mock.patch("docgen.os.replace", side_effect=OSError("boom")), self.assertRaises(OSError):
-            self.run_cmd("build", self.root)
+        with mock.patch("docgen.os.replace", side_effect=OSError("boom")):
+            code, err = self.run_cmd("build", self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("build: NG", err)
         self.assertEqual(os.listdir(self.root), ["a.doc.yaml"])
 
     def test_replace_flag(self):
