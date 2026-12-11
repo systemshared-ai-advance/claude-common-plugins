@@ -43,7 +43,8 @@ readonly GATED_KINTONE='[".mcp.json", "config/policy.json", "config/project.json
   "packages/kintone-settings/src/git.ts", ".npmrc", "*/.npmrc", "npm-shrinkwrap.json", "*/npm-shrinkwrap.json",
   "package.json", "*/package.json", "package-lock.json", "*/package-lock.json"]'
 
-H="1111111111111111111111111111111111111111"
+# H は new_case が作る実在のコミット（develop の子）。H2 は存在しないコミット。
+H=""
 H2="2222222222222222222222222222222222222222"
 passed=0
 failed=0
@@ -98,6 +99,9 @@ new_case() {
   tgit -C "${D}/seed" commit -q -m "initial"
   tgit -C "${D}/seed" push -q "${ORIGIN}" HEAD:refs/heads/main HEAD:refs/heads/develop
   DEVELOP="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/develop)"
+  # PR の先頭 H（develop と同じツリー）。seed の HEAD は動かさない。clone a が持つように test/head に置く。
+  H="$(tgit -C "${D}/seed" commit-tree "HEAD^{tree}" -p HEAD -m "work")"
+  tgit -C "${D}/seed" push -q "${ORIGIN}" "${H}:refs/heads/test/head"
   git clone -q "${ORIGIN}" "${D}/a" 2>/dev/null
   jq -n --arg h "${H}" --arg body "Closes #12"$'\n\n'"$(evidence)"$'\n' '{
     number: 7, state: "open", merged: false, draft: false, mergeable: true,
@@ -120,10 +124,10 @@ main_raw() {
 # main_config <gated_paths の JSON>: origin の main の gated_paths を変える。
 main_config() { main_raw "$(config_json "$1")"; }
 
-# run <args...>: merge-pr.sh を clone a で実行し、OUT と RC を設定する。
+# run <args...>: merge-pr.sh を clone a（RUN_SUBDIR があればその下のディレクトリ）で実行し、OUT と RC を設定する。
 run() {
   RC=0
-  OUT="$(cd "${D}/a" && bash "${SCRIPT_UNDER_TEST:-${script}}" "$@" 2>>"${D}/stderr")" || RC=$?
+  OUT="$(cd "${D}/a/${RUN_SUBDIR:-}" && bash "${SCRIPT_UNDER_TEST:-${script}}" "$@" 2>>"${D}/stderr")" || RC=$?
 }
 run_crlf() {
   local saved="${PATH}"
@@ -618,14 +622,15 @@ new_case merge-failed-but-merged
 echo 502 > "${FIXTURE_DIR}/merge.http"
 : > "${FIXTURE_DIR}/merge.applied"
 merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once
-[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 2 ] || fail "PR was not read again after the failed PUT"
+# PR の読み取りは、確認の 2 回、PUT の直前の 1 回、失敗した PUT の後の 1 回。
+[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 4 ] || fail "PR was not read again after the failed PUT"
 done_case
 
 # 405 / 409 は読み直さない（GitHub がマージを拒否した）。
 new_case merge-refused-no-reread
 echo 409 > "${FIXTURE_DIR}/merge.http"
 merge; expect_rc 1; expect_out "result=stop pr=7 reason=merge-refused http=409"
-[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 1 ] || fail "PR was read again after 409"
+[ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 3 ] || fail "PR was read again after 409"
 done_case
 
 # 読み直しも失敗したときは unknown step=merge のままにする。
@@ -732,6 +737,489 @@ for url in "git@github.com:owner/repo.git" "https://github.com/owner/repo.git" "
   [ "$(head -n 1 "${FIXTURE_DIR}/calls.log")" = "GET repos/owner/repo/pulls/7" ] || fail "PR was not read from owner/repo"
   done_case
 done
+
+# ---------------------------------------------------------------- フェーズ（#42）
+
+R="3333333333333333333333333333333333333333"
+# main_phase <phase の JSON>: origin の main の設定ファイルに phase を足す（gated_paths は空）。
+main_phase() { main_raw "$(config_json '[]' | jq -c --argjson p "$1" '.phase = $p')"; }
+# set_reviewed_body [R]: PR 本文の証跡を reviewed=<R> の形にする。
+set_reviewed_body() { set_body "Closes #12"$'\n'"$(evidence) reviewed=${1:-${R}}"; }
+# compare_reviewed [behind_by]: R...H の compare の応答を置く（2 コミット、2 ファイル）。
+compare_reviewed() {
+  fixture "compare-${R}" "$(jq -cn --argjson b "${1:-0}" \
+    '{status: (if $b > 0 then "diverged" else "ahead" end), ahead_by: 2, behind_by: $b, total_commits: 2,
+      files: [{filename: "src/a.sh"}, {filename: "docs/b.md"}]}')"
+}
+expect_warning() {
+  grep -qF "warning: phase=$1: the evidence is self-reported; merge-pr.sh cannot prove that the 2 commit(s) after reviewed=${R} were reviewed" "${D}/stderr" \
+    || fail "no self-reported evidence warning"
+  grep -qF "warning: files changed after reviewed=${R}: src/a.sh docs/b.md" "${D}/stderr" || fail "no file list warning"
+}
+
+# design から beta は reviewed=<R> の形を受け付け、R から H までの変更を警告に出す。
+for p in design prototype alpha beta; do
+  new_case "check-phase-${p}-reviewed"
+  main_phase "\"${p}\""
+  set_reviewed_body; compare_reviewed
+  check; expect_rc 0; expect_out "result=ok"; expect_warning "${p}"
+  grep -qx "GET repos/owner/repo/compare/${R}...${H}" "${FIXTURE_DIR}/calls.log" || fail "R...H was not compared"
+  merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once
+  done_case
+done
+
+# bugfix と production（値なしを含む）は reviewed=<R> の形を証跡としない。R を確かめない。
+for p in bugfix production none; do
+  new_case "stop-phase-${p}-reviewed"
+  [ "${p}" = none ] || main_phase "\"${p}\""
+  set_reviewed_body; compare_reviewed
+  expect_stop "evidence-missing"
+  ! grep -q "compare/${R}" "${FIXTURE_DIR}/calls.log" || fail "R was compared in ${p}"
+  done_case
+done
+
+# 旧形式の証跡は、どのフェーズでも受け付ける。
+for p in design prototype alpha beta bugfix production; do
+  new_case "check-phase-${p}-old-evidence"
+  main_phase "\"${p}\""
+  check; expect_rc 0; expect_out "result=ok"
+  merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+done
+
+# phase の不正値（null、空、未知の値、大文字、末尾の改行、複数行、配列、数）は config-invalid。
+for bad in 'null' '""' '"staging"' '"Beta"' '"beta\n"' '"beta\nalpha"' '["beta"]' '1'; do
+  phase_bad_no=$((${phase_bad_no:-0} + 1))
+  new_case "stop-phase-invalid-${phase_bad_no}"
+  main_phase "${bad}"
+  expect_stop "config-invalid"; done_case
+done
+
+# 設定ファイルがないときは、reviewed=<R> の形でも config-missing。
+new_case stop-phase-config-missing-reviewed
+git -C "${D}/seed" rm -q .claude/repo-workflow.json
+tgit -C "${D}/seed" commit -q -m "remove config"
+tgit -C "${D}/seed" push -q "${ORIGIN}" HEAD:refs/heads/main
+set_reviewed_body; compare_reviewed
+expect_stop "config-missing"; done_case
+
+# PR の本文の phase は読まない（main に phase がなければ production）。
+new_case stop-phase-from-body-ignored
+set_body "Closes #12"$'\n'"phase: beta"$'\n'"$(evidence) reviewed=${R}"; compare_reviewed
+expect_stop "evidence-missing"; done_case
+
+# R が H の祖先でない。
+new_case stop-phase-reviewed-not-ancestor
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed 1
+expect_stop "reviewed-not-ancestor reviewed=${R}"; done_case
+
+new_case unknown-phase-compare-reviewed
+main_phase '"beta"'
+set_reviewed_body
+: > "${FIXTURE_DIR}/compare-${R}.json"
+: > "${FIXTURE_DIR}/compare-${R}.fail"
+check; expect_rc 3; expect_out "result=unknown step=compare-reviewed"
+merge; expect_rc 3; expect_out "result=unknown step=compare-reviewed"; expect_no_put; done_case
+
+# R が H と同じ（レビューの後に変更がない）。変更ファイルの警告は出さない。
+new_case check-phase-reviewed-is-head
+main_phase '"beta"'
+set_reviewed_body "${H}"
+fixture "compare-${H}" '{"status":"identical","ahead_by":0,"behind_by":0,"total_commits":0,"files":[]}'
+check; expect_rc 0; expect_out "result=ok"
+! grep -q "files changed after" "${D}/stderr" || fail "file list printed for R = H"
+done_case
+
+# reviewed=<R> の形でも、head と develop は H と D に完全に一致し、R は完全な sha である。
+new_case stop-phase-reviewed-other-head
+main_phase '"beta"'
+set_body "Closes #12"$'\n'"$(evidence "${H2}") reviewed=${R}"; compare_reviewed
+expect_stop "evidence-missing"; done_case
+
+new_case stop-phase-reviewed-short-sha
+main_phase '"beta"'
+set_reviewed_body "${R:0:7}"; compare_reviewed
+expect_stop "evidence-missing"; done_case
+
+# beta でも、チェックの 0 件は成功とし（check-phase-beta-reviewed）、失敗と実行中は止める（現行どおり）。
+new_case stop-phase-beta-check-failed
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+fixture check-runs '{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"failure"}]}'
+expect_stop "check-failed name=ci"; done_case
+
+new_case stop-phase-beta-check-pending
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+fixture status '{"state":"pending","statuses":[{"context":"ext","state":"pending"}]}'
+expect_stop "check-pending name=ext"; done_case
+
+# beta でも、fork、Draft、読み取りの欠落は現行どおり止める。
+new_case stop-phase-beta-fork
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+pr_set '.head.repo.full_name = "someone/repo"'
+expect_stop "head-from-fork"; done_case
+
+new_case stop-phase-beta-draft
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+pr_set '.draft = true'
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=draft"; expect_no_put; done_case
+
+for name in issue-12 check-runs status reviews-7 files-7; do
+  new_case "unknown-phase-beta-${name}"
+  main_raw "$(config_json "${GATED_EXAMPLE}" | jq -c '.phase = "beta"')"
+  set_reviewed_body; compare_reviewed
+  fixture files-7 '[{"filename":"src/a.sh"}]'
+  : > "${FIXTURE_DIR}/${name}.fail"
+  case "${name}" in
+    issue-12) step="issue issue=12" ;;
+    reviews-7) step=reviews ;;
+    files-7) step=files ;;
+    *) step="${name}" ;;
+  esac
+  check; expect_rc 3; expect_out "result=unknown step=${step}"
+  merge; expect_rc 3; expect_out "result=unknown step=${step}"; expect_no_put
+  done_case
+done
+
+# 手元の origin/main が fetch の後も origin の main と一致しない（ref が古い）。ls-remote だけ別の sha を返す
+# git を PATH の先頭に置いて模す。
+mkdir -p "${work}/stale-bin"
+REAL_GIT="$(command -v git)"
+export REAL_GIT
+cat > "${work}/stale-bin/git" <<'STALE'
+#!/usr/bin/env bash
+if [ "${1:-}" = "ls-remote" ]; then
+  out="$("${REAL_GIT}" "$@")" || exit $?
+  while IFS=$'\t' read -r sha ref; do
+    [ "${ref}" != "refs/heads/main" ] || sha="4444444444444444444444444444444444444444"
+    printf '%s\t%s\n' "${sha}" "${ref}"
+  done <<< "${out}"
+  exit 0
+fi
+exec "${REAL_GIT}" "$@"
+STALE
+chmod +x "${work}/stale-bin/git"
+new_case unknown-phase-stale-main
+saved_path="${PATH}"
+export PATH="${work}/stale-bin:${PATH}"
+check; expect_rc 3; expect_out "result=unknown step=config"
+merge; expect_rc 3; expect_out "result=unknown step=config"
+export PATH="${saved_path}"
+expect_no_put; done_case
+
+# ---------------------------------------------------------------- 確認と PUT の間の状態の変更（#42）
+
+# once <fixture の名前> <script>: その fixture を 1 回目に読んだ後に script を実行させる。
+once() { printf '%s\n' "$2" > "${FIXTURE_DIR}/$1.once.sh"; }
+# pr_once <jq filter>: 1 回目の確認の後に pr-7.json を書き換える。
+pr_once() {
+  once status "jq '$1' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+}
+
+# main が進んだ（フェーズを bugfix に変えた）。M が 1 回目と違えば PUT しない。1 回目の M を固定した後に読む
+# compare（R...H）の応答の後に main を進める。
+new_case stop-recheck-main-moved
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+config_json '[]' | jq -c '.phase = "bugfix"' > "${D}/bugfix.json"
+once "compare-${R}" "cp '${D}/bugfix.json' '${D}/seed/.claude/repo-workflow.json' && cd '${D}/seed' \
+  && git -c user.name=t -c user.email=t@example.invalid commit -q -am bugfix && git push -q '${ORIGIN}' HEAD:refs/heads/main"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=main-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+expect_no_put; done_case
+
+new_case stop-recheck-label
+pr_once '.labels += [{name: "gate:blocked"}]'
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=label-gate-blocked on=pr"; expect_no_put; done_case
+
+new_case stop-recheck-issue-label
+printf '%s\n' '{"number":12,"labels":[{"name":"ai:blocked"}]}' > "${D}/issue-12.json"
+once status "cp '${D}/issue-12.json' '${FIXTURE_DIR}/issue-12.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=label-ai-blocked on=issue-12"; expect_no_put; done_case
+
+new_case stop-recheck-head-moved
+pr_once ".head.sha = \"${H2}\""
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=head-moved actual=${H2}"; expect_no_put; done_case
+
+new_case stop-recheck-base-changed
+pr_once '.base.ref = "main"'
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=base-not-develop base=main"; expect_no_put; done_case
+
+new_case stop-recheck-draft
+pr_once '.draft = true'
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=draft"; expect_no_put; done_case
+
+new_case stop-recheck-review-requested
+pr_once '.requested_reviewers = [{login: "carol"}]'
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-requested"; expect_no_put; done_case
+
+new_case stop-recheck-changes-requested
+printf '%s\n' '[{"user":{"login":"carol"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-10T00:00:00Z"}]' > "${D}/reviews.json"
+once status "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=changes-requested reviewer=carol"; expect_no_put; done_case
+
+# ---------------------------------------------------------------- フェーズの変更（#42）
+
+# branch_change <develop の変更> <H の変更>: clone h で、develop に 1 つ目の変更（空なら作らない）を push し、
+# その子に 2 つ目の変更を作って claude/12-fix-x に push する。DEVELOP、H、PR の head.sha と本文の証跡を合わせる。
+# clone a はどちらのコミットも持たない（merge-pr.sh が取得する）。
+branch_change() {
+  local h="${D}/h"
+  git clone -q "${ORIGIN}" "${h}" 2>/dev/null
+  git -C "${h}" checkout -q -B work origin/develop
+  if [ -n "$1" ]; then
+    (cd "${h}" && eval "$1")
+    tgit -C "${h}" add -A
+    tgit -C "${h}" commit -q -m "base"
+    tgit -C "${h}" push -q origin HEAD:refs/heads/develop
+    DEVELOP="$(git -C "${h}" rev-parse HEAD)"
+  fi
+  (cd "${h}" && eval "$2")
+  tgit -C "${h}" add -A
+  tgit -C "${h}" commit -q --allow-empty -m "head"
+  tgit -C "${h}" push -q origin +HEAD:refs/heads/claude/12-fix-x
+  H="$(git -C "${h}" rev-parse HEAD)"
+  pr_set ".head.sha = \"${H}\""
+  set_body "Closes #12"$'\n'"$(evidence)"
+}
+FRAG=".claude/ext/a/repo-workflow.json"
+# frag <内容> [パス]: 断片を書く（既定は FRAG）。
+frag() { mkdir -p "$(dirname "${2:-${FRAG}}")" && printf '%s\n' "$1" > "${2:-${FRAG}}"; }
+set_phase() { jq -c --argjson p "$1" '.phase = $p' .claude/repo-workflow.json > t && mv t .claude/repo-workflow.json; }
+
+new_case stop-phase-change-add-composite
+branch_change "" "set_phase '\"beta\"'"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-composite-value
+branch_change "set_phase '\"alpha\"'" "set_phase '\"beta\"'"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-add-fragment
+branch_change "" "frag '{\"phase\":\"beta\"}'"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-remove-key
+branch_change "frag '{\"phase\":\"alpha\",\"x\":1}'" "frag '{\"x\":1}'"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-value
+branch_change "frag '{\"phase\":\"alpha\"}'" "frag '{\"phase\":\"beta\"}'"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-null
+branch_change "frag '{\"phase\":\"alpha\"}'" "frag '{\"phase\":null}'"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-delete
+branch_change "frag '{\"phase\":\"alpha\"}'" "git rm -q ${FRAG}"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-rename-dir
+branch_change "frag '{\"phase\":\"alpha\"}'" "git mv .claude/ext/a .claude/ext/b"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-rename-out
+branch_change "frag '{\"phase\":\"alpha\"}'" "git mv ${FRAG} ${FRAG}.bak"
+expect_stop "phase-change"; done_case
+
+new_case stop-phase-change-invalid-json
+branch_change "frag '{\"phase\":\"alpha\"}'" "frag 'not json'"
+expect_stop "phase-change"; done_case
+
+# JSON として読めない断片の内容が変われば、phase を読めなくても止める。
+new_case stop-phase-change-invalid-to-invalid
+branch_change "frag 'not json {\"phase\":\"alpha\"}'" "frag 'not json {\"phase\":\"beta\"}'"
+expect_stop "phase-change"; done_case
+
+# 引用符付きで出る名前の断片（確かめられない）は unknown。
+new_case unknown-phase-change-quoted-name
+branch_change "" "frag '{\"x\":1}' '.claude/ext/a\"b/repo-workflow.json'"
+check; expect_rc 3; expect_out "result=unknown step=phase-change"
+merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+
+# 断片の名前に当たらない、引用符付きで出る名前（.claude/docs/example"repo-workflow.json）は止めない。
+docs_quoted() { mkdir -p .claude/docs && printf '{}\n' > '.claude/docs/example"repo-workflow.json'; }
+new_case check-phase-quoted-other-path
+branch_change "docs_quoted" ":"
+check; expect_rc 0; expect_out "result=ok"
+merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+
+# 値が同じなら、書式の変更、ほかのキーの変更、phase のない断片の改名、gated_paths の変更では止めない。
+new_case check-phase-unchanged
+branch_change "frag '{\"phase\":\"alpha\",\"x\":1}'; frag '{\"x\":1}' .claude/ext/c/repo-workflow.json" \
+  "frag '{
+  \"x\": 2,
+  \"phase\": \"alpha\"
+}'; git mv .claude/ext/c .claude/ext/d; jq -c '.gated_paths = [\"a\"]' .claude/repo-workflow.json > t && mv t .claude/repo-workflow.json"
+check; expect_rc 0; expect_out "result=ok"
+merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+
+# beta でも止める。
+new_case stop-phase-change-beta
+main_phase '"beta"'
+branch_change "" "frag '{\"phase\":\"bugfix\"}'"
+set_reviewed_body; compare_reviewed
+expect_stop "phase-change"; done_case
+
+# H を取得できない（PR の head のブランチに H がない）。
+new_case unknown-phase-change-head-missing
+H="5555555555555555555555555555555555555555"
+pr_set ".head.sha = \"${H}\""
+set_body "Closes #12"$'\n'"$(evidence)"
+check; expect_rc 3; expect_out "result=unknown step=phase-change"
+merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+
+# PR の head のブランチは取得できるが、H がない（ファイルの一覧を読めない）。
+new_case unknown-phase-change-list-failed
+branch_change "" ":"
+H="5555555555555555555555555555555555555555"
+pr_set ".head.sha = \"${H}\""
+set_body "Closes #12"$'\n'"$(evidence)"
+check; expect_rc 3; expect_out "result=unknown step=phase-change"
+merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+
+# ---------------------------------------------------------------- 曖昧な応答と取り込まれた先（#42）
+
+# 状態コードのない失敗（成功か失敗か判別できない）。読み直してマージ済みなら merged。PUT はやり直さない。
+new_case merge-ambiguous-applied
+: > "${FIXTURE_DIR}/merge.ambiguous"
+: > "${FIXTURE_DIR}/merge.applied"
+merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once; done_case
+
+new_case merge-ambiguous-not-applied
+: > "${FIXTURE_DIR}/merge.ambiguous"
+merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+
+# 読み直した PR がマージ済みでも、取り込まれた base か head が違えば merged としない。
+new_case merge-ambiguous-other-base
+: > "${FIXTURE_DIR}/merge.ambiguous"
+: > "${FIXTURE_DIR}/merge.applied"
+echo main > "${FIXTURE_DIR}/merge.base"
+merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+
+new_case merge-ambiguous-other-head
+: > "${FIXTURE_DIR}/merge.ambiguous"
+: > "${FIXTURE_DIR}/merge.applied"
+echo "${H2}" > "${FIXTURE_DIR}/merge.head"
+merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+
+new_case merge-verify-other-head
+echo "${H2}" > "${FIXTURE_DIR}/merge.head"
+merge; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
+
+# マージコミットの親が D、H の順でなければ merged としない（H でない head、develop が動いた後のマージ）。
+new_case merge-ambiguous-other-parent
+: > "${FIXTURE_DIR}/merge.ambiguous"
+: > "${FIXTURE_DIR}/merge.applied"
+fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${DEVELOP}\"},{\"sha\":\"${H2}\"}]}"
+merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
+
+new_case merge-verify-develop-moved
+fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
+merge; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
+
+# ---------------------------------------------------------------- PUT の直前の読み直し（#42）
+
+# 2 回目の確認の後（2 回目の status の後）に base が変わる。PUT の直前の読み直しで止める。
+new_case stop-final-read-base-changed
+printf '%s\n' "jq '.base.ref = \"main\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'" \
+  > "${D}/retarget.sh"
+once status "cp '${D}/retarget.sh' '${FIXTURE_DIR}/status.once.sh'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put
+[ -f "${FIXTURE_DIR}/status.once.sh.done" ] && [ ! -f "${FIXTURE_DIR}/status.once.sh" ] || fail "base was not changed in the second pass"
+done_case
+
+# 1 回目と 2 回目でレビューの状態が違う（APPROVED の後に DISMISSED）。
+new_case stop-review-changed
+fixture reviews-7 '[{"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-10T00:00:00Z"}]'
+printf '%s\n' '[{"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-10T00:00:00Z"},
+  {"user":{"login":"carol"},"state":"DISMISSED","submitted_at":"2026-12-11T00:00:00Z"}]' > "${D}/reviews.json"
+once status "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_no_put; done_case
+
+# ---------------------------------------------------------------- PUT の直前の最終確認（#42）
+
+# once2 <fixture の名前> <script>: その fixture を 2 回目に読んだ後（2 回目の確認の中）に script を実行させる。
+once2() {
+  printf '%s\n' "$2" > "${D}/once2-$1.sh"
+  once "$1" "cp '${D}/once2-$1.sh' '${FIXTURE_DIR}/$1.once.sh'"
+}
+
+# 2 回目のレビューの読み取りの後に変更の要求が来る。
+new_case stop-final-review-changes-requested
+printf '%s\n' '[{"user":{"login":"carol"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-11T00:00:00Z"}]' > "${D}/reviews.json"
+once2 reviews-7 "cp '${D}/reviews.json' '${FIXTURE_DIR}/reviews-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=review-changed"; expect_no_put; done_case
+
+# 2 回目の R...H の compare の間に main が beta から bugfix に進む。
+new_case stop-final-main-moved
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+config_json '[]' | jq -c '.phase = "bugfix"' > "${D}/bugfix.json"
+once2 "compare-${R}" "cp '${D}/bugfix.json' '${D}/seed/.claude/repo-workflow.json' && cd '${D}/seed' \
+  && git -c user.name=t -c user.email=t@example.invalid commit -q -am bugfix && git push -q '${ORIGIN}' HEAD:refs/heads/main"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=main-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+expect_no_put; done_case
+
+# 2 回目の確認の間（status の後）に develop が進む。
+new_case stop-final-develop-moved
+once2 status "cd '${D}/seed' && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m dev \
+  && git push -q '${ORIGIN}' HEAD:refs/heads/develop"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=develop-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/develop)"
+expect_no_put; done_case
+
+# 2 回目の確認の後に本文から証跡が消える。
+new_case stop-final-evidence-removed
+once2 status "jq '.body = \"Closes #12\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put; done_case
+
+# 2 回目の確認の後に、gate:blocked の Issue への Closes が本文に足される。
+new_case stop-final-blocked-issue-linked
+fixture issue-13 '{"number":13,"labels":[{"name":"gate:blocked"}]}'
+once2 status "jq '.body += \"\\nCloses #13\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put
+grep -q '^GET repos/owner/repo/issues/13$' "${FIXTURE_DIR}/calls.log" && fail "issue 13 was read before the final check" || true
+done_case
+
+# 2 回目の Issue の読み取りの後に、紐付く Issue に gate:blocked が付く。
+new_case stop-final-issue-label
+printf '%s\n' '{"number":12,"state":"open","labels":[{"name":"gate:blocked"}]}' > "${D}/issue-12.json"
+once2 issue-12 "cp '${D}/issue-12.json' '${FIXTURE_DIR}/issue-12.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=label-gate-blocked on=issue-12"; expect_no_put; done_case
+
+# 最終確認の PR で base.sha だけが変わる。
+new_case stop-final-base-sha
+once2 status "jq '.base.sha = \"${H2}\"' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put; done_case
+
+# ---------------------------------------------------------------- 作業ツリーの位置と NUL（#42）
+
+# サブディレクトリで実行しても、フェーズの変更を見つける。
+new_case stop-phase-change-from-subdir
+branch_change "" "frag '{\"phase\":\"beta\"}'"
+mkdir -p "${D}/a/sub"
+RUN_SUBDIR=sub expect_stop "phase-change"; done_case
+
+new_case check-ok-from-subdir
+mkdir -p "${D}/a/sub"
+RUN_SUBDIR=sub check; expect_rc 0; expect_out "result=ok"; done_case
+
+# 設定ファイルの NUL は消さずに config-invalid とする（消すと "be\0ta" が beta になる）。
+new_case stop-phase-config-nul
+printf '{"plugin_sha":"%s","gated_paths":[],"phase":"be\0ta"}\n' "${PLUGIN_SHA}" > "${D}/seed/.claude/repo-workflow.json"
+tgit -C "${D}/seed" commit -q -am "nul"
+tgit -C "${D}/seed" push -q "${ORIGIN}" HEAD:refs/heads/main
+set_reviewed_body; compare_reviewed
+expect_stop "config-invalid"; done_case
+
+# 断片の NUL も消さない（"al\0pha" を alpha と同じとしない）。
+frag_nul() { mkdir -p "$(dirname "${FRAG}")" && printf '{"phase":"al\0pha"}\n' > "${FRAG}"; }
+new_case stop-phase-change-nul
+branch_change "frag '{\"phase\":\"alpha\"}'" "frag_nul"
+expect_stop "phase-change"; done_case
 
 # ---------------------------------------------------------------- 引数
 
