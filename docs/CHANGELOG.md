@@ -4,6 +4,17 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.22] - 2026-12-11
+
+### 追加
+- repo-workflow プラグイン: merge-pr.sh に develop -> main の PR 用のモード `check-main` と `merge-main`（`--pr <n> --head <H> --main <M>`）を足した。フェーズが design から beta のときだけ進み、証跡 `main-merge-evidence: head=<H> main=<M> phase=<p>`、M..H の各コミットが develop にマージされた PR のマージコミットで `develop-merge-evidence` を持つこと、PR と含まれる PR とそれぞれの Issue の止めるラベル、手動の関連付けがないこと、PR ごとと M..H の変更が自己保護のパスと `gated_paths` に当たらないこと、レビュー、チェック（`main_required_checks`、`main_allow_no_checks`）を確かめる。`merge-main` は PUT の前に実行者を読み、条件を 2 回確かめて PUT の直前に読み直し、PUT は 1 回だけ行い、マージ先、マージコミットの親、実行者を照合する。develop 用の引数、出力、終了コードは変えていない（#43、repo-workflow 0.2.5）
+
+### 修正
+- repo-workflow プラグイン: merge-pr.sh の断片の照合を `.claude/ext/` の下の 1 階層だけにした（それより深い `repo-workflow.json` を断片として扱い、`phase-change` や `unknown step=phase-change` で止めていた）（#43）
+
+### 変更
+- README: repo-workflow の設定ファイルに `main_allow_no_checks` と `main_required_checks` を足し、main 用モードの条件、自己保護のパス、セッションの制限が技術的に強制できないこと、残余リスクを書いた
+
 ## [0.1.21] - 2026-12-11
 
 ### 変更

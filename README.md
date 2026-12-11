@@ -191,7 +191,7 @@ cp ~/.claude/plugins/marketplaces/mori-claude-tools/templates/CLAUDE.md ./CLAUDE
 | パス | 内容 |
 | --- | --- |
 | `skills/` | `issue-to-pr`、`pr-handoff`、`release-prep`、`issue-launch`、`issue-pickup`（凍結） |
-| `scripts/merge-pr.sh` | develop へのマージの直前の条件を確かめてマージする |
+| `scripts/merge-pr.sh` | develop へのマージ（`check`、`merge`）と、design から beta のフェーズの develop -> main のマージ（`check-main`、`merge-main`）の直前の条件を確かめてマージする |
 | `scripts/pickup.sh` | **凍結**。自動着手のロック（`claude/active-work`）とキューを操作する。新しい作業には使わず、ワーカープールへの移行で削除する。使ってよいのは `pickup.sh queue`（読み取りだけ）に限る |
 | `scripts/pre-push-guard.sh`、`scripts/mcp-branch-guard.sh` | PreToolUse のガード（`hooks/hooks.json` で登録する） |
 | `tests/` | 上のスクリプトのテスト。`bash plugins/repo-workflow/tests/run-all.sh` で全件を実行する |
@@ -214,13 +214,15 @@ consumer のリポジトリのルートの `.claude/repo-workflow.json` に置�
 | `plugin_sha` | はい | 40 桁の小文字の 16 進数 | `merge-pr.sh` と `pickup.sh`（と手順書）を取得する claude-common-plugins のコミット。タグ、ブランチ名、短い sha は使わない |
 | `gated_paths` | はい | 空でない文字列の配列（空の配列も可） | `merge-pr.sh` が `reason=gated-path` で止める変更のパス。bash のパターンで、`*` は `/` にも一致する。PR の変更ファイルと、名前を変えたファイルの元の名前に当てる。旧 `merge-pr.sh` の `GATED_PATHS` と同じ書き方 |
 | `pre_check_commands` | いいえ（既定は空） | 文字列の配列 | 作業ブランチの PR での変更した範囲の試験と `bash scripts/validate-repo.sh` の前、および `develop` の先頭での全件の検査（`bash scripts/run-checks.sh`）の前に、リポジトリのルートで順に実行するコマンド（例: `["npm ci"]`）。どれかが失敗すると検査の失敗として扱う |
+| `main_allow_no_checks` | いいえ（既定は `false`） | 真偽値 | `check-main` と `merge-main` で、H のチェックが 0 件のときに進めてよいか。`false` のときは `result=stop reason=no-checks` で止める（0 件を暗黙に成功としない） |
+| `main_required_checks` | いいえ（既定は空） | 空でない文字列（制御文字を含まない）の配列 | `check-main` と `merge-main` で、H に成功（check run の `success` か status の `success`）が必要なチェックの名前。ないときは `result=stop reason=check-missing name=<name>` |
 | `phase` | いいえ（ないときは `production`） | `design`、`prototype`、`alpha`、`beta`、`bugfix`、`production` のどれか（文字列） | 開発フェーズ。`merge-pr.sh` が develop へのマージの条件を選ぶ。`.claude/ext/repo/` の断片にだけ書く。変更は、人間が成果物を確かめた後に人間がマージする PR だけで行う |
 
 読み方の規則:
 
 - 設定はすべて consumer の `origin` の `main` の版を読む。作業ツリー、作業ブランチ、PR のブランチの設定ファイルは読まない。このため、PR が設定ファイルを変えても、人間がその変更を `main` へマージするまで判定は変わらない。
 - `merge-pr.sh` は、`origin` の `main` を `git fetch` し、`git rev-parse` で得た sha（M）に固定し、その後に `git ls-remote` で読んだ `main` が M と一致することを確かめる。M の設定ファイルから `phase` と `gated_paths` を読む。M に設定ファイルがないときは `result=stop reason=config-missing`、JSON でない、オブジェクトでない、`gated_paths` が空でない文字列（制御文字を含まない）の配列でない、`phase` があり 6 つの値のどれとも完全に一致しない（`null`、空文字、未知の値、複数行、配列）ときは `result=stop reason=config-invalid` で止める。`main` を読めないとき（`fetch` の失敗、`main` がない、`ls-remote` の失敗、名前が `refs/heads/main` と完全に一致する行が 2 行以上、`ls-remote` の `main` が M と違う）は `result=unknown step=config`。`merge` は PUT の直前にすべての条件をもう一度確かめ、M が 1 回目と違えば `result=stop reason=main-moved actual=<sha>` で止める。
-- `phase` は M の設定ファイルだけから読む。PR の head、Issue、PR 本文、コメントからは読まない。PR が `develop` の先頭（D）と PR の先頭（H）の間で、合成済み設定（`.claude/repo-workflow.json`）か断片（`.claude/ext/*/repo-workflow.json`）の `phase` を追加、削除、変更する（ファイルの削除と改名、JSON として読めない断片の内容の変更を含む）ときは、フェーズを問わず `result=stop reason=phase-change` で止める。この PR は人間がマージする。D か H のファイルの一覧や内容を読めないときは `result=unknown step=phase-change`。
+- `phase` は M の設定ファイルだけから読む。PR の head、Issue、PR 本文、コメントからは読まない。PR が `develop` の先頭（D）と PR の先頭（H）の間で、合成済み設定（`.claude/repo-workflow.json`）か断片（`.claude/ext/*/repo-workflow.json`。`*` は `.claude/ext/` の下の 1 階層だけ）の `phase` を追加、削除、変更する（ファイルの削除と改名、JSON として読めない断片の内容の変更を含む）ときは、フェーズを問わず `result=stop reason=phase-change` で止める。この PR は人間がマージする。D か H のファイルの一覧や内容を読めないときは `result=unknown step=phase-change`。
 - `phase` が `bugfix` と `production` のときは、証跡の行 `develop-merge-evidence: head=<H> develop=<D> review=APPROVE` だけを受け付ける（現行の条件）。`design` から `beta` のときは、`develop-merge-evidence: head=<H> develop=<D> review=APPROVE reviewed=<R>` も受け付ける。`head` と `develop` は H と D に完全に一致し、R は完全な sha である。R が H の祖先でない（compare API の `behind_by` が 0 でない）ときは `result=stop reason=reviewed-not-ancestor reviewed=<R>`、compare API を読めないときは `result=unknown step=compare-reviewed`。CI のチェック、レビューの状態、ラベルの条件はフェーズによらず同じである。
 - 証跡の行は表示用の自己申告である。`merge-pr.sh` がマージの判定に使うのは、GitHub のレビューの状態（未回答の依頼と変更要求）と compare API だけである。R から H までに変更がある場合は止めず、そのコミット数と変更ファイルの一覧を標準エラーに警告の行として出す（compare API の一覧は 300 件で切れるため、一覧は不完全なことがある）。`develop` の取り込みだけの差分を除く条件は consumer の規則で決める。
 - `merge` は、2 回目の確認でレビューの状態（人ごとの最新）が 1 回目と違えば `result=stop reason=review-changed` で止める。PUT の直前の最後の読み取りとして、PR（state、merged、base の名前と sha、head の名前と sha、draft、ラベル、レビューの依頼の数、本文）、紐付く Issue の止めるラベル、人ごとの最新のレビュー、`origin` の `main` と `develop` の先頭を読み、2 回目の確認の値と違えば `pr-changed`、`label-gate-blocked` などのラベルの理由、`review-changed`、`main-moved actual=<sha>`、`develop-moved actual=<sha>` で止める。PUT の応答が曖昧なときと成功の後は、PR がマージ済みで base が `develop`、head が H であり、マージコミットの親が D、H の順であるときだけ `result=merged` を出す。最後の読み取りと PUT の間の変更は防げない。
@@ -228,6 +230,24 @@ consumer のリポジトリのルートの `.claude/repo-workflow.json` に置�
 - `gated_paths` が空でないとき、`merge-pr.sh` は PR の変更ファイルの一覧（`pulls/<n>/files`。GitHub は 3000 件までしか返さない）の件数を PR の `changed_files` と比べる。違うとき、または 3000 件以上のときは、一覧にないファイルを確かめられないため `result=stop reason=files-incomplete listed=<k> changed_files=<n>` で止める。`changed_files` が数でないときは `result=unknown step=files`。
 - `ls-remote` のパターンは ref の名前の末尾でも一致する（`claude/1-x/refs/heads/main` というブランチも `refs/heads/main` に当たる）。`merge-pr.sh` と `pickup.sh` は、名前が `refs/heads/main`、`refs/heads/develop`、`refs/heads/claude/active-work` と完全に一致する行だけを使う。
 - #8 D1 の付随の決定により、`.claude/repo-workflow.json` と `.claude/settings.json` を既定の `gated_paths` に入れない（D-07 のまま）。必要なリポジトリは自分の `gated_paths` に書く。
+
+### develop -> main のマージ（`check-main`、`merge-main`。#43）
+
+フェーズが `design`、`prototype`、`alpha`、`beta` のときだけ、Claude が develop -> main の PR を `merge-pr.sh check-main --pr <n> --head <H> --main <M>`（読み取りだけ）と `merge-pr.sh merge-main --pr <n> --head <H> --main <M>`（PUT は最大 1 回）でマージできる。H は `origin` の `develop` の先頭、M は `origin` の `main` の先頭である。`bugfix`、`production`、`phase` がないときは `result=stop reason=phase-not-allowed phase=<p>` で止まり、人間がマージする。develop 用の `check` と `merge` の引数、出力、終了コードは変えていない。
+
+- main へマージしてよいのは、人間が始めた対話のセッションと `repo-workflow:issue-launch` の親セッションだけである。子のセッションとワーカープールが起動するセッションは develop まで。この制限は consumer の規則と運用で守るもので、技術的には強制できない（すべてのセッションが所有者のトークンを使う）。`merge-pr.sh` は、セッションの種別を PR 本文、引数、環境変数の自己申告から判定せず、出力にも記録しない。
+- 進む条件: PR が open で、base が `main`、head が `develop`、同じリポジトリ、head の sha が H、Draft でない。`origin` の `develop` が H、`origin` の `main` が M（違えば `develop-moved`、`main-moved`）。設定、フェーズ、`gated_paths`、自己保護の比較はすべて M から読む。
+- 証跡 `main-merge-evidence: head=<H> main=<M> phase=<p>` が PR 本文の 1 行と完全に一致し、`phase` は M から読んだ値と一致する（違えば `evidence-missing`）。証跡は表示用で、判定に使うのは GitHub のレビューの状態、チェックの結果、compare API と、取得した M と H のコミットである。
+- 含まれる変更: M..H の first-parent のコミットは、すべて develop にマージされた PR のマージコミットでなければならない（`commits/<sha>/pulls` で、`merge_commit_sha` がそのコミットで base が `develop`、head がマージコミットの 2 つ目の親である PR を 1 件だけ特定する）。直接の push、PR のないマージ、squash は `unattributed-commit commit=<sha>`。各 PR の本文に、マージコミットの親に一致する `develop-merge-evidence: head=<親 2> develop=<親 1> review=APPROVE`（`reviewed=<R>` 付きを含む）がなければ `develop-evidence-missing pr=<n>`。手元の履歴の件数が compare API の `total_commits` と違えば（浅い clone など）`result=unknown step=history`。
+- 止めるラベル（`gate:blocked`、`ai:blocked`、`gate:needs-human`）は、PR、PR に紐付く Issue、含まれる各 PR、その PR に紐付く Issue（ブランチ名と本文のクローズキーワード）で確かめる。GitHub の Development の欄での手動の関連付けは REST の timeline の `connected` の事象が相手を持たないため、PR か含まれる PR に `connected` があれば `linked-issue-unidentified on=<pr|pr-N>` で止める（GraphQL はクラウドのセッションで拒否される）。8.1 のうちパスで決まらないものは、規則の「ゲートの確認」が付ける `gate:needs-human` で止まる。
+- 変更のパス: 含まれる各 PR（マージコミットの 1 つ目の親からマージコミットまで）と、M から H まで（main だけにある変更も含む）を `git diff-tree -r --no-renames` で読み、自己保護のパスに当たれば `self-protected path=<path>`、M の `gated_paths` に当たれば `gated-path path=<path>` で止める。改名は元と先の両方、削除、実行権限とシンボリックリンクの変更、サブモジュールも対象である。後の PR で元に戻した変更も PR ごとの確認で止まる。
+- 自己保護のパスは `merge-pr.sh` の `RE_SELF_PROTECTED` に固定し、設定から弱められない（`gated_paths` は追加だけ）。大文字と小文字を区別しない。`.claude/repo-workflow.json`、`.claude/settings.json`、`.claude/settings.local.json`、`.claude/ext/**`、`.claude/hooks/**`、`.claude/rules/**`、`.claude/common/**`、`.claude/skills/**`、`.claude/agents/**`、`.claude/commands/**`、どの階層の `CLAUDE.md` と `CLAUDE.local.md`、`REVIEW.md`、`CODEOWNERS`（ルート、`.github/`、`docs/`）、`.mcp.json`、`.github/workflows/**`、`.github/scripts/**`、`.github/codex/**`、`scripts/compose-config.sh`、`scripts/validate-repo.sh`、`scripts/run-checks.sh`、`scripts/apply-common.sh` と、これらのディレクトリ（`.claude`、`.github`、`scripts` を含む）そのものをファイル、リンク、サブモジュールに変える変更である。これに触れる develop -> main の PR は常に人間がマージする。
+- チェック（H の check run とコミットの status）は、失敗か実行中が 1 件でもあれば止める。`main_required_checks` の各名前に成功が必要で、0 件のときは `main_allow_no_checks` が `true` でなければ `no-checks` で止める。レビューは、未回答の依頼と人ごとの最新の変更要求があれば止める。
+- `merge-main` は、PUT の前に `gh api user` で実行者を読み、条件を 2 回確かめ、PUT の直前に PR、紐付く Issue と含まれる PR のラベル、レビュー、`origin` の `main` と `develop` の先頭を読み直す。PUT（`merge_method=merge`、`sha=H`）は 1 回だけで、再試行しない。応答が曖昧なときと成功の後は、PR がマージ済みで base が `main`、head が H、マージした人が PUT の前に読んだ実行者であり、マージコミットの親が M、H の順であるときだけ `result=merged` を出す。
+- マージの後: 標準エラーの案内のとおり、PR と紐付く Issue に、同じマージ SHA のコメントがないことを確かめてから「フェーズ <p> の規則で Claude が main にマージした（<sha>）」とコメントする（再開しても二重にならない）。初回の develop -> main の PR では `bash scripts/apply-common.sh --verify` を実行して結果を PR に添える（`check-main` も標準エラーで案内する）。
+- 残余リスク（`check-main` と `merge-main` は毎回、標準エラーに警告の行を出す）: 証跡の行は PR 本文の自己申告で編集できる。M から H の差分に対する独立レビューとチェックの結果を、信頼できる実行主体から得る仕組みはなく、レビューの後の変更も検出できない。
+- 残余リスク（競合）: 最後の読み直しと PUT の間の変更（人間が main を bugfix のフェーズへ進める操作など）は防げない。PUT は base の sha を指定できない。フェーズを変える人間は、先に main への自動のマージを止め（親セッションを止める）、その後にフェーズを変える（beta -> bugfix の順序は claude-dev-template の T-4）。PUT の後にマージコミットの 1 つ目の親が M でなければ `result=unknown step=verify` で報告する。
+- consumer の `scripts/compose-config.sh` は、断片の `repo-workflow.json` に `gated_paths` と `pre_check_commands` だけを許す。`main_allow_no_checks` と `main_required_checks` を書く場所は claude-dev-template の T-2 で決める。
 
 リポジトリごとの値の例（#8 の差分の表から）:
 

@@ -1,6 +1,6 @@
 {
   "name": "repo-workflow",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "displayName": "Repository Workflow",
   "description": "Issue-to-PR workflow for template-derived repositories: issue-to-pr, pr-handoff, release-prep and issue-launch skills (issue-pickup and pickup.sh are frozen), merge script fetched by pinned commit, and push guard hooks",
   "author": { "name": "Mori" }
