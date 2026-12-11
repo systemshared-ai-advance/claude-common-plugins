@@ -89,13 +89,22 @@ def no_links(path, root):
 def discover(root):
     """Return (yaml files, html files, errors) under root in walk order; skips dot-directories and docsys itself.
 
-    Every OSError while listing a directory or inspecting an entry becomes an error."""
+    Every OSError while listing a directory or inspecting an entry becomes an error. Each entry is
+    lstat'ed so a directory that can be listed but not searched is an error, not an empty directory."""
     yamls, htmls, errors = [], [], []
     here = os.path.normcase(os.path.realpath(HERE))
     stack = [root]
     while stack:
         d = stack.pop()
         try:
+            if d is not root:
+                # Re-check at descent: a directory swapped for a link since it was listed is skipped like any link.
+                st = os.lstat(d)
+                if stat.S_ISLNK(st.st_mode):
+                    continue
+                if not stat.S_ISDIR(st.st_mode):
+                    errors.append(f"{rel(d, root)}: no longer a directory")
+                    continue
             with os.scandir(d) as it:
                 entries = sorted(it, key=lambda e: e.name)
         except OSError as e:
@@ -104,7 +113,8 @@ def discover(root):
         subdirs = []
         for e in entries:
             try:
-                is_dir, is_link = e.is_dir(), e.is_symlink()
+                is_link = stat.S_ISLNK(e.stat(follow_symlinks=False).st_mode)
+                is_dir = e.is_dir()
             except OSError as err:
                 errors.append(f"{rel(e.path, root)}: cannot read the entry ({err.strerror})")
                 continue
@@ -473,9 +483,14 @@ def main(argv=None):
         return 1
     if not is_dir:
         ap.error(f"{args.root} is not a directory")
-    if args.cmd == "build":
-        return build(args.root, args.replace_handwritten)
-    return check(args.root)
+    try:
+        if args.cmd == "build":
+            return build(args.root, args.replace_handwritten)
+        return check(args.root)
+    except OSError as e:
+        where = rel(e.filename, args.root) if e.filename else args.root
+        print(f"{args.cmd}: NG\n{where}: {e.strerror or e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
