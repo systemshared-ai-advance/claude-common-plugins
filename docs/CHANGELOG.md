@@ -11,6 +11,8 @@
 
 ### 修正
 - repo-workflow プラグイン: merge-pr.sh の断片の照合を `.claude/ext/` の下の 1 階層だけにした（それより深い `repo-workflow.json` を断片として扱い、`phase-change` や `unknown step=phase-change` で止めていた）（#43）
+- repo-workflow プラグイン: merge-pr.sh の `gh api` の宛先を origin の URL のホストに `GH_HOST` で固定した（ホストのない URL とセッションのプロキシは github.com）。`GH_HOST` か `GH_REPO` のホストが違えば `unknown step=host-mismatch` で何も読まずに止める。main 用モードは GitHub の PR の base の sha が M でなければ `base-moved` で止める（#43）
+- repo-workflow プラグイン: merge-pr.sh がチェックの一覧を引数ではなく標準入力で jq に渡すようにした（一覧が大きいと引数の長さの上限を超えて `unknown step=check-runs` で止まっていた）（#43）
 - repo-workflow プラグイン: merge-pr.sh の `check` と `merge` が、コミットの status を全ページ読み、読めた件数が `total_count` より少ないチェックの一覧では判定しないようにした。クローズキーワードの `OWNER/REPO#N` と Issue の URL の形も、同じリポジトリなら紐付く Issue として止めるラベルを確かめる。`git` の `refs/replace` を無効にして読む（#43）
 
 ### 変更
