@@ -78,7 +78,7 @@
 # このスクリプトは、セッションの種別を PR 本文、引数、環境変数の自己申告から判定しないし、出力にも記録しない。
 # 確かめる順（最初に当てはまった理由で止まる）:
 #   not-open / merged、base-not-main base=<ref>、head-not-develop head=<ref>、head-from-fork、head-moved actual=<sha>、
-#   draft、mergeable-false、linked-issue-unidentified on=pr（本文のクローズキーワードが別のリポジトリの Issue を指す）、
+#   base-moved actual=<sha|none>（GitHub の PR の base の sha が M でない）、draft、mergeable-false、linked-issue-unidentified on=pr（本文のクローズキーワードが別のリポジトリの Issue を指す）、
 #   label-* on=<pr|issue-N>、linked-issue-unidentified on=pr（PR の timeline に connected の事象がある）、review-requested、changes-requested、
 #   check-failed、check-pending、main-moved actual=<sha|none>（origin の main が M でない）、
 #   develop-moved actual=<sha|none>（origin の develop が H でない）、config-missing、config-invalid、
@@ -108,7 +108,8 @@
 # 1 回だけで、再試行しない。応答が曖昧なときと成功の後は、PR がマージ済みで base が main、head が H、
 # マージした人が PUT の前に読んだ実行者であり、マージコミットの親が M、H の順であるときだけ result=merged を出す。
 # 受け入れている残余リスク（README にも書く）:
-#   - 最終確認と PUT の間の変更は防げない（PUT は base の sha を指定できない）。フェーズを変える人間は、先に main へ
+#   - 最終確認と PUT の間の変更は防げない（PUT は base の sha を指定できない。最終確認では PR の base の sha が M で
+#     あることを確かめる）。フェーズを変える人間は、先に main へ
 #     マージしうるすべてのセッション（対話のものを含む）を止め、merge-main が動いていないことを確かめてから、
 #     フェーズを変える PR をマージする。PUT の後に 1 つ目の親が M でなければ unknown step=verify で報告する。
 #   - 別の PR のブランチに重ねた PR では、内側の PR のラベルを確かめられない（外側の PR だけを特定する）。
@@ -123,7 +124,9 @@
 #
 # 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
-# result=unknown step=repo-mismatch で止める。
+# result=unknown step=repo-mismatch で止める。ホストも origin の URL で決めて GH_HOST に固定する（ホストのない URL と
+# セッションのプロキシ localhost、127.0.0.1 は github.com）。GH_HOST か GH_REPO のホストがそれと違えば
+# result=unknown step=host-mismatch で止める。
 set -euo pipefail
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 2 ]; }; then
@@ -206,18 +209,39 @@ repo_of() {
   printf '%s/%s' "${owner}" "${name}"
 }
 
-# リポジトリは origin の URL から決める。GH_REPO があれば、origin から求めた名前と一致することを確かめる
-# （大文字と小文字は区別しない）。一致しなければ repo-mismatch で止める（何も読まない）。
+# host_of <url>: URL のホスト名を小文字で出す（scheme://[user@]host[:port]/... と [user@]host:path）。
+# ホストのない URL（ローカルのパス。Windows のドライブ文字を含む）とプロキシ（localhost、127.0.0.1）は github.com を出す。
+host_of() {
+  local u="$1" h=""
+  if [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
+    h="${BASH_REMATCH[2]}"
+  elif [[ "${u}" =~ ^([^/@:]*@)?([^/:]+): ]]; then
+    h="${BASH_REMATCH[2]}"
+  fi
+  h="${h,,}"
+  case "${h}" in
+    ""|[a-z]|localhost|127.0.0.1) h="github.com" ;;
+  esac
+  printf '%s' "${h}"
+}
+
+# リポジトリとホストは origin の URL から決め、gh api の宛先を GH_HOST でそのホストに固定する。GH_REPO があれば、
+# origin から求めた名前と一致することを確かめる（大文字と小文字は区別しない）。一致しなければ repo-mismatch、
+# GH_HOST か GH_REPO（HOST/OWNER/REPO の形）のホストが違えば host-mismatch で止める（何も読まない）。
 resolve_repo() {
-  local url
+  local url host
   url=$(git remote get-url "${REMOTE}" 2>/dev/null) || unknown "repo"
   REPO=$(repo_of "${url}")
   [[ "${REPO}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || unknown "repo"
+  host=$(host_of "${url}")
+  [ -z "${GH_HOST:-}" ] || [ "${GH_HOST,,}" = "${host}" ] || unknown "host-mismatch"
   if [ -n "${GH_REPO:-}" ]; then
     local g
     g=$(repo_of "${GH_REPO}")
     [ "${g,,}" = "${REPO,,}" ] || unknown "repo-mismatch"
+    [[ "${GH_REPO}" != */*/* ]] || [ "$(host_of "https://${GH_REPO}")" = "${host}" ] || unknown "host-mismatch"
   fi
+  export GH_HOST="${host}"
 }
 
 # gh_list <path>: --paginate で全ページを読み、配列を 1 つにまとめて出す。
@@ -388,10 +412,11 @@ check_ci() {
   runs=$(jq -cs "${JQ_ALL_PAGES}" --arg k check_runs <<< "${raw}" 2>/dev/null) || unknown "check-runs"
   raw=$(gh api --paginate "repos/${REPO}/commits/${HEAD_SHA}/status?per_page=100") || unknown "status"
   sts=$(jq -cs "${JQ_ALL_PAGES}" --arg k statuses <<< "${raw}" 2>/dev/null) || unknown "status"
-  CI_SNAP=$(jq -cn --argjson runs "${runs}" --argjson st "${sts}" \
-    '[$runs[] | [.name, .status, .conclusion]] + [$st[] | [.context, .state]] | sort') || unknown "check-runs"
-  res=$(jq -rn --argjson runs "${runs}" --argjson st "${sts}" '
-    def clean: tostring | gsub("[[:cntrl:]]"; "?");
+  # 一覧は引数の長さの上限を超えうるため、標準入力で渡す。
+  CI_SNAP=$(printf '%s\n%s\n' "${runs}" "${sts}" | jq -cs '.[0] as $runs | .[1] as $st
+    | [$runs[] | [.name, .status, .conclusion]] + [$st[] | [.context, .state]] | sort') || unknown "check-runs"
+  res=$(printf '%s\n%s\n' "${runs}" "${sts}" | jq -rs '.[0] as $runs | .[1] as $st
+    | def clean: tostring | gsub("[[:cntrl:]]"; "?");
     ([ ($runs[] | select(.status == "completed"
           and ((.conclusion // "") | IN("success", "neutral", "skipped") | not)) | .name),
        ($st[] | select(.state == "failure" or .state == "error") | .context) ] | .[0]) as $f
@@ -501,6 +526,9 @@ check_main_pr() {
   [ "${head_ref}" = "develop" ] || stop "head-not-develop head=${head_ref}"
   [ "${head_repo,,}" = "${REPO,,}" ] || stop "head-from-fork"
   [ "${head_sha}" = "${HEAD_SHA}" ] || stop "head-moved actual=${head_sha}"
+  # PUT は base の sha を指定できないため、GitHub が持つ PR の base の sha が M であることを確かめる。
+  line=$(jq -r '.base.sha // "none"' <<< "${MAIN_JSON}" 2>/dev/null) || unknown "pr"
+  [ "${line}" = "${MAIN_SHA}" ] || stop "base-moved actual=${line//[^0-9a-z]/?}"
   [ "${draft}" != "true" ] || stop "draft"
   [ "${mergeable}" != "false" ] || stop "mergeable-false"
   links=$(linked_issues "${MAIN_JSON}") || unknown "pr"

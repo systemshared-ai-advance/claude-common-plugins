@@ -3,6 +3,7 @@
 # --jq は受け付けない（merge-pr.sh は gh の出力を jq に渡すため）。
 # --paginate のとき <name>.p2.json があれば、2 ページ目として続けて出す（gh と同じく別々の JSON になる）。
 # 呼び出しは 1 行ずつ FIXTURE_DIR/calls.log に記録する（"GET <path>"、"PUT <path> <field> ..."）。
+# 呼び出しごとの GH_HOST の値を FIXTURE_DIR/hosts.log に 1 行ずつ記録する。
 # GET の名前: pr-<n>、reviews-<n>、files-<n>、issue-<n>、timeline-<n>、pulls-<sha>（commits/<sha>/pulls）、user、
 #   main-pulls（base が main の閉じた PR。既定はマージ済みの 1 件を含む）、compare、check-runs、status。
 #   timeline と pulls は既定で []、user は既定で {"login":"owner1"} を返す。
@@ -45,6 +46,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "${path}" ] || die "missing path"
 echo "${method} ${path}${fields[*]+ ${fields[*]}}" >> "${FIXTURE_DIR}/calls.log"
+echo "${GH_HOST:-}" >> "${FIXTURE_DIR}/hosts.log"
 
 fail_http() {
   echo "gh: $2 (HTTP $1)" >&2

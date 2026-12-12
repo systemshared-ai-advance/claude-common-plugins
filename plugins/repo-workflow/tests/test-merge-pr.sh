@@ -23,6 +23,7 @@ EOF
 chmod +x "${work}/crlf-bin/jq"
 export PATH="${work}/bin:${PATH}"
 export GH_REPO="owner/repo"
+unset GH_HOST
 : > "${work}/gitconfig"
 export GIT_CONFIG_GLOBAL="${work}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 # git がネットワークに出ないようにする（ローカルのパスだけを許す。resolve-repo の URL はすぐに失敗する）。
@@ -414,6 +415,15 @@ fixture status '{"state":"failure","total_count":2,"statuses":[{"context":"a","s
 fixture status.p2 '{"state":"failure","total_count":2,"statuses":[{"context":"b","state":"failure"}]}'
 expect_stop "check-failed name=b"; done_case
 
+# 大きな一覧（引数の長さの上限 128 KiB を超える）も判定する。status は 2 ページで 200 件、すべて成功。
+new_case check-status-large
+for p in 1 2; do
+  jq -cn --argjson p "${p}" '{state: "success", total_count: 200, statuses: [range(100) as $i
+    | {context: "ctx-\($p)-\($i)", state: "success", description: ("x" * 1000)}]}' \
+    > "${FIXTURE_DIR}/status$([ "${p}" = 1 ] || echo .p2).json"
+done
+check; expect_rc 0; expect_out "result=ok"; done_case
+
 new_case unknown-checks-incomplete
 fixture status '{"state":"failure","total_count":2,"statuses":[{"context":"a","state":"success"}]}'
 check; expect_rc 3; expect_out "result=unknown step=status"
@@ -768,6 +778,29 @@ for url in "git@github.com:owner/repo.git" "https://github.com/owner/repo.git" "
   OUT="$(cd "${D}/a" && env -u GH_REPO bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
   expect_rc 3; expect_out "result=unknown step=develop"
   [ "$(head -n 1 "${FIXTURE_DIR}/calls.log")" = "GET repos/owner/repo/pulls/7" ] || fail "PR was not read from owner/repo"
+  [ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "github.com" ] || fail "GH_HOST was not github.com"
+  done_case
+done
+
+# gh api の宛先は origin のホストに固定する。GH_HOST か GH_REPO のホストが違えば、何も読まずに止める。
+new_case resolve-host-enterprise
+git -C "${D}/a" remote set-url origin "https://GHE.example.com/owner/repo.git"
+OUT="" RC=0
+OUT="$(cd "${D}/a" && env -u GH_REPO GH_HOST=ghe.example.com bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
+expect_rc 3; expect_out "result=unknown step=develop"
+[ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "ghe.example.com" ] || fail "GH_HOST was not the origin host"
+done_case
+for env_set in "GH_HOST=other.example.com" "GH_REPO=other.example.com/owner/repo"; do
+  host_no=$((${host_no:-0} + 1))
+  new_case "unknown-host-mismatch-${host_no}"
+  OUT="" RC=0
+  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST "${env_set}" bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
+  expect_rc 3; expect_out "result=unknown step=host-mismatch"
+  [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with a mismatched host"
+  OUT="" RC=0
+  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST "${env_set}" bash "${script}" merge-main --pr 7 --head "${H}" --main "${H}" 2>>"${D}/stderr")" || RC=$?
+  expect_rc 3; expect_out "result=unknown step=host-mismatch"
+  [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with a mismatched host (main mode)"
   done_case
 done
 
@@ -1321,7 +1354,7 @@ included_set() { (eval "$(included_cmd "$@")"); }
 before_final() { once user "$1"; }
 # main_pr_sync: PR 7 を develop -> main の形（head は H、本文の証跡は H、M、MAIN_PHASE）にし、compare M...H の件数を置く。
 main_pr_sync() {
-  pr_set ".base.ref = \"main\" | .head.ref = \"develop\" | .head.sha = \"${H}\""
+  pr_set ".base.ref = \"main\" | .base.sha = \"${M}\" | .head.ref = \"develop\" | .head.sha = \"${H}\""
   set_body "Closes #12"$'\n\n'"$(main_evidence)"
   fixture "compare-${M}" "{\"total_commits\":$(git --git-dir="${ORIGIN}" rev-list --count "${H}" "^${M}")}"
 }
@@ -1469,6 +1502,13 @@ expect_stop_main "head-from-fork"; done_case
 new_main_case main-stop-head-moved
 pr_set ".head.sha = \"${H2}\""
 expect_stop_main "head-moved actual=${H2}"; done_case
+# GitHub の PR の base の sha が M でなければ止める（PUT は base の sha を指定できない）。
+new_main_case main-stop-base-moved
+pr_set ".base.sha = \"${H2}\""
+expect_stop_main "base-moved actual=${H2}"; done_case
+new_main_case main-stop-base-sha-missing
+pr_set 'del(.base.sha)'
+expect_stop_main "base-moved actual=none"; done_case
 new_main_case main-stop-merged
 pr_set '.state = "closed" | .merged = true'
 expect_stop_main "merged"; done_case
@@ -1719,7 +1759,7 @@ fx_write() { printf "echo '%s' > \"\${FIXTURE_DIR}/%s.json\"" "$2" "$1"; }
 pr7_cmd() { printf "cd \"\${FIXTURE_DIR}\" && jq '%s' pr-7.json > t && mv t pr-7.json" "$1"; }
 RUN_OK='{"name":"ci","status":"completed","conclusion":"success"}'
 final_case pr-body "$(pr7_cmd '.body += " "')" "pr-changed"
-final_case pr-base-sha "$(pr7_cmd ".base.sha = \"${H2}\"")" "pr-changed"
+final_case pr-base-sha "$(pr7_cmd ".base.sha = \"${H2}\"")" "base-moved actual=${H2}"
 final_case pr-draft "$(pr7_cmd '.draft = true')" "draft"
 final_case pr-closed "$(pr7_cmd '.state = "closed"')" "not-open"
 final_case pr-label "$(pr7_cmd '.labels += [{name: "gate:needs-human"}]')" "label-needs-human on=pr"
