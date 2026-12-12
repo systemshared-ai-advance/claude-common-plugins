@@ -1448,12 +1448,14 @@ new_main_case main-stop-phase-none
 main_raw "$(config_json '[]')"
 git --git-dir="${ORIGIN}" update-ref refs/heads/develop "$(git -C "${D}/w" rev-parse develop)"
 M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+pr_set ".base.sha = \"${M}\""
 expect_stop_main "phase-not-allowed phase=production"; done_case
 for bad in '"staging"' 'null' '"Beta"'; do
   main_bad_no=$((${main_bad_no:-0} + 1))
   new_main_case "main-stop-phase-invalid-${main_bad_no}"
   main_raw "$(config_json '[]' | jq -c --argjson p "${bad}" '.phase = $p')"
   M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+  pr_set ".base.sha = \"${M}\""
   expect_stop_main "config-invalid"; done_case
 done
 # 証跡の行の完全一致。
@@ -1481,6 +1483,8 @@ new_main_case main-stop-main-stale
 real_m="${M}"
 M="${H2}"
 set_body "$(main_evidence)"
+# GitHub の PR の base の sha も古い M のまま（origin の main だけが進んだ形）。
+pr_set ".base.sha = \"${M}\""
 expect_stop_main "main-moved actual=${real_m}"; done_case
 new_main_case main-stop-develop-moved
 tgit -C "${D}/w" commit -q --allow-empty -m "direct" && git -C "${D}/w" push -q origin develop
