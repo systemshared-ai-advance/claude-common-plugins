@@ -4,6 +4,20 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.22] - 2026-12-11
+
+### 追加
+- repo-workflow プラグイン: merge-pr.sh に develop -> main の PR 用のモード `check-main` と `merge-main`（`--pr <n> --head <H> --main <M>`）を足した。フェーズが design から beta で、base が main の PR が 1 件以上マージ済みのときだけ進む。証跡 `main-merge-evidence: head=<H> main=<M> phase=<p>`、M..H の各コミットが develop にマージされた PR のマージコミットで `develop-merge-evidence` を持つこと、PR と含まれる PR とそれぞれの Issue の止めるラベル、特定できない Issue の関連付けがないこと、PR ごとと M..H の変更が自己保護のパス（`.claude`、`.github`、`scripts` の全体と指示のファイルなど）と `gated_paths` に当たらないこと、レビュー、チェック（0 件は止めない）を確かめる。`merge-main` は PUT の直前に変わりうるものをすべて読み直し、PUT は 1 回だけ行い、マージ先、マージコミットの親、実行者を照合する（#43、repo-workflow 0.2.5）
+
+### 修正
+- repo-workflow プラグイン: merge-pr.sh の断片の照合を `.claude/ext/` の下の 1 階層だけにした（それより深い `repo-workflow.json` を断片として扱い、`phase-change` や `unknown step=phase-change` で止めていた）（#43）
+- repo-workflow プラグイン: merge-pr.sh の `gh api` の宛先を origin の URL のホストに `GH_HOST` で固定した（ホストのない URL とセッションのプロキシは github.com）。`GH_HOST` か `GH_REPO` のホストが違えば `unknown step=host-mismatch` で何も読まずに止める。main 用モードは GitHub の PR の base の sha が M でなければ `base-moved` で止める（#43）
+- repo-workflow プラグイン: merge-pr.sh がチェックの一覧を引数ではなく標準入力で jq に渡すようにした（一覧が大きいと引数の長さの上限を超えて `unknown step=check-runs` で止まっていた）（#43）
+- repo-workflow プラグイン: merge-pr.sh の `check` と `merge` が、コミットの status を全ページ読み、読めた件数が `total_count` より少ないチェックの一覧では判定しないようにした。クローズキーワードの `OWNER/REPO#N` と Issue の URL の形も、同じリポジトリなら紐付く Issue として止めるラベルを確かめる。`git` の `refs/replace` を無効にして読む（#43）
+
+### 変更
+- README: main 用モードの条件、自己保護のパス、フェーズを変える手順、セッションの制限が技術的に強制できないこと、受け入れている残余リスクを書いた
+
 ## [0.1.21] - 2026-12-11
 
 ### 変更
