@@ -65,16 +65,16 @@ Closes #15（#24: 行ったこと）
 
 1. **先頭の取得**: `git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop` の後、M = `git rev-parse --verify 'refs/remotes/origin/main^{commit}'`、H = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` とする。フェーズは M から読む。H が M の祖先なら（`git merge-base --is-ancestor <H> <M>` の終了コードが 0。M と H が同じときを含む）、マージするものがないので終わる。
 2. **検査**: beta までは `bash scripts/run-checks.sh`（全件の検査）を実行しない。PR 本文の検査の記録には「全件の検査は行っていない（フェーズ `<p>`）」と書く。
-3. **PR**: head が `develop`、base が `main` の Open の PR を `gh api "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:develop"` で探す。なければ、一覧の手順 8 と同じ手段で、Draft にせずに作る。あれば、その PR の本文を `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き直す。本文は、一覧の手順 1〜6 で作り直した一覧を使い、規則と `.github/PULL_REQUEST_TEMPLATE.md` の節に従って、次を書く。
-   - 「含まれる Issue」: 一覧の手順 4 の `Closes` の一覧（Issue ごとに由来の `develop` の PR の番号を併記する）。
+3. **PR**: head が `develop`、base が `main` の Open の PR を `gh api "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:develop"` で探す。なければ、一覧の手順 8 と同じ手段で、Draft にせずに作る。あれば、その PR の本文を `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き直す。含まれる `develop` の PR は、日時ではなく履歴から求める: `git rev-list --first-parent <H> ^<M>` の各コミットについて、`gh api repos/{owner}/{repo}/commits/<sha>/pulls` の結果のうち、`merge_commit_sha` がそのコミットで `base.ref` が `develop` の PR を取る（`merge-pr.sh` と同じ求め方。PR を特定できないコミットがあれば、`merge-main` は `unattributed-commit` で止まる）。一覧の手順 3〜6 は、この PR の集合について行う。本文は、その一覧を使い、規則と `.github/PULL_REQUEST_TEMPLATE.md` の節に従って、次を書く。
+   - 「含まれる Issue」: 一覧の手順 4 の `Closes` の一覧（Issue ごとに由来の `develop` の PR の番号を併記する）と、含まれる `develop` の PR の番号の一覧（Issue を持たない PR も書く）。
    - 「人間が見るべき点」: 一覧の手順 6 の一覧。
    - 証跡の行 `main-merge-evidence: head=<H> main=<M> phase=<p>`。前後の空白を除いた行の全体がこの形と一致するように書く。H、M、`<p>` が変わったら書き直す。
 4. **スクリプトの取得**: `repo-workflow:pr-handoff` の手順 9 と同じく、`repo-workflow:issue-pickup` の 2.0 の手順で、M の `.claude/repo-workflow.json` の `plugin_sha` から `merge-pr.sh` を一時ディレクトリに写す。取得できないときは止まって報告する。
 5. **確認**: `bash <写したファイル> check-main --pr <n> --head <H> --main <M>` を実行する。`result=ok` のときだけ続ける。`result=stop` と `result=unknown` は、手順 6 の同じ項のとおりに扱う。`result=invalid-args detail=unknown subcommand: check-main` のときは、`plugin_sha` の版に main 用モードがない。ほかの `detail` のときは引数の誤りである。どちらも、出力の行を添えて止まって報告する。
 6. **マージ**: `bash <写したファイル> merge-main --pr <n> --head <H> --main <M>` を実行する。`gh pr merge`、GitHub MCP のマージ、auto-merge は使わない。
-   - `result=merged pr=<n> merge_sha=<sha>`: PR と、含まれる Issue のそれぞれに、同じ `<sha>` のコメントがまだないことを確かめてから、「フェーズ `<p>` の規則で Claude が main にマージした（`<sha>`）」とコメントする。タグと GitHub Release は作らない。
-   - `result=unknown step=merge` と `step=verify`: PUT を呼んだ後である。PUT はやり直さない。PR の `merged`、`merge_commit_sha`、マージコミットの親を読む。マージ済みなら、上の `result=merged` と同じ手順でコメントし、読んだ値を人間に報告する。マージされていなければ、下の「ほかの」と同じく扱う。
-   - `result=stop reason=merged`: PR はマージ済みである。このセッションの `merge-main` が PUT まで進んでいたとき（`result=unknown step=merge` か `step=verify` の後）だけ、PR の `merge_commit_sha` を読み、同じ手順でコメントする（同じ sha のコメントがあれば書かない）。このセッションが PUT を呼んでいないときは、コメントせずに、マージ済みであることを報告する。`merged_by.login` は、すべてのセッションが所有者のトークンを使うため、どのセッションのマージかの判定には使えない。
+   - `result=merged pr=<n> merge_sha=<sha>`（このときだけコメントする）: PR と、含まれる Issue のそれぞれに、同じ `<sha>` のコメントがまだないことを確かめてから、「フェーズ `<p>` の規則で Claude が main にマージした（`<sha>`）」とコメントする。タグと GitHub Release は作らない。
+   - `result=unknown step=merge` と `step=verify`: PUT を呼んだ後である。PUT はやり直さない。PR の `merged`、`merge_commit_sha`、マージコミットの親を読む。スクリプトがマージの結果を確かめられなかったので、「Claude が main にマージした」のコメントは書かない。読んだ値（マージ済みかどうか、マージコミットの親が M、H の順かどうか）を PR にコメントし、人間に報告する。人間が確かめる。
+   - `result=stop` で `reason=merged`: PR はマージ済みである。コメントせずに、マージ済みであることを人間に報告する（すべてのセッションが所有者のトークンを使うため、`merged_by.login` ではどのセッションのマージかを決められない）。
    - `result=stop` の `reason` が `head-moved`、`develop-moved`、`main-moved`、`base-moved`、`evidence-missing` のどれか: 手順 1 からやり直す（一覧と証跡の行を作り直す。1 回まで。2 回目は下の「ほかの」と同じく扱う）。
    - `result=stop reason=check-pending`: 60 秒待って同じコマンドをやり直す。30 分たっても同じなら、下の「ほかの」と同じく扱う。
    - ほかの `result=stop` と `result=unknown`: マージしない。出力の行を PR にコメントし、人間に報告する。人間がマージする。止まった後に、ほかの手段でマージしない。次のものは、Claude がマージしない変更である。

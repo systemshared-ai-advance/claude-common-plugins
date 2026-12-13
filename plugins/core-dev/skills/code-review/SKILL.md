@@ -45,14 +45,14 @@ description: コードを書いた／変更した直後、共有ブランチへ�
 - **警告付き**: HIGH のみ（注意してマージ）
 - **ブロック**: CRITICAL あり
 
-`repo-workflow:pr-handoff` などが `VERDICT:` の行を求めるときは、CRITICAL も HIGH も残っていない場合だけ `VERDICT: APPROVE` とし、HIGH が 1 件でも残れば `VERDICT: REQUEST_CHANGES` とする。警告付きの承認（`APPROVE WITH WARNINGS`）は人間向けの判定であり、`VERDICT: APPROVE` や証跡の `review=APPROVE` には書かない。
+`repo-workflow:pr-handoff` などが `VERDICT:` の行を求めるときは、CRITICAL も HIGH も残っていない場合だけ `VERDICT: APPROVE` とし、HIGH が 1 件でも残れば `VERDICT: REQUEST_CHANGES` とする。セキュリティの指摘（重大度によらない）か、受入基準（AC）の FAIL が 1 件でも残るときも、フェーズによらず `VERDICT: REQUEST_CHANGES` とする。警告付きの承認（`APPROVE WITH WARNINGS`）は人間向けの判定であり、`VERDICT: APPROVE` や証跡の `review=APPROVE` には書かない。
 
 ### フェーズによる例外
 
-呼び出し側が、リポジトリのフェーズとして `design`、`prototype`、`alpha`、`beta` のどれかを渡したときだけ、次の例外を使う。フェーズが渡されないとき、`bugfix` か `production` が渡されたとき、ほかの値が渡されたときは、上の規則のままとする。このスキルはフェーズを自分では読まない（リポジトリの設定、Issue、PR、コメントから推測しない）。
+呼び出し側が、リポジトリのフェーズとして `design`、`prototype`、`alpha`、`beta` のどれかを渡したときだけ、次の例外を使う。フェーズが渡されないとき、`bugfix` か `production` が渡されたとき、ほかの値が渡されたときは、例外を使わず、上の規則のままとする。このスキルはフェーズを自分では読まない（リポジトリの設定、Issue、PR、コメントから推測しない）。
 
 - セキュリティに関係しない HIGH の不具合だけが残るときは、呼び出し側がその指摘を 1 件ごとに Issue にすることを条件に、`VERDICT: REQUEST_CHANGES` にせず `VERDICT: APPROVE` とする。指摘は HIGH のまま一覧に残し、延期の対象であることを書く。
-- CRITICAL、セキュリティの指摘（重大度によらない）、受入基準（AC）の FAIL が 1 件でも残れば、どのフェーズでも `VERDICT: REQUEST_CHANGES` とする。
+- この例外が緩めるのは、セキュリティに関係しない HIGH の不具合だけである。CRITICAL、セキュリティの指摘、AC の FAIL が 1 件でも残れば、上の規則のとおり `VERDICT: REQUEST_CHANGES` とする。
 - セキュリティに関係するかどうかを決められない HIGH は、セキュリティの指摘として扱う。
 
 ## Pre-Review Requirements
