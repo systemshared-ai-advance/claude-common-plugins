@@ -786,7 +786,7 @@ done
 # gh api の宛先は origin のホストに固定する。GH_HOST か GH_REPO のホストが違えば、何も読まずに止める。
 # 1 文字のホスト名（SSH のエイリアス）もそのホストにする（g:/owner/repo の形を含む。ドライブ文字のパスとはみなさない）。
 for pair in "https://GHE.example.com/owner/repo.git ghe.example.com" "ssh://git@g/owner/repo.git g" "g:owner/repo.git g" \
-  "g:/owner/repo.git g" "C:/owner/repo.git c" ":owner/repo.git :" "git@:owner/repo.git :"; do
+  "g:/owner/repo.git g" "C:/owner/repo.git c"; do
   host_case=$((${host_case:-0} + 1))
   new_case "resolve-host-${host_case}"
   git -C "${D}/a" remote set-url origin "${pair% *}"
@@ -794,6 +794,21 @@ for pair in "https://GHE.example.com/owner/repo.git ghe.example.com" "ssh://git@
   OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
   expect_rc 3; expect_out "result=unknown step=develop"
   [ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "${pair#* }" ] || fail "GH_HOST was not the origin host ${pair#* }"
+  done_case
+done
+# origin の URL が受け付ける形でないとき（git と解釈がずれうる形）は、何も読まずに止める。
+for url in ":owner/repo.git" "git@:owner/repo.git" "github.com:x@[evil.example]:owner/repo" \
+  "ssh://github.com/x@[evil.example]/owner/repo" "https://evil.invalid#@github.com/owner/repo" \
+  "https://evil.invalid?@github.com/owner/repo" 'https://evil.invalid\@github.com/owner/repo' \
+  "https://user:pass@github.com/owner/repo" "localhost::evil.example/owner/repo" "file://github.com/owner/repo" \
+  "https://[::1]/owner/repo" 'C:\owner\repo'; do
+  bad_no=$((${bad_no:-0} + 1))
+  new_case "unknown-origin-url-${bad_no}"
+  git -C "${D}/a" remote set-url origin "${url}"
+  OUT="" RC=0
+  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
+  expect_rc 3; expect_out "result=unknown step=origin-url"
+  [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with an unrecognized origin URL"
   done_case
 done
 for env_set in "GH_HOST=other.example.com" "GH_REPO=other.example.com/owner/repo"; do

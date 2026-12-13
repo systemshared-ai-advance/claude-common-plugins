@@ -126,7 +126,8 @@
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
 # result=unknown step=repo-mismatch で止める。ホストも origin の URL で決めて GH_HOST に固定する（ホストのない URL と
 # セッションのプロキシ localhost、127.0.0.1、SSH の 443 番の ssh.github.com は github.com）。GH_HOST か GH_REPO のホストがそれと違えば
-# result=unknown step=host-mismatch で止める。
+# result=unknown step=host-mismatch で止める。origin の URL が host_of の受け付ける形でなければ
+# result=unknown step=origin-url で止める。
 set -euo pipefail
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 2 ]; }; then
@@ -209,22 +210,27 @@ repo_of() {
   printf '%s/%s' "${owner}" "${name}"
 }
 
-# host_of <url>: URL のホスト名を小文字で出す（scheme://[user@]host[:port]/... と [user@]host:path）。
-# ホストのない URL（/ で始まるローカルのパス）、プロキシ（localhost、127.0.0.1）、ssh.github.com は github.com を出す。
-# 最初の / より前に : がある URL は [user@]host:path とみなす（C:/ のようなドライブ文字のパスも、ホスト c として扱う）。
-# その形でホストが空のときは : を出す（github.com にしない）。
+# host_of <url>: URL のホスト名を小文字で出す。受け付ける形は次の 3 つだけで、ほかは 1 を返す（git と解釈がずれる形を
+# 推測しない）。
+#   - : を含まない文字列（ローカルのパス）: github.com
+#   - (https|http|ssh|git)://[user@]host[:port]/path
+#   - [user@]host:path（C:/ のようなドライブ文字のパスも、ホスト c として扱う）
+# user、host、path は英数字と . _ - （path は / も）だけとする。プロキシ（localhost、127.0.0.1）と ssh.github.com は
+# github.com を出す。
 host_of() {
-  local u="$1" h=""
-  if [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
+  local u="$1" h="" name='[A-Za-z0-9._-]+' path='[A-Za-z0-9._/-]+'
+  if [[ "${u}" != *:* ]]; then
+    h="github.com"
+  elif [[ "${u}" =~ ^(https?|ssh|git)://(${name}@)?(${name})(:[0-9]+)?/${path}$ ]]; then
+    h="${BASH_REMATCH[3]}"
+  elif [[ "${u}" =~ ^(${name}@)?(${name}):${path}$ ]]; then
     h="${BASH_REMATCH[2]}"
-  elif [[ "${u}" =~ ^[^/]*: ]]; then
-    h="${u%%:*}"
-    h="${h##*@}"
-    h="${h:-:}"
+  else
+    return 1
   fi
   h="${h,,}"
   case "${h}" in
-    ""|localhost|127.0.0.1|ssh.github.com) h="github.com" ;;
+    localhost|127.0.0.1|ssh.github.com) h="github.com" ;;
   esac
   printf '%s' "${h}"
 }
@@ -232,12 +238,13 @@ host_of() {
 # リポジトリとホストは origin の URL から決め、gh api の宛先を GH_HOST でそのホストに固定する。GH_REPO があれば、
 # origin から求めた名前と一致することを確かめる（大文字と小文字は区別しない）。一致しなければ repo-mismatch、
 # GH_HOST か GH_REPO（HOST/OWNER/REPO の形）のホストが違えば host-mismatch で止める（何も読まない）。
+# origin の URL が host_of の受け付ける形でなければ origin-url で止める。
 resolve_repo() {
   local url host
   url=$(git remote get-url "${REMOTE}" 2>/dev/null) || unknown "repo"
   REPO=$(repo_of "${url}")
   [[ "${REPO}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || unknown "repo"
-  host=$(host_of "${url}")
+  host=$(host_of "${url}") || unknown "origin-url"
   [ -z "${GH_HOST:-}" ] || [ "${GH_HOST,,}" = "${host}" ] || unknown "host-mismatch"
   if [ -n "${GH_REPO:-}" ]; then
     local g
