@@ -784,8 +784,9 @@ for url in "git@github.com:owner/repo.git" "https://github.com/owner/repo.git" "
 done
 
 # gh api の宛先は origin のホストに固定する。GH_HOST か GH_REPO のホストが違えば、何も読まずに止める。
-# 1 文字のホスト名（SSH のエイリアス）もそのホストにする（Windows のドライブ文字の C:/ と C:\ だけをパスとみなす）。
-for pair in "https://GHE.example.com/owner/repo.git ghe.example.com" "ssh://git@g/owner/repo.git g" "g:owner/repo.git g"; do
+# 1 文字のホスト名（SSH のエイリアス）もそのホストにする（g:/owner/repo の形を含む。ドライブ文字のパスとはみなさない）。
+for pair in "https://GHE.example.com/owner/repo.git ghe.example.com" "ssh://git@g/owner/repo.git g" "g:owner/repo.git g" \
+  "g:/owner/repo.git g" "C:/owner/repo.git c" ":owner/repo.git :" "git@:owner/repo.git :"; do
   host_case=$((${host_case:-0} + 1))
   new_case "resolve-host-${host_case}"
   git -C "${D}/a" remote set-url origin "${pair% *}"

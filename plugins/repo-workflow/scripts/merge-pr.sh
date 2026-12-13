@@ -210,16 +210,17 @@ repo_of() {
 }
 
 # host_of <url>: URL のホスト名を小文字で出す（scheme://[user@]host[:port]/... と [user@]host:path）。
-# ホストのない URL（ローカルのパス。Windows のドライブ文字を含む）、プロキシ（localhost、127.0.0.1）、ssh.github.com は
-# github.com を出す。
+# ホストのない URL（/ で始まるローカルのパス）、プロキシ（localhost、127.0.0.1）、ssh.github.com は github.com を出す。
+# 最初の / より前に : がある URL は [user@]host:path とみなす（C:/ のようなドライブ文字のパスも、ホスト c として扱う）。
+# その形でホストが空のときは : を出す（github.com にしない）。
 host_of() {
   local u="$1" h=""
-  if [[ "${u}" =~ ^[A-Za-z]:[/\\] ]]; then
-    h=""
-  elif [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
+  if [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
     h="${BASH_REMATCH[2]}"
-  elif [[ "${u}" =~ ^([^/@:]*@)?([^/:]+): ]]; then
-    h="${BASH_REMATCH[2]}"
+  elif [[ "${u}" =~ ^[^/]*: ]]; then
+    h="${u%%:*}"
+    h="${h##*@}"
+    h="${h:-:}"
   fi
   h="${h,,}"
   case "${h}" in
