@@ -30,7 +30,7 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 4. **受入テスト手順書**: `docs/acceptance/vX.Y.Z.md` を `docs/acceptance/README.md` の書式で作る。`X.Y.Z` は CHANGELOG に追記した見出しのバージョンと一致させる。このリリースに含まれる Issue の AC ごとに、手順・期待結果・判定欄（未実施）を持つブロックを置く。実施は人間がテスト環境で行う。Claude は実施しない。
 5. **コミットと push**: CHANGELOG と受入テスト手順書を意味のある単位でコミットし（メッセージは `<type>: <description>`）、`git push -u origin claude/release-vX.Y.Z` で push する。
 6. **リリース PR**: 手順書をコミットした後に、base が `develop` の Draft PR を、GitHub MCP の `create_pull_request`（`draft=true`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>` で作る（ローカルでは `gh pr create --draft --base develop` でもよい）。本文の節の名前と順は `repo-workflow:pr-handoff` の手順 7 と同じで、`docs/acceptance/vX.Y.Z.md` へのリンクは「人間が見るべき点」に書く。紐付く Issue がないため、手順 1〜6 の成果物の確認項目を「受入基準の判定」の表に AC として書く（リポジトリの規則の 3.1 の手順 5）。CI 状態の書き方は `repo-workflow:pr-handoff` と同じ。人間に `ci.yml` の手動実行を依頼しない。
-7. **`develop` へのマージ**: `repo-workflow:pr-handoff` の手順（`repository-workflow.md` 3.1）でリリース PR を `develop` へマージする。条件を満たさなければマージせずに止まる。bugfix 以降は、受入テストを `develop` -> `main` の前に人間が実施する。beta までの受入テストの扱いは規則に従う。Claude は受入テストを実施しない。
+7. **`develop` へのマージ**: `repo-workflow:pr-handoff` の手順（`repository-workflow.md` 3.1）でリリース PR を `develop` へマージする。条件を満たさなければマージせずに止まる。bugfix 以降は、受入テストを `develop` -> `main` の前に人間が実施する。beta までは、受入テスト手順書は作るが、実施を待たずに `main` へマージする（下の「main へのマージ」）。Claude は受入テストを実施しない。
 
 ## Closes 一覧と人間が確認する変更の一覧（後続の `develop` -> `main` PR 用）
 
@@ -64,8 +64,14 @@ Closes #15（#24: 行ったこと）
 `main` へマージしてよいのは、人間が始めた対話のセッションと、`repo-workflow:issue-launch` の親セッションだけである。`repo-workflow:issue-launch` の子のセッションと、ワーカープールが起動したセッションは、この節を使わない。この制限は規則と運用で守るもので、技術的には強制できない（すべてのセッションが所有者のトークンを使う）。
 
 1. **先頭の取得**: `git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop` の後、M = `git rev-parse --verify 'refs/remotes/origin/main^{commit}'`、H = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` とする。フェーズは M から読む。H が M の祖先なら（`git merge-base --is-ancestor <H> <M>` の終了コードが 0。M と H が同じときを含む）、マージするものがないので終わる。
-2. **検査**: beta までは `bash scripts/run-checks.sh`（全件の検査）を実行しない。PR 本文の検査の記録には「全件の検査は行っていない（フェーズ `<p>`）」と書く。
-3. **PR**: head が `develop`、base が `main` の Open の PR を `gh api "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:develop"` で探す。なければ、一覧の手順 8 と同じ手段で、Draft にせずに作る。あれば、その PR の本文を `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き直す。含まれる `develop` の PR は、日時ではなく履歴から求める: `git rev-list --first-parent <H> ^<M>` の各コミットについて、`gh api --paginate "repos/{owner}/{repo}/commits/<sha>/pulls?per_page=100"` の結果（全ページ）のうち、`merge_commit_sha` がそのコミットで、`base.ref` が `develop` で、マージ済みで、`head.sha` がそのコミットの 2 つ目の親である PR を取る。コミットの親が 2 つでないとき、当てはまる PR が 1 件でないときは、含まれる変更を特定できないので、止まって報告する（`merge-pr.sh` も同じ条件で確かめ、`reason=unattributed-commit` で止まる）。一覧の手順 3〜6 は、この PR の集合について行う。Issue 番号は、一覧の手順 3 の形に加えて、本文のクローズキーワードの後の `OWNER/REPO#N`（同じリポジトリ）と Issue の URL（`https://github.com/OWNER/REPO/issues/N`。同じリポジトリ）からも集める（`merge-pr.sh` が紐付く Issue として読む形と同じにする）。別のリポジトリの Issue を指すクローズキーワードがあれば、`merge-main` は `reason=linked-issue-unidentified` で止まる。本文は、その一覧を使い、規則と `.github/PULL_REQUEST_TEMPLATE.md` の節に従って、次を書く。
+2. **検査**: beta までは `bash scripts/run-checks.sh`（全件の検査）を実行しない。受入テスト（`docs/acceptance/`）の実施も待たない（手順書があっても、判定欄は未実施のままでよい）。PR 本文の検査の記録には「全件の検査は行っていない（フェーズ `<p>`）」と書く。
+3. **PR**: head が `develop`、base が `main` の Open の PR を `gh api "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:develop"` で探す。なければ、一覧の手順 8 と同じ手段で、Draft にせずに作る。あれば、その PR の本文を `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き直す。含まれる `develop` の PR は、日時ではなく履歴から求める: `git rev-list --first-parent <H> ^<M>` の各コミットについて、`gh api --paginate "repos/{owner}/{repo}/commits/<sha>/pulls?per_page=100"` の結果（全ページ）のうち、`merge_commit_sha` がそのコミットで、`base.ref` が `develop` で、マージ済みで、`head.sha` がそのコミットの 2 つ目の親である PR を取る。コミットの親が 2 つでないとき、当てはまる PR が 1 件でないときは、含まれる変更を特定できないので、止まって報告する（`merge-pr.sh` も同じ条件で確かめ、`reason=unattributed-commit` で止まる）。一覧の手順 3〜6 は、この PR の集合について行う。Issue 番号は、一覧の手順 3 の形ではなく、`merge-pr.sh` が紐付く Issue を読むのと同じ規則で集める: PR の `head.ref` が `claude/<n>-` で始まるときの n と、PR の本文に次の正規表現（jq の `scan`。大文字と小文字を区別しない）が一致したときの最後の数字。1 つ目か 2 つ目の括弧（`OWNER/REPO`）があるときは、同じリポジトリのものだけを使う。
+
+   ```
+   (?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+(?:([\w.-]+/[\w.-]+)?#|https?://(?:www\.)?github\.com/([\w.-]+/[\w.-]+)/issues/)([0-9]+)\b
+   ```
+
+   別のリポジトリの Issue を指すクローズキーワードがあれば、`merge-main` は `reason=linked-issue-unidentified` で止まる。本文は、その一覧を使い、規則と `.github/PULL_REQUEST_TEMPLATE.md` の節に従って、次を書く。
    - 「含まれる Issue」: 一覧の手順 4 の `Closes` の一覧（Issue ごとに由来の `develop` の PR の番号を併記する）と、含まれる `develop` の PR の番号の一覧（Issue を持たない PR も書く）。
    - 「人間が見るべき点」: 一覧の手順 6 の一覧。
    - 証跡の行 `main-merge-evidence: head=<H> main=<M> phase=<p>`。前後の空白を除いた行の全体がこの形と一致するように書く。H、M、`<p>` が変わったら書き直す。
