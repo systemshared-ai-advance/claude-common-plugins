@@ -221,7 +221,7 @@ host_of() {
   local u="$1" h="" name='[A-Za-z0-9._-]+' path='[A-Za-z0-9._/-]+'
   if [[ "${u}" != *:* ]]; then
     h="github.com"
-  elif [[ "${u}" =~ ^(https?|ssh)://(${name}@)?(${name})(:[0-9]+)?/${path}$ ]]; then
+  elif [[ "${u}" =~ ^(https?|ssh)://(${name}@)?(${name})(:[0-9]{1,5})?/${path}$ ]]; then
     h="${BASH_REMATCH[3]}"
   elif [[ "${u}" =~ ^(${name}@)?(${name}):/?[A-Za-z0-9._-]${path}$ ]]; then
     h="${BASH_REMATCH[2]}"
