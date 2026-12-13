@@ -784,13 +784,17 @@ for url in "git@github.com:owner/repo.git" "https://github.com/owner/repo.git" "
 done
 
 # gh api の宛先は origin のホストに固定する。GH_HOST か GH_REPO のホストが違えば、何も読まずに止める。
-new_case resolve-host-enterprise
-git -C "${D}/a" remote set-url origin "https://GHE.example.com/owner/repo.git"
-OUT="" RC=0
-OUT="$(cd "${D}/a" && env -u GH_REPO GH_HOST=ghe.example.com bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
-expect_rc 3; expect_out "result=unknown step=develop"
-[ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "ghe.example.com" ] || fail "GH_HOST was not the origin host"
-done_case
+# 1 文字のホスト名（SSH のエイリアス）もそのホストにする（Windows のドライブ文字の C:/ と C:\ だけをパスとみなす）。
+for pair in "https://GHE.example.com/owner/repo.git ghe.example.com" "ssh://git@g/owner/repo.git g" "g:owner/repo.git g"; do
+  host_case=$((${host_case:-0} + 1))
+  new_case "resolve-host-${host_case}"
+  git -C "${D}/a" remote set-url origin "${pair% *}"
+  OUT="" RC=0
+  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
+  expect_rc 3; expect_out "result=unknown step=develop"
+  [ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "${pair#* }" ] || fail "GH_HOST was not the origin host ${pair#* }"
+  done_case
+done
 for env_set in "GH_HOST=other.example.com" "GH_REPO=other.example.com/owner/repo"; do
   host_no=$((${host_no:-0} + 1))
   new_case "unknown-host-mismatch-${host_no}"

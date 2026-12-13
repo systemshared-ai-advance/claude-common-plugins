@@ -214,14 +214,16 @@ repo_of() {
 # github.com を出す。
 host_of() {
   local u="$1" h=""
-  if [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
+  if [[ "${u}" =~ ^[A-Za-z]:[/\\] ]]; then
+    h=""
+  elif [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
     h="${BASH_REMATCH[2]}"
   elif [[ "${u}" =~ ^([^/@:]*@)?([^/:]+): ]]; then
     h="${BASH_REMATCH[2]}"
   fi
   h="${h,,}"
   case "${h}" in
-    ""|[a-z]|localhost|127.0.0.1|ssh.github.com) h="github.com" ;;
+    ""|localhost|127.0.0.1|ssh.github.com) h="github.com" ;;
   esac
   printf '%s' "${h}"
 }
