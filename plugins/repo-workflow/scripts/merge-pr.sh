@@ -213,17 +213,17 @@ repo_of() {
 # host_of <url>: URL のホスト名を小文字で出す。受け付ける形は次の 3 つだけで、ほかは 1 を返す（git と解釈がずれる形を
 # 推測しない）。
 #   - : を含まない文字列（ローカルのパス）: github.com
-#   - (https|http|ssh|git)://[user@]host[:port]/path
-#   - [user@]host:path（C:/ のようなドライブ文字のパスも、ホスト c として扱う）
+#   - (https|http|ssh)://[user@]host[:port]/path
+#   - [user@]host:path（path は // で始まらない。C:/ のようなドライブ文字のパスも、ホスト c として扱う）
 # user、host、path は英数字と . _ - （path は / も）だけとする。プロキシ（localhost、127.0.0.1）と ssh.github.com は
 # github.com を出す。
 host_of() {
   local u="$1" h="" name='[A-Za-z0-9._-]+' path='[A-Za-z0-9._/-]+'
   if [[ "${u}" != *:* ]]; then
     h="github.com"
-  elif [[ "${u}" =~ ^(https?|ssh|git)://(${name}@)?(${name})(:[0-9]+)?/${path}$ ]]; then
+  elif [[ "${u}" =~ ^(https?|ssh)://(${name}@)?(${name})(:[0-9]+)?/${path}$ ]]; then
     h="${BASH_REMATCH[3]}"
-  elif [[ "${u}" =~ ^(${name}@)?(${name}):${path}$ ]]; then
+  elif [[ "${u}" =~ ^(${name}@)?(${name}):/?[A-Za-z0-9._-]${path}$ ]]; then
     h="${BASH_REMATCH[2]}"
   else
     return 1

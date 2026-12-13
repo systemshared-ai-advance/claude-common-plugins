@@ -801,7 +801,8 @@ for url in ":owner/repo.git" "git@:owner/repo.git" "github.com:x@[evil.example]:
   "ssh://github.com/x@[evil.example]/owner/repo" "https://evil.invalid#@github.com/owner/repo" \
   "https://evil.invalid?@github.com/owner/repo" 'https://evil.invalid\@github.com/owner/repo' \
   "https://user:pass@github.com/owner/repo" "localhost::evil.example/owner/repo" "file://github.com/owner/repo" \
-  "https://[::1]/owner/repo" 'C:\owner\repo'; do
+  "https://[::1]/owner/repo" 'C:\owner\repo' "localhost://evil.example/owner/repo" \
+  "github.com://evil.example/owner/repo" "git://x@localhost/owner/repo" "ftp://evil.example/owner/repo"; do
   bad_no=$((${bad_no:-0} + 1))
   new_case "unknown-origin-url-${bad_no}"
   git -C "${D}/a" remote set-url origin "${url}"
