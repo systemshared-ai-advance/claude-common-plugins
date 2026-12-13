@@ -1,6 +1,6 @@
 ---
 name: release-prep
-description: リリース準備として、リリースブランチの作成、CHANGELOG エントリの追記（バージョンは見出しにのみ存在する）、受入テスト手順書の作成、develop 宛てのリリース PR の作成と develop へのマージ、後続の develop -> main PR 用の Closes 一覧と人間が確認する変更の一覧の作成、人間が頼んだときの develop -> main PR の作成を行う。「リリース準備をして」「vX.Y.Z のリリース PR を作って」「リリースに含まれる Issue を集めて」「develop -> main の PR を作って」と言われた時に使用する。
+description: リリース準備として、リリースブランチの作成、CHANGELOG エントリの追記（バージョンは見出しにのみ存在する）、受入テスト手順書の作成、develop 宛てのリリース PR の作成と develop へのマージ、後続の develop -> main PR 用の Closes 一覧と人間が確認する変更の一覧の作成、人間が頼んだときの develop -> main PR の作成、フェーズが beta までのときの develop -> main PR の main 用モード（merge-pr.sh の check-main、merge-main）でのマージを行う。「リリース準備をして」「vX.Y.Z のリリース PR を作って」「リリースに含まれる Issue を集めて」「develop -> main の PR を作って」「main へマージして」と言われた時に使用する。
 argument-hint: "<X.Y.Z またはバンプ種別>"
 ---
 
@@ -23,7 +23,7 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 1. **前提の確認**
    - 人間から `X.Y.Z` またはバンプ種別（major / minor / build）を受け取る。バンプ種別だけの場合は、`docs/CHANGELOG.md` の先頭見出しのバージョンから `X.Y.Z` を計算し、人間に確認する。指定がなければ報告して止まる。
    - `git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop` の後、`git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` で `develop` の先頭コミット（以下 D）を取得する。この節では、`main` と `develop` を git のコマンドに渡すときは短い名前（`origin/main`、`origin/develop`）を使わず、完全な名前か sha を使う（理由は `repo-workflow:issue-pickup` の 2.0 の手順 1）。
-   - `develop` の先頭のツリーで `bash scripts/run-checks.sh` を実行する。これは全件の検査を実行する契機の 1 つである（作業ブランチの PR では実行しない。もう 1 つの契機は、所有者が対話のセッションで依頼したとき）。別の作業ツリー（`git worktree add --detach <ディレクトリ> <D>`）で実行するか、`git switch --detach <D>` の後で実行する。実行の前に `git status --short` が空である（未コミットの変更と未追跡のファイルがない）ことを確認し、空でなければ報告して止まる。`run-checks.sh` の前に、同じ作業ツリーで、`origin` の `main` の `.claude/repo-workflow.json`（`repo-workflow:issue-pickup` の 2.0 の手順 1 のとおり、`refs/remotes/origin/main` から求めた sha で読む）の `pre_check_commands` を順に実行する（同じく 2.0.1）。どれかが失敗したら報告して止まる。終了コード 0 のときだけ `PASS`。失敗なら報告して止まる。
+   - beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、この項の `bash scripts/run-checks.sh` と `pre_check_commands` を実行せず、記録に「全件の検査は行っていない（フェーズ `<p>`）」と書いて次の項へ進む。bugfix 以降は、`develop` の先頭のツリーで `bash scripts/run-checks.sh` を実行する。これは全件の検査を実行する契機の 1 つである（作業ブランチの PR では実行しない。もう 1 つの契機は、所有者が対話のセッションで依頼したとき）。別の作業ツリー（`git worktree add --detach <ディレクトリ> <D>`）で実行するか、`git switch --detach <D>` の後で実行する。実行の前に `git status --short` が空である（未コミットの変更と未追跡のファイルがない）ことを確認し、空でなければ報告して止まる。`run-checks.sh` の前に、同じ作業ツリーで、`origin` の `main` の `.claude/repo-workflow.json`（`repo-workflow:issue-pickup` の 2.0 の手順 1 のとおり、`refs/remotes/origin/main` から求めた sha で読む）の `pre_check_commands` を順に実行する（同じく 2.0.1）。どれかが失敗したら報告して止まる。終了コード 0 のときだけ `PASS`。失敗なら報告して止まる。
    - 続けて `gh api "repos/{owner}/{repo}/actions/workflows/ci.yml"` で `ci.yml` があるかを確かめる。`HTTP 404` で失敗したときは `ci.yml` がないリポジトリで、上の `run-checks.sh` の `PASS` だけで判定し、この項の残りを行わない。ほかの失敗のときは報告して止まる。`ci.yml` があれば、`gh run list --workflow ci.yml --commit <先頭の sha> --json databaseId,status,conclusion,createdAt,url` を読み、実行ごとに `gh run view <id> --json jobs` で OS ごとの結論を読む。その sha に対する実行のうち、ある OS のジョブの結論が `failure` または `timed_out` で、同じ OS についてそれより後に成功した実行がないものがあれば、CI が失敗しているとして報告して止まる。実行がなければ `NOT_CONFIGURED` と記録する。判定できないとき（実行中、結論を読めない、どの OS のジョブか分からないなど）は、報告して止まる。
 2. **リリースブランチ**: 同名のブランチが既にないことを `git ls-remote --heads origin claude/release-vX.Y.Z` で確認し（出力に名前（2 列目）が `refs/heads/claude/release-vX.Y.Z` と完全に一致する行がないこと。`ls-remote` のパターンは名前の末尾でも一致するため、出力が空かどうかでは判断しない。コマンドが失敗したときは確認できないものとして止まる）、同じバージョンの Open の PR がないことを `gh api --paginate "repos/{owner}/{repo}/pulls?state=open&per_page=100" --jq '.[] | [.number, .head.ref] | @tsv'`（ローカルでは `gh pr list --state open --json number,headRefName` でもよい）で確認する。どちらかがあれば、作らずに報告して止まる。なければ `git switch -c claude/release-vX.Y.Z <D>` で作る。
 3. **CHANGELOG エントリ**: `docs/CHANGELOG.md` のアンカー行（`<!-- 新しいエントリはこの行の直下に追加 -->`）の直下に、`## [X.Y.Z] - YYYY-MM-DD` の見出しで直接追記する。既存エントリの書式（`### 追加` / `### 変更` / `### 修正`）に従い、`core-dev:changelog-commit` の記載ルールに沿って機能単位で簡潔に書く。内容は、前回のリリース以降に `develop` へマージされた PR（下の Closes 一覧の手順 1〜2 で集めたもの）から作る。`package.json` やその他のバージョンファイルは作らない。
@@ -55,12 +55,39 @@ Closes #15（#24: 行ったこと）
 ```
 
 7. リリース PR を作るときは、一覧を報告に添える。リリース PR の作成後に `develop` へマージされた PR は一覧に入らないため、`develop` -> `main` の PR を作る時点で、手順 1〜6 をやり直して一覧を作り直す。
-8. `develop` -> `main` の PR は、人間が頼んだときに Claude が作る（人間が自分で作ってもよい）。head は `develop`、base は `main` で、Draft にしない（GitHub MCP の `create_pull_request`（`draft=false`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>`）。本文の節の名前と順は、リポジトリの規則（`repository-workflow.md` の第4節と 4.1）と `.github/PULL_REQUEST_TEMPLATE.md` に従う。手順 4 の一覧を「含まれる Issue」に、手順 6 の一覧を確かめる内容として「人間が見るべき点」に書く。検査の記録には、`develop` の先頭で手順 1 と同じく実行した `bash scripts/run-checks.sh` の結果（PASS / FAIL、コミット、時刻）を書く。`develop` の先頭が変わったときは、新しい先頭で実行し直し、一覧と記録を書き直す。マージは人間が行い、Claude はマージしない。
+8. `develop` -> `main` の PR は、人間が頼んだときに Claude が作る（人間が自分で作ってもよい）。head は `develop`、base は `main` で、Draft にしない（GitHub MCP の `create_pull_request`（`draft=false`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>`）。本文の節の名前と順は、リポジトリの規則（`repository-workflow.md` の第4節と 4.1）と `.github/PULL_REQUEST_TEMPLATE.md` に従う。手順 4 の一覧を「含まれる Issue」に、手順 6 の一覧を確かめる内容として「人間が見るべき点」に書く。検査の記録には、`develop` の先頭で手順 1 と同じく実行した `bash scripts/run-checks.sh` の結果（PASS / FAIL、コミット、時刻）を書く。`develop` の先頭が変わったときは、新しい先頭で実行し直し、一覧と記録を書き直す。bugfix 以降は、マージは人間が行い、Claude はマージしない。beta までは、下の「main へのマージ」に従う。
+
+## main へのマージ（beta まで）
+
+フェーズ（`repo-workflow:pr-handoff` の「フェーズ」の手順で読む。以下 `<p>`）が beta までのときだけ、Claude が `develop` -> `main` の PR を作り、`merge-pr.sh` の main 用モード（`check-main`、`merge-main`）でマージする。bugfix 以降は、この節を使わず、上の手順 8 のとおり人間がマージする。規則がこの節と食い違うときは規則に従う。
+
+`main` へマージしてよいのは、人間が始めた対話のセッションと、`repo-workflow:issue-launch` の親セッションだけである。`repo-workflow:issue-launch` の子のセッションと、ワーカープールが起動したセッションは、この節を使わない。この制限は規則と運用で守るもので、技術的には強制できない（すべてのセッションが所有者のトークンを使う）。
+
+1. **先頭の取得**: `git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop` の後、M = `git rev-parse --verify 'refs/remotes/origin/main^{commit}'`、H = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` とする。フェーズは M から読む。M と H が同じなら、マージするものがないので終わる。
+2. **検査**: beta までは `bash scripts/run-checks.sh`（全件の検査）を実行しない。PR 本文の検査の記録には「全件の検査は行っていない（フェーズ `<p>`）」と書く。
+3. **PR**: head が `develop`、base が `main` の Open の PR を `gh api "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:develop"` で探す。なければ、上の手順 8 と同じ手段で、Draft にせずに作る。本文は、上の手順 1〜6 で作り直した一覧を使い、規則と `.github/PULL_REQUEST_TEMPLATE.md` の節に従って、次を書く。
+   - 「含まれる Issue」: 手順 4 の `Closes` の一覧（Issue ごとに由来の `develop` の PR の番号を併記する）。
+   - 「人間が見るべき点」: 手順 6 の一覧。
+   - 証跡の行 `main-merge-evidence: head=<H> main=<M> phase=<p>`。前後の空白を除いた行の全体がこの形と一致するように書く。H、M、`<p>` が変わったら書き直す。
+4. **スクリプトの取得**: `repo-workflow:pr-handoff` の手順 9 と同じく、`repo-workflow:issue-pickup` の 2.0 の手順で、M の `.claude/repo-workflow.json` の `plugin_sha` から `merge-pr.sh` を一時ディレクトリに写す。取得できないときは止まって報告する。
+5. **確認**: `bash <写したファイル> check-main --pr <n> --head <H> --main <M>` を実行する。`result=ok` のときだけ続ける。`result=invalid-args` のときは、`plugin_sha` の版に main 用モードがない。止まって報告する。
+6. **マージ**: `bash <写したファイル> merge-main --pr <n> --head <H> --main <M>` を実行する。`gh pr merge`、GitHub MCP のマージ、auto-merge は使わない。
+   - `result=merged pr=<n> merge_sha=<sha>`: PR と、含まれる Issue のそれぞれに、同じ `<sha>` のコメントがまだないことを確かめてから、「フェーズ `<p>` の規則で Claude が main にマージした（`<sha>`）」とコメントする。タグと GitHub Release は作らない。
+   - `result=stop reason=merged`（マージの後にもう一度実行したとき）: PR の `merge_commit_sha` と `merged_by.login` を読み、自分のマージであれば、同じ手順でコメントする（同じ sha のコメントがあれば書かない）。
+   - `result=stop` の `reason` が `head-moved`、`develop-moved`、`main-moved`、`base-moved`、`evidence-missing` のどれか: 手順 1 からやり直す（一覧と証跡の行を作り直す。1 回まで。2 回目は下の「ほかの」と同じく扱う）。
+   - `result=stop reason=check-pending`: 60 秒待って同じコマンドをやり直す。30 分たっても同じなら、下の「ほかの」と同じく扱う。
+   - ほかの `result=stop` と `result=unknown`: マージしない。出力の行を PR にコメントし、人間に報告する。人間がマージする。止まった後に、ほかの手段でマージしない。次のものは、Claude がマージしない変更である。
+     - `self-protected path=<path>`、`gated-path path=<path>`: `.claude`、`.github`、`scripts` の下、指示のファイル、`gated_paths` に当たる変更。フェーズを変える PR（beta -> bugfix、bugfix -> production など。`phase` は `.claude/` の下の設定にある）もここで止まる。人間が成果物を確かめた後にマージする。
+     - `phase-not-allowed phase=<p>`: bugfix 以降である。
+     - `first-main-pr`: base が `main` の PR が 1 件もマージされていない。
+     - `label-gate-blocked`、`label-ai-blocked`、`label-needs-human`（`on=` は main の PR、含まれる PR、その Issue）。
+     - `develop-evidence-missing pr=<n>`、`reviewed-not-ancestor pr=<n> reviewed=<R>`、`unattributed-commit commit=<sha>`、`linked-issue-unidentified`: 含まれる変更を確かめられない。
 
 ## してはいけないこと
 
 - `main` への push
 - `develop` への push（リリースブランチからの PR 経由でのみ入れる）
-- `develop` -> `main` の PR のマージ（人間が行う）
+- bugfix 以降の `develop` -> `main` の PR のマージ（人間が行う）
+- beta まででも、`merge-pr.sh` の `check-main` と `merge-main` を通さない `main` へのマージ、`merge-main` が `result=stop` または `result=unknown` を出した後のマージ、`repo-workflow:issue-launch` の子のセッションとワーカープールが起動したセッションでの `main` へのマージ
 - `repo-workflow:pr-handoff`（`repository-workflow.md` 3.1）を通さないリリース PR のマージ
 - タグの作成と GitHub Release の作成（`main` へのマージ後に人間が行う）

@@ -4,6 +4,13 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.23] - 2026-12-13
+
+### 変更
+- repo-workflow プラグイン: スキルをフェーズに合わせた。フェーズは origin の main の `.claude/repo-workflow.json` の `phase` から読む（pr-handoff の「フェーズ」）。design から beta までは、独立レビューを PR ごとに 1 回行って結果を PR にコメントし、証跡を `develop-merge-evidence: ... review=APPROVE reviewed=<R>` の形で書く。セキュリティに関係しない HIGH の不具合は `review-finding` の Issue にして延期できる（CRITICAL、セキュリティの指摘、AC の FAIL は止めて直す）。全件の検査（run-checks.sh）を求めない。release-prep は develop -> main の PR を作り、`merge-pr.sh` の `check-main` と `merge-main` でマージする。issue-launch の親セッションは、子の PR のマージの後に同じ手順で main へマージする。bugfix 以降は従来の手順のまま（#44、repo-workflow 0.2.6）
+- repo-workflow プラグイン: issue-launch の子の固定の指示に、どのフェーズでも main へマージしない文を足した（#44）
+- core-dev プラグイン: code-review に、呼び出し側が design から beta のフェーズを渡したときだけ、セキュリティに関係しない HIGH の不具合を Issue 化を条件に `VERDICT: APPROVE` とする例外を足した（#44、core-dev 0.2.10）
+
 ## [0.1.22] - 2026-12-11
 
 ### 追加

@@ -97,13 +97,15 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
    2. 変更した範囲の試験: コミットしていない変更も含めるため、`git diff --name-only refs/remotes/origin/develop...HEAD`（コミット済み）、`git diff --name-only HEAD`（ステージ済みと未ステージ）、`git ls-files --others --exclude-standard`（未追跡）の出力を合わせて変更したファイルを求め、それを対象にするテストを実行する。例: `npx vitest run <テストファイル>` または `npm test -- <パス>`（JavaScript / TypeScript）、`pytest <パス>`（Python）、`go test ./<パッケージ>/...`（Go）、`bash <そのスクリプトのテスト>`（`scripts/run-checks.sh` の CHECKS にあるスクリプトを変えたとき）。変更した範囲にテストがない（ドキュメントだけの変更など）ときは、テストがないことと理由を記録する。
    3. `bash scripts/validate-repo.sh` を実行する。
 
-   全件の検査は、実装のまとまりが終わり、所有者が動作を確かめる前に、`develop` の先頭で 1 回実行する（所有者が対話のセッションで依頼したとき、`repo-workflow:release-prep` の手順 1）。
+   全件の検査は、bugfix 以降に、実装のまとまりが終わり、所有者が動作を確かめる前に、`develop` の先頭で 1 回実行する（所有者が対話のセッションで依頼したとき、`repo-workflow:release-prep` の手順 1）。beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、成果物の確認の前にも全件の検査を求めない。AC の確認はどのフェーズでも行い、FAIL の AC は延期せずに止めて直す。
 4. `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れる場合は、変更の内容（何をする変更か。ファイルのパスの一覧ではない）を PR 本文の「人間が見るべき点」に 1 行に 1 件ずつ書く（`repository-workflow.md` 第3節と 8 章）。`gate:needs-human` は付けず、ここで止まらない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く）。独立レビューでは `main` の版の `REVIEW.md`（`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として `git show <M>:REVIEW.md`）の確認項目を重点的に見る。
 5. 意味のある単位でコミットする。メッセージは `<type>: <description>`（`CONTRIBUTING.md`）。
 
 ## 4. 独立レビュー
 
 実装したモデルとは別のモデル（または Codex）のサブエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
+
+beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、独立レビューを PR ごとに 1 回とし、指摘を直した後の再レビューを繰り返さない。レビューは `repo-workflow:pr-handoff` の手順 5 で行えばよく、この節で別に行わなくてよい。指摘の扱い（CRITICAL、セキュリティの指摘、AC の FAIL は止めて直す。セキュリティに関係しない HIGH の不具合は Issue にして延期できる）と、レビューの後に許す変更は、`repo-workflow:pr-handoff` の手順 5 と「HIGH の指摘の延期」に従う。bugfix 以降は上の手順のまま。
 
 ## 5. push と Draft PR
 
@@ -125,7 +127,7 @@ Draft PR を作った後は、`repo-workflow:pr-handoff` の手順で続ける�
 
 - `main` と `develop` への push
 - `repo-workflow:pr-handoff` と、`plugin_sha` から取得した `merge-pr.sh`（`repo-workflow:issue-pickup` の 2.0）を通さないマージ（`gh pr merge`、GitHub MCP のマージ、auto-merge を含む）
-- `main` 宛ての PR のマージ
+- この手順での `main` 宛ての PR のマージ（`develop` -> `main` は `repo-workflow:release-prep` の「main へのマージ」で扱う。`repo-workflow:issue-launch` の子のセッションと、ワーカープールが起動したセッションは、どのフェーズでも `main` へマージしない）
 - タグと GitHub Release の作成
 - `ai:ready` ラベルの削除
 - `repository-workflow.md` 1.1 の条件を満たさない `ai:ready` の付与
