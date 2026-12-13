@@ -132,7 +132,7 @@ stop: 止まった手順と理由（マージしたときは none）
 
 4 章の表で「マージした」と判定した後、親はフェーズを読む（`repo-workflow:pr-handoff` の「フェーズ」）。
 
-- **beta まで**: 親が `repo-workflow:release-prep` の「main へのマージ」の手順で、`develop` -> `main` の PR を作り、`merge-pr.sh` の `check-main` と `merge-main` でマージする。`merge-main` が `result=stop` か `result=unknown` を出したとき（自己保護のパスや `gated_paths` に当たる変更、フェーズを変える PR、`first-main-pr` などは、人間がマージする）は、マージせず、出力の行を PR にコメントして人間に報告する。`main` へのマージが止まっていても、次の Issue は起動してよい（1 章からやり直す）。
+- **beta まで**: 親が `repo-workflow:release-prep` の「main へのマージ」の手順で、`develop` -> `main` の PR を作り、`merge-pr.sh` の `check-main` と `merge-main` でマージする。`check-main` か `merge-main` が `result=stop` か `result=unknown` を出したとき（自己保護のパスや `gated_paths` に当たる変更、フェーズを変える PR、`first-main-pr` などは、人間がマージする）は、マージせず、出力の行を PR にコメントして人間に報告する。`main` へのマージが止まっていても、次の Issue は起動してよい（1 章からやり直す）。
 - **bugfix 以降**: 親は `develop` -> `main` の PR を作らず、マージもしない。人間がマージする。
 
 `main` へマージしてよいのは、人間が始めた対話のセッションと、この親セッションだけである。子のセッションと、ワーカープールが起動したセッションは、どのフェーズでも `main` へマージしない（3 章の固定の指示の 8。ワーカープールが起動するセッションの固定の指示にも、同じ文を入れる）。子やワーカープールのセッションがマージを試みても、技術的には防げない（すべてのセッションが所有者のトークンを使い、`merge-pr.sh` はセッションの種別を判定しない）。この制限は、規則と固定の指示で守る。
