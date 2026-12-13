@@ -767,10 +767,11 @@ GH_REPO="other/repo" check; expect_rc 3; expect_out "result=unknown step=repo-mi
 [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with a mismatched GH_REPO"
 done_case
 
-# GH_REPO がないときは origin の URL の末尾 2 要素を使う（ssh、https、ssh://、セッションのプロキシの形）。
+# GH_REPO がないときは origin の URL の末尾 2 要素を使う（ssh、https、ssh://、セッションのプロキシ、SSH の 443 番の形）。
 # URL はつながらないため、PR を読んだ後の develop の読み取りで unknown になる。PR を owner/repo で読んだことを確かめる。
 for url in "git@github.com:owner/repo.git" "https://github.com/owner/repo.git" "https://github.com/owner/repo/" \
-  "ssh://git@github.com/owner/repo.git" "http://local_proxy@127.0.0.1:34567/git/owner/repo"; do
+  "ssh://git@github.com/owner/repo.git" "http://local_proxy@127.0.0.1:34567/git/owner/repo" \
+  "ssh://git@ssh.github.com:443/owner/repo.git"; do
   url_no=$((${url_no:-0} + 1))
   new_case "resolve-repo-${url_no}"
   git -C "${D}/a" remote set-url origin "${url}"

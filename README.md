@@ -258,6 +258,8 @@ consumer のリポジトリのルートの `.claude/repo-workflow.json` に置�
 - 別の PR のブランチに重ねた PR では、外側の PR だけを特定する。内側の PR のラベルは確かめられない。
 - 8.1 のうちパスで決まらないものを判定したかどうかは、`gate:needs-human` のラベルでしか分からない。このラベルは、develop へのマージの後も PR から外さない。
 - 証跡の行は PR 本文の自己申告で、編集できる。M から H の差分に対する独立レビューとチェックの結果を、信頼できる実行主体から得る仕組みはなく、レビューの後の変更も検出できない（`check-main` と `merge-main` は毎回、標準エラーに警告の行を出す）。
+- `gh api` の宛先は origin の URL のホストで決める。ホストのない URL、セッションのプロキシ（localhost、127.0.0.1）、`ssh.github.com` は github.com とみなすため、プロキシの転送先が GitHub Enterprise のときは、git で確かめたリポジトリと API の宛先が別になりうる。github.com で使う前提である。
+- 本文のクローズキーワードの Issue の URL は `github.com` の形だけを紐付く Issue として読む（GitHub Enterprise の URL の Issue のラベルは確かめない）。
 - `merge-pr.sh` は、自分が M の `plugin_sha` のコミットのものであることを確かめない。呼び出す側が、`--main` に渡す M の `plugin_sha` から取得する。
 
 リポジトリごとの値の例（#8 の差分の表から）:

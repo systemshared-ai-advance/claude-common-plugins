@@ -125,7 +125,7 @@
 # 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
 # result=unknown step=repo-mismatch で止める。ホストも origin の URL で決めて GH_HOST に固定する（ホストのない URL と
-# セッションのプロキシ localhost、127.0.0.1 は github.com）。GH_HOST か GH_REPO のホストがそれと違えば
+# セッションのプロキシ localhost、127.0.0.1、SSH の 443 番の ssh.github.com は github.com）。GH_HOST か GH_REPO のホストがそれと違えば
 # result=unknown step=host-mismatch で止める。
 set -euo pipefail
 
@@ -210,7 +210,8 @@ repo_of() {
 }
 
 # host_of <url>: URL のホスト名を小文字で出す（scheme://[user@]host[:port]/... と [user@]host:path）。
-# ホストのない URL（ローカルのパス。Windows のドライブ文字を含む）とプロキシ（localhost、127.0.0.1）は github.com を出す。
+# ホストのない URL（ローカルのパス。Windows のドライブ文字を含む）、プロキシ（localhost、127.0.0.1）、ssh.github.com は
+# github.com を出す。
 host_of() {
   local u="$1" h=""
   if [[ "${u}" =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?([^/:]+) ]]; then
@@ -220,7 +221,7 @@ host_of() {
   fi
   h="${h,,}"
   case "${h}" in
-    ""|[a-z]|localhost|127.0.0.1) h="github.com" ;;
+    ""|[a-z]|localhost|127.0.0.1|ssh.github.com) h="github.com" ;;
   esac
   printf '%s' "${h}"
 }
