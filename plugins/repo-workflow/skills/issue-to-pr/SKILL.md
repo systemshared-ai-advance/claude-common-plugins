@@ -105,7 +105,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 
 実装したモデルとは別のモデル（または Codex）のサブエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
 
-beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、独立レビューを PR ごとに 1 回とし、指摘を直した後の再レビューを繰り返さない。レビューは `repo-workflow:pr-handoff` の手順 5 で行えばよく、この節で別に行わなくてよい。そのときは、5 節の Draft PR の本文の「検査とレビュー」に、独立レビューは `repo-workflow:pr-handoff` の手順 5 で行うと書く（判定を書かない）。指摘の扱い（CRITICAL、セキュリティの指摘、AC の FAIL は止めて直す。セキュリティに関係しない HIGH の不具合は Issue にして延期できる）と、レビューの後に許す変更は、`repo-workflow:pr-handoff` の手順 5 と「HIGH の指摘の延期」に従う。bugfix 以降は上の手順のまま。
+beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、独立レビューを PR ごとに 1 回とし、指摘を直した後の再レビューを繰り返さない。レビューはこの節では行わず、`repo-workflow:pr-handoff` の手順 5 で行う。5 節の Draft PR の本文の「検査とレビュー」には、独立レビューの判定の代わりに、`repo-workflow:pr-handoff` の手順 5 で行うと書く。指摘の扱い（CRITICAL、セキュリティの指摘、AC の FAIL は止めて直す。セキュリティに関係しない HIGH の不具合は Issue にして延期できる）と、レビューの後に許す変更は、`repo-workflow:pr-handoff` の手順 5 と「HIGH の指摘の延期」に従う。bugfix 以降は上の手順のまま。
 
 ## 5. push と Draft PR
 
@@ -115,7 +115,7 @@ beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、独立レ
    - 「変更の要点」: 何をなぜ変えたかを数個の箇条書きで書く
    - 「人間が見るべき点」: 判断が要る点、未解決のリスク、3 節の手順 4 の変更の内容、SKIPPED にした AC、Windows / macOS での確認が要るときはその理由を、1 行に 1 件ずつ書く（なければ「なし」）
    - 「受入基準の判定」: AC、判定（PASS / FAIL / SKIPPED）、根拠（1 行）の表
-   - 「検査とレビュー」: 3 節の手順 3 の変更した範囲の試験と `bash scripts/validate-repo.sh` の結果（PASS / FAIL と対象コミット）、4 節の独立レビューの判定（対応していない指摘があればその件数）
+   - 「検査とレビュー」: 3 節の手順 3 の変更した範囲の試験と `bash scripts/validate-repo.sh` の結果（PASS / FAIL と対象コミット）、4 節の独立レビューの判定（対応していない指摘があればその件数。beta までは、4 節のとおり、`repo-workflow:pr-handoff` の手順 5 で行うと書く）
    - 規則がリポジトリごとの節を定めるときは、その節
    - 機械が読む行: CI 状態の 2 行（`CI 状態（Windows）:`、`CI 状態（macOS）:`。どちらも `NOT_CONFIGURED` で作り、値は `repo-workflow:pr-handoff` の手順 6 で確かめる。Claude は `ci.yml` を起動せず、人間に手動実行を依頼しない）。証跡の行は `repo-workflow:pr-handoff` の手順 7 で書く
    - 末尾の閉じた `<details>`: AC ごとの根拠の詳細、検証のコマンド、独立レビューの指摘と対応
