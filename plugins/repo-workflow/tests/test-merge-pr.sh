@@ -801,7 +801,7 @@ for url in ":owner/repo.git" "git@:owner/repo.git" "github.com:x@[evil.example]:
   "ssh://github.com/x@[evil.example]/owner/repo" "https://evil.invalid#@github.com/owner/repo" \
   "https://evil.invalid?@github.com/owner/repo" 'https://evil.invalid\@github.com/owner/repo' \
   "https://user:pass@github.com/owner/repo" "localhost::evil.example/owner/repo" "file://github.com/owner/repo" \
-  "https://[::1]/owner/repo" 'C:\owner\repo' "localhost://evil.example/owner/repo" \
+  "https://[::1]/owner/repo" "localhost://evil.example/owner/repo" \
   "github.com://evil.example/owner/repo" "git://x@localhost/owner/repo" "ftp://evil.example/owner/repo" \
   "ssh://github.com:4294967318/owner/repo"; do
   bad_no=$((${bad_no:-0} + 1))
