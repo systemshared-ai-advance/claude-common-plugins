@@ -94,7 +94,7 @@
 # total_commits と件数が一致することを確かめる（違えば unknown step=history。浅い clone など）。各 PR は
 # commits/<sha>/pulls から、merge_commit_sha がそのコミットで base が develop の PR に限って特定する。
 # 変更ファイルは、PR ごとに（マージコミットの 1 つ目の親からマージコミットまで）と、M から H まで、
-# git diff-tree -r --no-renames --ignore-submodules=none で読む（改名は元と先の両方、削除、実行権限とシンボリックリンクの変更、
+# git diff-tree -r --no-renames --no-relative --ignore-submodules=none で読む（改名は元と先の両方、削除、実行権限とシンボリックリンクの変更、
 # サブモジュールを含む。一覧の上限はない）。
 # 自己保護のパス（RE_SELF_PROTECTED。大文字と小文字を区別しない）に触れる PR は人間がマージする。範囲は
 # このファイルに固定し、設定からは弱められない。M の gated_paths は追加として当てる（空でも自己保護は確かめる）。
@@ -213,7 +213,7 @@ repo_of() {
 # host_of <url>: URL のホスト名を小文字で出す。受け付ける形は次の 3 つだけで、ほかは 1 を返す（git と解釈がずれる形を
 # 推測しない）。
 #   - : を含まない文字列（ローカルのパス）: github.com
-#   - (https|http|ssh)://[user@]host[:port]/path
+#   - (https|http|ssh)://[user@]host[:port]/path（port は、プロキシと ssh.github.com のときだけ）
 #   - [user@]host:path（path は // で始まらない。C:/ のようなドライブ文字のパスも、ホスト c として扱う）
 # user、host、path は英数字と . _ - （path は / も）だけとする。プロキシ（localhost、127.0.0.1）と ssh.github.com は
 # github.com を出す。
@@ -223,6 +223,7 @@ host_of() {
     h="github.com"
   elif [[ "${u}" =~ ^(https?|ssh)://(${name}@)?(${name})(:[0-9]{1,5})?/${path}$ ]]; then
     h="${BASH_REMATCH[3]}"
+    [[ -z "${BASH_REMATCH[4]}" || "${h,,}" =~ ^(localhost|127\.0\.0\.1|ssh\.github\.com)$ ]] || return 1
   elif [[ "${u}" =~ ^(${name}@)?(${name}):/?[A-Za-z0-9._-]${path}$ ]]; then
     h="${BASH_REMATCH[2]}"
   else
@@ -459,7 +460,7 @@ check_paths() {
       # shellcheck disable=SC2053
       [[ "${p}" != ${pat} ]] || stop "gated-path path=${p//[[:cntrl:]]/?}"
     done
-  done < <(git diff-tree -r -z --no-renames --ignore-submodules=none --name-only "$1" "$2" 2>/dev/null && printf '//end\0')
+  done < <(git diff-tree -r -z --no-renames --no-relative --ignore-submodules=none --name-only "$1" "$2" 2>/dev/null && printf '//end\0')
   [ "${p}" = "//end" ] || unknown "files"
 }
 

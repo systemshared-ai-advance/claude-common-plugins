@@ -803,7 +803,8 @@ for url in ":owner/repo.git" "git@:owner/repo.git" "github.com:x@[evil.example]:
   "https://user:pass@github.com/owner/repo" "localhost::evil.example/owner/repo" "file://github.com/owner/repo" \
   "https://[::1]/owner/repo" "localhost://evil.example/owner/repo" \
   "github.com://evil.example/owner/repo" "git://x@localhost/owner/repo" "ftp://evil.example/owner/repo" \
-  "ssh://github.com:4294967318/owner/repo"; do
+  "ssh://github.com:4294967318/owner/repo" \
+  "https://ghe.example.com:8443/owner/repo.git" "ssh://git@github.com:22/owner/repo.git"; do
   bad_no=$((${bad_no:-0} + 1))
   new_case "unknown-origin-url-${bad_no}"
   git -C "${D}/a" remote set-url origin "${url}"
@@ -1770,6 +1771,13 @@ tgit -C "${D}/seed" push -q "${ORIGIN}" HEAD:refs/heads/main
 M="$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
 main_pr_sync
 expect_stop_main "self-protected path=.claude/settings.json"; done_case
+
+# diff.relative の設定があり、サブディレクトリから実行しても、リポジトリ全体の変更を自己保護に当てる。
+new_main_case main-stop-self-protected-diff-relative
+main_change "echo x >> .claude/settings.json"
+git -C "${D}/a" config diff.relative true
+mkdir -p "${D}/a/src"
+RUN_SUBDIR=src expect_stop_main "self-protected path=.claude/settings.json"; done_case
 
 # 1 回目の確認の後の変更は、PUT の直前の最終確認で止める。
 # final_case <name> <script> <reason>
