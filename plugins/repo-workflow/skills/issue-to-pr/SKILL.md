@@ -103,7 +103,7 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
 
 ## 4. 独立レビュー
 
-実装したモデルとは別のモデル（または Codex）のサブエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
+実装したモデルとは別のモデル（または Codex）のサブエージェント（モデル選択は `core-dev:orchestration-core`）に `core-dev:code-review` でレビューさせる。3 節の手順 3 の結果（コマンド、対象コミット、終了コード）を、レビューの指示に渡す。指摘は修正して再実行し、結果と未解決の指摘を記録する。実装者自身のレビューは独立レビューとして数えない。
 
 beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、独立レビューを PR ごとに 1 回とし、指摘を直した後の再レビューを繰り返さない。レビューはこの節では行わず、`repo-workflow:pr-handoff` の手順 5 で行う。5 節の Draft PR の本文の「検査とレビュー」には、独立レビューの判定の代わりに、`repo-workflow:pr-handoff` の手順 5 で行うと書く。指摘の扱い（CRITICAL、セキュリティの指摘、AC の FAIL は止めて直す。セキュリティに関係しない HIGH の不具合は Issue にして延期できる）と、レビューの後に許す変更は、`repo-workflow:pr-handoff` の手順 5 と「HIGH の指摘の延期」に従う。bugfix 以降は上の手順のまま。
 

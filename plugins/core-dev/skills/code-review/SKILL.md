@@ -60,6 +60,6 @@ description: コードを書いた／変更した直後、共有ブランチへ�
 Before requesting review, ensure:
 
 - All automated checks (CI/CD) are passing (when CI runs on the PR). CI status values: `PASS`, `FAILED`, `UNKNOWN` (could not confirm), `NOT_CONFIGURED` (CI does not run on this PR). Only `PASS` counts as passing
-- If CI does not run on the PR (the repository runs CI only after merge), the PR body must contain local test results, and the reviewer records CI as `NOT_CONFIGURED`. The independent review result is added to the PR after the review; it is not required before the first independent review
+- If CI does not run on the PR (the repository runs CI only after merge), the author gives the reviewer the local test results for the head commit under review (in the PR body or in the review request), and the reviewer records CI as `NOT_CONFIGURED`. The independent review result is added to the PR after the review; it is not required before the first independent review
 - Merge conflicts are resolved
 - Branch is up to date with target branch

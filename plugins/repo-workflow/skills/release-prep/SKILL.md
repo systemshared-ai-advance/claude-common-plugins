@@ -37,7 +37,7 @@ GitHub の操作は、`repo-workflow:issue-to-pr` の「GitHub の操作の手�
 GitHub は `Closes` を `main` に届いたときだけ働かせるため、`develop` -> `main` の PR 本文に全 Issue を列挙する必要がある。その一覧を作る。あわせて、人間が確認する変更の一覧を作る（bugfix 以降は `main` へのマージの前に、beta までは Claude のマージの後に人間が読む。`repository-workflow.md` 第4節）。
 
 1. 直近の `main` へのマージ日時を求める。`gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=main&per_page=100" --jq '.[] | select(.merged_at != null) | [.number, .merged_at] | @tsv'`（ローカルでは `gh pr list --base main --state merged --json number,mergedAt --limit 20` でもよい）の結果から `merged_at` が最大のものを取る。結果が空（初回リリース）の場合は日時を使わず、`git log refs/remotes/origin/main..refs/remotes/origin/develop` の範囲を対象とする（手順 1 で両方を取得済み）。beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、PR ごとに `main` へマージするため、リリース PR の CHANGELOG と受入テスト手順書の範囲には `main` へのマージ日時を使わない。手順 2 の `develop` の PR の一覧のうち、head が `claude/release-v` で始まるマージ済みの PR（今回のリリース PR を除く）で `merged_at` が最大のものの `merged_at` を境にする。そのような PR がなければ、`develop` にマージ済みのすべての PR を対象にする。
-2. その日時より後に `develop` へマージされた PR を集める。`gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page=100" --jq '.[] | select(.merged_at != null) | {number, title, body, head: .head.ref, merged_at}'` の結果のうち、`merged_at` が `main` へのマージ日時より後のものを使う（ローカルでは `gh pr list --base develop --state merged --search "merged:>=<日時>" --json number,title,body,headRefName,mergedAt,closingIssuesReferences --limit 200` でもよい。`merged:>=` は境界を含むため、`mergedAt` で再確認し、`main` へのマージ日時以前のものは除く）。
+2. 手順 1 で決めた境（bugfix 以降は直近の `main` へのマージ日時、beta までは前回のリリース PR の `merged_at`）より後に `develop` へマージされた PR を集める。境がないとき（初回リリース、beta までで前回のリリース PR がない）は、日時で絞らず、手順 1 に書いた範囲のすべてを対象にする。`gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page=100" --jq '.[] | select(.merged_at != null) | {number, title, body, head: .head.ref, merged_at}'` の結果のうち、`merged_at` が境より後のものを使う（ローカルでは `gh pr list --base develop --state merged --search "merged:>=<日時>" --json number,title,body,headRefName,mergedAt,closingIssuesReferences --limit 200` でもよい。`merged:>=` は境界を含むため、`mergedAt` で再確認し、境以前のものは除く）。
 3. Issue 番号は主に、各 PR 本文の `Closes` / `Fixes` / `Resolves` `#N` の行と、`headRefName` の `claude/<n>-` から集める。ローカルの `gh pr list` で取得したときの `closingIssuesReferences` は補助とする（GraphQL だけの項目で、デフォルトブランチ以外が base の PR では通常空になる）。重複を除き、リリース PR 自身は対象に含めない。
 4. 次の形式で出力する。PR 本文の「含まれる Issue」に貼れる形にし、Issue 番号ごとに由来の PR 番号と行ったことを同じ行に併記する。
 
@@ -63,7 +63,7 @@ Closes #15（#24: 行ったこと）
 
 `main` へマージしてよいのは、人間が始めた対話のセッションと、`repo-workflow:issue-launch` の親セッションだけである。`repo-workflow:issue-launch` の子のセッションと、ワーカープールが起動したセッションは、この節を使わない。この制限は規則と運用で守るもので、技術的には強制できない（すべてのセッションが所有者のトークンを使う）。
 
-1. **先頭の取得**: `git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop` の後、M = `git rev-parse --verify 'refs/remotes/origin/main^{commit}'`、H = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` とする。フェーズは M から読む。H が M の祖先なら（`git merge-base --is-ancestor <H> <M>` の終了コードが 0。M と H が同じときを含む）、マージするものがないので終わる。
+1. **先頭の取得**: `git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop` の後、M = `git rev-parse --verify 'refs/remotes/origin/main^{commit}'`、H = `git rev-parse --verify 'refs/remotes/origin/develop^{commit}'` とする。フェーズは M から読む。H が M の祖先なら（`git merge-base --is-ancestor <H> <M>` の終了コードが 0。M と H が同じときを含む）、マージするものがないので、下の「コメントの補完」だけを行って終わる。
 2. **検査**: beta までは `bash scripts/run-checks.sh`（全件の検査）を実行しない。受入テスト（`docs/acceptance/`）の実施も待たない（手順書があっても、判定欄は未実施のままでよい）。PR 本文の検査の記録には「全件の検査は行っていない（フェーズ `<p>`）」と書く。
 3. **PR**: head が `develop`、base が `main` の Open の PR を `gh api "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:develop"` で探す。なければ、一覧の手順 8 と同じ手段で、Draft にせずに作る。あれば、その PR の本文を `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> --input <JSON>` で書き直す。含まれる `develop` の PR は、日時ではなく履歴から求める: `git rev-list --first-parent <H> ^<M>` の各コミットについて、`gh api --paginate "repos/{owner}/{repo}/commits/<sha>/pulls?per_page=100"` の結果（全ページ）のうち、`merge_commit_sha` がそのコミットで、`base.ref` が `develop` で、マージ済みで、`head.sha` がそのコミットの 2 つ目の親である PR を取る。コミットの親が 2 つでないとき、当てはまる PR が 1 件でないときは、含まれる変更を特定できないので、止まって報告する（`merge-pr.sh` も同じ条件で確かめ、`reason=unattributed-commit` で止まる）。一覧の手順 3〜6 は、この PR の集合について行う。Issue 番号は、一覧の手順 3 の形ではなく、`merge-pr.sh` が紐付く Issue を読むのと同じ規則で集める: PR の `head.ref` が `claude/<n>-` で始まるときの n と、PR の本文に次の正規表現（jq の `scan`。大文字と小文字を区別しない）が一致したときの最後の数字。1 つ目か 2 つ目の括弧（`OWNER/REPO`）があるときは、同じリポジトリのものだけを使う（`OWNER/REPO` は大文字と小文字を区別せずに比べる）。
 
@@ -74,13 +74,13 @@ Closes #15（#24: 行ったこと）
    別のリポジトリの Issue を指すクローズキーワードがあれば、`merge-main` は `reason=linked-issue-unidentified` で止まる。本文は、その一覧を使い、規則と `.github/PULL_REQUEST_TEMPLATE.md` の節に従って、次を書く。
    - 「含まれる Issue」: 一覧の手順 4 の `Closes` の一覧（Issue ごとに由来の `develop` の PR の番号を併記する）と、含まれる `develop` の PR の番号の一覧（Issue を持たない PR も書く）。
    - 「人間が見るべき点」: 一覧の手順 6 の一覧。
-   - 証跡の行 `main-merge-evidence: head=<H> main=<M> phase=<p>`。前後の空白を除いた行の全体がこの形と一致するように書く。H、M、`<p>` が変わったら書き直す。
+   - 証跡の行 `main-merge-evidence: head=<H> main=<M> phase=<p>`。前後の空白を除いた行の全体がこの形と一致するように書く。H、M、`<p>`、含まれる PR から集めた Issue 番号の集合のどれかが変わったら、本文を書き直す。
 4. **スクリプトの取得**: `repo-workflow:pr-handoff` の手順 9 と同じく、`repo-workflow:issue-pickup` の 2.0 の手順で、M の `.claude/repo-workflow.json` の `plugin_sha` から `merge-pr.sh` を一時ディレクトリに写す。取得できないときは止まって報告する。
 5. **確認**: `bash <写したファイル> check-main --pr <n> --head <H> --main <M>` を実行する。`result=ok` のときだけ続ける。`result=stop` と `result=unknown` は、手順 6 の同じ項のとおりに扱う。`result=invalid-args detail=unknown subcommand: check-main` のときは、`plugin_sha` の版に main 用モードがない。ほかの `detail` のときは引数の誤りである。どちらも、出力の行を添えて止まって報告する。
-6. **マージ**: `bash <写したファイル> merge-main --pr <n> --head <H> --main <M>` を実行する。`gh pr merge`、GitHub MCP のマージ、auto-merge は使わない。
-   - `result=merged pr=<n> merge_sha=<sha>`（このときだけコメントする）: PR と、含まれる Issue のそれぞれに、同じ `<sha>` のコメントがまだないことを確かめてから、「フェーズ `<p>` の規則で Claude が main にマージした（`<sha>`）」とコメントする。タグと GitHub Release は作らない。
+6. **マージ**: 実行の直前に、含まれる PR の本文を読み直し、手順 3 の規則で Issue 番号を集め直す。PR 本文の「含まれる Issue」と違えば、マージせずに手順 1 からやり直す（下の「手順 1 からやり直す」の 1 回に数える。2 回目も違えば、マージせず、食い違った Issue 番号を PR にコメントし、人間に報告する）。同じなら `bash <写したファイル> merge-main --pr <n> --head <H> --main <M>` を実行する。`merge-pr.sh` は PR 本文の一覧と Issue の一致を確かめないため、集め直しとマージの間に本文が変わる場合は防げない。このため、マージの後にもう一度集め直す（次の項）。`gh pr merge`、GitHub MCP のマージ、auto-merge は使わない。
+   - `result=merged pr=<n> merge_sha=<sha>`（このときだけコメントする）: 含まれる PR の本文をもう一度読み、手順 3 の規則で Issue 番号を集め直す。先に PR、次に集め直した Issue のそれぞれの順で、同じ `<sha>` のコメントがまだないことを確かめてから、「フェーズ `<p>` の規則で Claude が main にマージした（`<sha>`）」とコメントする。集め直した Issue のうち PR 本文の `Closes` の一覧にないものは、`main` に届いても自動では閉じない。その番号を PR にコメントし、人間に報告する（人間が閉じる）。`Closes` の一覧にあって集め直した集合にない Issue も、番号を PR にコメントし、人間に報告する。どちらも、同じ番号を書いたコメントが PR に既にあれば書かない。タグと GitHub Release は作らない。
    - `result=unknown step=merge` と `step=verify`: PUT を呼んだ後である。PUT はやり直さない。PR の `merged`、`merge_commit_sha`、マージコミットの親を読む。スクリプトがマージの結果を確かめられなかったので、「Claude が main にマージした」のコメントは書かない。読んだ値（マージ済みかどうか、マージコミットの親が M、H の順かどうか）を PR にコメントし、人間に報告する。人間が確かめる。
-   - `result=stop` で `reason=merged`: PR はマージ済みである。コメントせずに、マージ済みであることを人間に報告する（すべてのセッションが所有者のトークンを使うため、`merged_by.login` ではどのセッションのマージかを決められない）。
+   - `result=stop` で `reason=merged`: PR はマージ済みである。下の「コメントの補完」を行う。補完の条件のコメントが PR にないときは、コメントせずに、マージ済みであることを人間に報告する（すべてのセッションが所有者のトークンを使うため、`merged_by.login` ではどのセッションのマージかを決められない）。
    - `result=stop` の `reason` が `head-moved`、`develop-moved`、`main-moved`、`base-moved`、`evidence-missing` のどれか: 手順 1 からやり直す（一覧と証跡の行を作り直す。1 回まで。2 回目は下の「ほかの」と同じく扱う）。
    - `result=stop` で `reason=check-pending`: 60 秒待って同じコマンドをやり直す。30 分たっても同じなら、下の「ほかの」と同じく扱う。
    - ほかの `result=stop` と `result=unknown`: マージしない。出力の行を PR にコメントし、人間に報告する。人間がマージする。止まった後に、ほかの手段でマージしない。次のものは、Claude がマージしない変更である。
@@ -89,6 +89,8 @@ Closes #15（#24: 行ったこと）
      - `first-main-pr`: base が `main` の PR が 1 件もマージされていない。
      - `label-gate-blocked`、`label-ai-blocked`、`label-needs-human`（`on=` は main の PR、含まれる PR、その Issue）。
      - `develop-evidence-missing pr=<n>`、`reviewed-not-ancestor pr=<n> reviewed=<R>`、`unattributed-commit commit=<sha>`、`linked-issue-unidentified`: 含まれる変更を確かめられない。
+
+**コメントの補完**: `result=merged` の後のコメントが途中で止まったときに、残りを書く。base が `main`、head が `develop` のマージ済みの PR のうち、最後にマージされた 1 件を読む（`gh api "repos/{owner}/{repo}/pulls?state=closed&base=main&head={owner}:develop&sort=updated&direction=desc&per_page=100"` の結果で `merged_at` が最大のもの）。その PR に「フェーズ `<p>` の規則で Claude が main にマージした（`<sha>`）」のコメントがあり、その `<sha>` が PR の `merge_commit_sha` と同じときだけ、手順 6 の `result=merged` の項の残りを行う: その PR のマージコミットの親（M、H の順）から手順 3 の規則で含まれる PR と Issue 番号を集め直し、同じ `<sha>` のコメントがない Issue に PR のコメントと同じ文を書き、`Closes` の一覧と食い違う Issue の番号を PR にコメントして人間に報告する。コメントがないとき、`<sha>` が違うときは、何も書かない。
 
 ## してはいけないこと
 
