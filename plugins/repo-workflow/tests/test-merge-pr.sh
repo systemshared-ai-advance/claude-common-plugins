@@ -1720,8 +1720,10 @@ for p in ${SP_PATHS}; do
       rename-from) cmd="mkdir -p other && git mv '${p}' other/moved.txt" ;;
       type-change) cmd="rm '${p}' && ln -s ../x '${p}'" ;;
     esac
-    # git は .gitmodules をシンボリックリンクにする変更を作れない（invalid path）。
-    [ "${p}:${op}" != ".gitmodules:type-change" ] || continue
+    # 設定ファイルは M に必ずあるため、追加は作れない（変更の試験が同じパスを確かめる）。
+    [ "${p}:${op}" != ".claude/repo-workflow.json:add" ] || continue
+    # git は .gitmodules をシンボリックリンクにできない（invalid path）ため、ファイルからサブモジュール（gitlink）に変える。
+    [ "${p}:${op}" != ".gitmodules:type-change" ] || cmd="git rm -q .gitmodules && git init -q .gitmodules && tgit -C .gitmodules commit -q --allow-empty -m s"
     seed="${p}"; [ "${op}" != add ] || seed=unrelated.txt
     MAIN_SEEDS="${seed}" new_main_case "main-stop-self-protected-${op}-${p//\//_}"
     main_change "${cmd}"
