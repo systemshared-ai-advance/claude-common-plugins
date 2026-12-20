@@ -213,6 +213,59 @@ class Check(Base):
                 self.assertIn(f"{cmd}: NG", err)
                 self.assertIn("d/x.html: cannot read the entry", err)
 
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
+    def test_empty_directory_that_can_be_listed_but_not_searched_is_ng(self):
+        d = os.path.join(self.root, "d")
+        os.mkdir(d)
+        os.chmod(d, 0o444)
+        self.addCleanup(os.chmod, d, 0o755)
+        for cmd in ("check", "build"):
+            with self.subTest(cmd):
+                code, err = self.run_cmd(cmd, self.root)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{cmd}: NG\nd: cannot read the directory", err)
+
+    def test_directory_without_search_permission_is_ng_on_any_os(self):
+        os.mkdir(os.path.join(self.root, "d"))
+        real = os.access
+        denied = os.path.join(self.root, "d")
+        with mock.patch.object(os, "access", side_effect=lambda p, m, *a, **k: p != denied and real(p, m, *a, **k)):
+            code, err = self.run_cmd("check", self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("d: cannot read the directory", err)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
+    def test_unfollowable_link_without_document_extension_is_ignored(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        os.mkdir(os.path.join(outside, "locked"))
+        os.chmod(os.path.join(outside, "locked"), 0)
+        self.addCleanup(os.chmod, os.path.join(outside, "locked"), 0o755)
+        os.symlink(os.path.join(outside, "locked", "x"), os.path.join(self.root, "link"))
+        self.assertEqual(self.run_cmd("check", self.root)[0], 0)
+
+    def test_file_on_another_drive_is_ng_not_a_value_error(self):
+        self.write({"a.doc.yaml": doc(section("note: x"))})
+        self.run_cmd("build", self.root)
+        boom = PermissionError(13, "Permission denied", os.path.join(self.root, "a.html"))
+        armed, real = [], os.path.relpath
+
+        def fail(*a):
+            armed.append(1)
+            raise boom
+
+        def relpath(path, start):
+            if armed:
+                raise ValueError("path is on mount 'C:', start on mount 'D:'")
+            return real(path, start)
+
+        with mock.patch.object(docgen, "generated_source", side_effect=fail), \
+                mock.patch.object(os.path, "relpath", side_effect=relpath):
+            code, err = self.run_cmd("check", self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("check: NG\n", err)
+        self.assertIn("a.html: Permission denied", err)
+
     def test_read_error_after_discovery_is_ng_not_an_exception(self):
         self.write({"a.doc.yaml": doc(section("note: x"))})
         self.run_cmd("build", self.root)
