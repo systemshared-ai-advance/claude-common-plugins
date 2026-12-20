@@ -1704,16 +1704,29 @@ new_main_case main-unknown-checks
 : > "${FIXTURE_DIR}/check-runs.fail"
 expect_unknown_main "check-runs"; done_case
 
-# 自己保護のパス（gated_paths は空）: 追加。
-for p in .claude/repo-workflow.json .claude/ext/a/b/repo-workflow.json .claude/settings.local.json .claude/hooks/new.sh \
-  .claude/rules/x.md .claude/docs-refresh.json .claude/routines/x.sh .github/workflows/x.yml .github/dependabot.yml \
-  .github/CODEOWNERS scripts/validate-repo.sh scripts/tests/test-validate-repo.sh scripts/new.py CODEOWNERS docs/CODEOWNERS \
-  REVIEW.md .mcp.json .gitmodules sub/dir/CLAUDE.md CLAUDE.local.md AGENTS.md sub/AGENTS.md .Claude/Settings.json \
-  SCRIPTS/a.sh; do
-  main_sp_no=$((${main_sp_no:-0} + 1))
-  new_main_case "main-stop-self-protected-add-${main_sp_no}"
-  main_change "mkdir -p '$(dirname "${p}")' && echo x >> '${p}'"
-  expect_stop_main "self-protected path=${p}"; done_case
+# 自己保護のパス（gated_paths は空）× 操作: 追加、変更、削除、改名元、種別変更（通常ファイルをシンボリックリンクにする）。
+# merge-main は自己保護を M..H の差分（git diff-tree）で見る。files API は gated_paths にだけ使う。
+SP_PATHS=".claude/repo-workflow.json .claude/ext/a/b/repo-workflow.json .claude/settings.local.json .claude/hooks/new.sh
+  .claude/rules/x.md .claude/docs-refresh.json .claude/routines/x.sh .github/workflows/x.yml .github/dependabot.yml
+  .github/CODEOWNERS scripts/validate-repo.sh scripts/tests/test-validate-repo.sh scripts/new.py CODEOWNERS docs/CODEOWNERS
+  REVIEW.md .mcp.json .gitmodules CLAUDE.md sub/dir/CLAUDE.md CLAUDE.local.md sub/CLAUDE.local.md AGENTS.md sub/AGENTS.md
+  .Claude/Settings.json SCRIPTS/a.sh"
+for p in ${SP_PATHS}; do
+  for op in add modify delete rename-from type-change; do
+    case "${op}" in
+      add) cmd="mkdir -p '$(dirname "${p}")' && echo x >> '${p}'" ;;
+      modify) cmd="echo y >> '${p}'" ;;
+      delete) cmd="git rm -q '${p}'" ;;
+      rename-from) cmd="mkdir -p other && git mv '${p}' other/moved.txt" ;;
+      type-change) cmd="rm '${p}' && ln -s ../x '${p}'" ;;
+    esac
+    # git は .gitmodules をシンボリックリンクにする変更を作れない（invalid path）。
+    [ "${p}:${op}" != ".gitmodules:type-change" ] || continue
+    seed="${p}"; [ "${op}" != add ] || seed=unrelated.txt
+    MAIN_SEEDS="${seed}" new_main_case "main-stop-self-protected-${op}-${p//\//_}"
+    main_change "${cmd}"
+    expect_stop_main "self-protected path=${p}"; done_case
+  done
 done
 # 変更、削除、改名元、実行権限、シンボリックリンク、サブモジュール、ディレクトリをファイルに変える。
 main_sp() {
