@@ -211,7 +211,7 @@ class Check(Base):
                 code, err = self.run_cmd(cmd, self.root)
                 self.assertEqual(code, 1)
                 self.assertIn(f"{cmd}: NG", err)
-                self.assertIn("d/x.html: cannot read the entry", err)
+                self.assertIn("d: cannot read the directory", err)
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
     def test_empty_directory_that_can_be_listed_but_not_searched_is_ng(self):
