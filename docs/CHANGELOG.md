@@ -4,10 +4,16 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
-## [0.1.27] - 2026-12-21
+## [0.1.28] - 2026-12-22
 
 ### 修正
 - repo-workflow プラグイン: release-prep の main へのマージで、`reason=check-pending` のやり直しの前にも Issue 番号を集め直す。コメントの補完は、引数の PR（手順 1 から入るときは head が H のマージ済みの PR）を対象にし、自分が投稿したコメントだけを印にする。beta までのリリースの範囲を前回のリリース PR の head からの履歴で決め、リリース PR の作成からマージまでの間に develop に入った PR が漏れないようにした。`self-protected` の説明を `merge-pr.sh` の対象に合わせた。`merge-pr.sh` の先頭の説明と README の再開の手順を、コメントの補完の条件にそろえた。PR 本文の一覧と Issue の一致は、スクリプトでは確かめない（#53、repo-workflow 0.2.7）
+
+## [0.1.25] - 2026-12-20
+
+### 修正
+- docs プラグイン: 図だけの依頼（「PlantUML でシーケンス図を描いて」「Mermaid で図を」など）を受けるスキルを uml-svg に決めた。uml-svg は PlantUML・Mermaid を名指しされても SVG を作る。html-handout は図だけの依頼に使わず、Mermaid・PlantUML は資料の中に図を入れる明示指示があるときだけ使う（#41、docs 0.2.4）
+- docs プラグイン: 「設計書そのものを HTML のスライドで」という依頼で、html-design-doc と frontend-slides が互いに渡し合わないようにした。設計書は html-design-doc が作り、スライドは設計書とは別の成果物として frontend-slides が作る（#41）
 
 ## [0.1.23] - 2026-12-13
 
