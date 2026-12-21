@@ -1,6 +1,6 @@
 ---
 name: frontend-slides
-description: Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX to web, or create slides for a talk/pitch. Helps non-designers discover their aesthetic through visual exploration rather than abstract choices. Do not use for design docs — use docs:html-design-doc. Do not use for other read-first documents (lecture material, handouts, reference material) — use docs:html-handout.
+description: Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX to web, or create slides for a talk/pitch. Helps non-designers discover their aesthetic through visual exploration rather than abstract choices. Do not use for design docs — use docs:html-design-doc. When asked for the design doc itself as HTML slides, html-design-doc makes the design doc and this skill makes the slides as a separate deliverable; neither skill hands its work to the other. Do not use for other read-first documents (lecture material, handouts, reference material) — use docs:html-handout.
 ---
 
 # Frontend Slides
@@ -15,6 +15,7 @@ Inspired by the visual exploration approach showcased in work by zarazhangrui (c
 - Converting `.ppt` or `.pptx` slides into an HTML presentation
 - Improving an existing HTML presentation's layout, motion, or typography
 - Exploring presentation styles with a user who does not know their design preference yet
+- Making slides about a design doc: the slides are a separate deliverable from the design doc, which `docs:html-design-doc` makes. Do not make the design doc here.
 
 ## Non-Negotiables
 

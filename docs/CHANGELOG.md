@@ -4,6 +4,12 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.25] - 2026-12-20
+
+### 修正
+- docs プラグイン: 図だけの依頼（「PlantUML でシーケンス図を描いて」「Mermaid で図を」など）を受けるスキルを uml-svg に決めた。uml-svg は PlantUML・Mermaid を名指しされても SVG を作る。html-handout は図だけの依頼に使わず、Mermaid・PlantUML は資料の中に図を入れる明示指示があるときだけ使う（#41、docs 0.2.4）
+- docs プラグイン: 「設計書そのものを HTML のスライドで」という依頼で、html-design-doc と frontend-slides が互いに渡し合わないようにした。設計書は html-design-doc が作り、スライドは設計書とは別の成果物として frontend-slides が作る（#41）
+
 ## [0.1.23] - 2026-12-13
 
 ### 変更
