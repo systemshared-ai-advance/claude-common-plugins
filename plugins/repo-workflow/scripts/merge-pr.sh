@@ -119,8 +119,9 @@
 #   - このスクリプトが M の plugin_sha のものであることは、呼び出す側が確かめる（スクリプトは確かめない）。
 # マージの後は、標準エラーの案内のとおり、Issue と PR に同じマージ SHA のコメントがないことを確かめてから
 # 「フェーズ <p> の規則で Claude が main にマージした（<sha>）」とコメントする。マージの後に再び実行すると
-# result=stop reason=merged になる。そのときは PR の merge_commit_sha と merged_by を読み、自分のマージであれば同じ
-# 手順でコメントする（同じ SHA のコメントがあれば書かない）。
+# result=stop reason=merged になる。そのときは release-prep の「コメントの補完」のとおり、引数の PR に、実行者
+# （gh api user の login）が投稿した同じ merge_commit_sha のコメントがあるときだけ、残りのコメントを書く。
+# merged_by はすべてのセッションで所有者になるため、どのセッションのマージかの判定に使わない。
 #
 # 使うコマンドは bash、git、gh、jq と、jq の出力から CR を除き設定ファイルの NUL を置き換える tr だけである（gh api の --jq は使わない）。
 # GitHub のリポジトリは origin の URL の末尾 2 要素で決める。GH_REPO があり、それと違えば
