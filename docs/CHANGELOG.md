@@ -4,11 +4,17 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
-## [0.1.26] - 2026-12-21
+## [0.1.27] - 2026-12-22
 
 ### 変更
 - repo-workflow プラグイン: merge-pr.sh は、証跡の行（`develop-merge-evidence`、`main-merge-evidence`）の前後の空白（CR を含む）を除いてから、行の全体を比べる。この動作を仕様とし、README の develop 用モードの条件に書いた。後ろに文字が続く行を証跡としない試験を足した（#51）
 - repo-workflow プラグイン: merge-pr.sh の引数エラーのときの標準エラーの使用法は、0.1.22（#43）から、どのモードでも 4 つのモード（`check`、`merge`、`check-main`、`merge-main`）を出す。終了コード（2）と標準出力の `result=invalid-args` は変わらない（#51）
+
+## [0.1.25] - 2026-12-20
+
+### 修正
+- docs プラグイン: 図だけの依頼（「PlantUML でシーケンス図を描いて」「Mermaid で図を」など）を受けるスキルを uml-svg に決めた。uml-svg は PlantUML・Mermaid を名指しされても SVG を作る。html-handout は図だけの依頼に使わず、Mermaid・PlantUML は資料の中に図を入れる明示指示があるときだけ使う（#41、docs 0.2.4）
+- docs プラグイン: 「設計書そのものを HTML のスライドで」という依頼で、html-design-doc と frontend-slides が互いに渡し合わないようにした。設計書は html-design-doc が作り、スライドは設計書とは別の成果物として frontend-slides が作る（#41）
 
 ## [0.1.23] - 2026-12-13
 
