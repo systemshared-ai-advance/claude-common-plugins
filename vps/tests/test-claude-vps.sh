@@ -114,6 +114,7 @@ else echo "SKIP: nft -c（nft と root が要る）"; fi
 
 # ---- プロキシと sshd ----
 in_script 'EXTRA_ALLOWED_DOMAINS=".example.co.jp"; allowed_domains'
+has "Docker Hub の配信のホストを許す" "production.cloudfront.docker.com"
 has "Claude のホスト" "api.anthropic.com"; has "足したホスト" ".example.co.jp"
 hasnt "だれでも書ける置き場を既定で入れない" "storage.googleapis.com"
 in_script 'DOCKER_MODE=none; allowed_domains'; hasnt "Docker を使わなければ docker.io を入れない" "docker.io"
