@@ -163,7 +163,8 @@ validate_config() {
   [ -e "/usr/share/zoneinfo/${TIMEZONE}" ] || die "TIMEZONE が正しくない: ${TIMEZONE}"
 }
 
-quota_on() { grep -q 'is on' <<< "$(quotaon -pu / 2>/dev/null)"; }
+# quotaon -p は、有効なときに 1 を返す
+quota_on() { grep -q 'is on' <<< "$(quotaon -pu / 2>/dev/null || true)"; }
 
 require_root() { [ "$(id -u)" = 0 ] || die "root で実行する（sudo を付ける）"; }
 
@@ -267,7 +268,7 @@ step_packages() {
   if [ "${DOCKER_MODE}" = rootless ]; then
     run_quiet apt-get -y -qq install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
     # root で動く Docker は使わない（docker グループは root と同じ権限になり、公開ポートがファイアウォールを通らない）
-    run systemctl disable --now docker.service docker.socket containerd.service
+    run systemctl disable -q --now docker.service docker.socket containerd.service
   fi
 }
 
@@ -531,6 +532,12 @@ NFT
 NFT
 }
 
+# sshd が今受けているポート（手元のアドレスへの転送は除く）
+ssh_ports() {
+  if systemctl is-active -q ssh.socket; then systemctl show ssh.socket -p Listen --value | grep -oE ':[0-9]+ ' | tr -d ': '
+  else ss -Hltnp | awk '/"sshd"/ && $4 !~ /^(127\.|\[::1\])/ {n=split($4, a, ":"); print a[n]}'; fi | sort -u | xargs
+}
+
 step_network() {
   log "ファイアウォール（nftables）"
   if systemctl is-active -q ufw.service && grep -q '^Status: active' <<< "$(ufw status 2>/dev/null)"; then
@@ -564,6 +571,13 @@ CONF
   if pending net || ! systemctl is-active -q claude-vps-net.service || ! nft list table inet claude_vps >/dev/null 2>&1; then
     run systemctl restart claude-vps-net.service; applied net
   fi
+  # SSH_PORT を変えるときは、sshd が移るまで今のポートも許す（途中で止まっても入れるようにする）。step_ssh の後に消す
+  local p
+  for p in $(ssh_ports || true); do
+    [ "${p}" != "${SSH_PORT}" ] || continue
+    CHANGED=1; mark_if_changed net
+    run nft insert rule inet claude_vps input tcp dport "${p}" ct state new accept
+  done
   # 規則がないときは、利用者のサービス（linger で起動時に始まるもの）を始めない
   write_file 0644 /etc/systemd/system/user@.service.d/51-claude-vps-net.conf <<'CONF'
 [Unit]
@@ -674,7 +688,7 @@ step_ssh() {
   for u in ${ADMIN_USERS}; do run usermod -aG "${ADMIN_GROUP}" "${u}"; done
   [ "${DRY_RUN}" = 1 ] || install -d -m 0755 /run/sshd
   # 反映の前に受けているポートを読む。SSH_PORT を変えたときだけ ssh.socket を起動し直す
-  old_port="$(ss -Hltn 2>/dev/null | awk '{n=split($4, a, ":"); print a[n]}' | sort -u | xargs)"
+  old_port="$(ssh_ports || true)"
   [ ! -f "${conf}" ] || cp -a "${conf}" "${WORK_DIR}/sshd.conf"
   sshd_conf | write_file 0644 "${conf}"
   mark_if_changed ssh
@@ -689,6 +703,7 @@ step_ssh() {
     applied ssh
     log "今の接続を切らずに、別の端末から SSH で入れることを確かめる"
   fi
+  if pending net; then run systemctl restart claude-vps-net.service; applied net; fi
 }
 
 cmd_host() {
@@ -755,7 +770,7 @@ allocated() {
   echo "${mem} ${disk}"
 }
 
-# メモリとディスクは超えて割り当てない（基本設計 15.3 と同じ規則）
+# メモリとディスクは超えて割り当てない
 require_capacity() { # <名前> <大きさ>
   local spec used mem disk
   read -r -a spec <<< "$(size_spec "$2")"
@@ -1020,10 +1035,12 @@ probe() { # <proxy|direct> <URL>
 }
 
 cmd_check() {
-  trap - ERR  # 状態を調べるコマンドの失敗は、結果の行で表す
   require_root; load_installed_config
+  # 状態を調べるコマンドの失敗は、止まらずに結果の行で表す
+  trap - ERR; set +e
   local conf f name uid spec home u r
   echo "== ホスト"
+  install -d -m 0755 /run/sshd
   conf="$(sshd -T -C user=nobody,host=x,addr=192.0.2.1 2>/dev/null)"
   expect "SSH: パスワード認証が無効" "no" "$(awk '$1=="passwordauthentication"{print $2}' <<< "${conf}")"
   expect "SSH: root のログインが無効" "no" "$(awk '$1=="permitrootlogin"{print $2}' <<< "${conf}")"
@@ -1074,6 +1091,7 @@ cmd_check() {
     [ -f "${f}" ] || continue
     name="$(basename "${f}")"
     if [ "$(user_state "${name}" state)" != active ]; then wn "${name}: 有効ではない（$(user_state "${name}" state)）"; continue; fi
+    if ! id "${name}" >/dev/null 2>&1; then ng "${name}: OS の利用者がいない"; continue; fi
     uid="$(id -u "${name}")"; home="$(getent passwd "${name}" | cut -d: -f6)"
     read -r -a spec <<< "$(size_spec "$(user_state "${name}" size)")"
     u="$(id -nG "${name}" | tr ' ' '\n' | grep -xE 'sudo|admin|docker|lxd|adm|root|disk' | xargs || true)"

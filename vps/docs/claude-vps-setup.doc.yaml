@@ -244,7 +244,7 @@ sections:
           rows:
             - - "SSH で入れない"
               - "さくらのコンソールから入り、`sudo claude-vps check`"
-              - "`sudo nft delete table inet claude_vps`、`sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf`、`sudo systemctl restart ssh`（22 番に戻る）"
+              - "`sudo nft delete table inet claude_vps` と `sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf` の後、`sudo reboot`（22 番に戻る）"
             - - "ファイアウォールを一時的に外したい"
               - "`sudo nft list table inet claude_vps`"
               - "`sudo nft delete table inet claude_vps`（`sudo claude-vps host` か再起動で元に戻る）"

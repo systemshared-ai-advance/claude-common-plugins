@@ -167,7 +167,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>起きたこと</th><th>見るところ</th><th>直し方</th></tr></thead>
 <tbody>
-<tr><td>SSH で入れない</td><td>さくらのコンソールから入り、<code>sudo claude-vps check</code></td><td><code>sudo nft delete table inet claude_vps</code>、<code>sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf</code>、<code>sudo systemctl restart ssh</code>（22 番に戻る）</td></tr>
+<tr><td>SSH で入れない</td><td>さくらのコンソールから入り、<code>sudo claude-vps check</code></td><td><code>sudo nft delete table inet claude_vps</code> と <code>sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf</code> の後、<code>sudo reboot</code>（22 番に戻る）</td></tr>
 <tr><td>ファイアウォールを一時的に外したい</td><td><code>sudo nft list table inet claude_vps</code></td><td><code>sudo nft delete table inet claude_vps</code>（<code>sudo claude-vps host</code> か再起動で元に戻る）</td></tr>
 <tr><td>通信が <code>403</code> で止まる</td><td><code>sudo tail /var/log/squid/access.log</code> の <code>TCP_DENIED</code> の行</td><td>要るホストなら P-21 で足す</td></tr>
 <tr><td>名前を解決できない、または通信が <code>403</code> ではない形で止まる</td><td><code>sudo journalctl -k -g &quot;claude-vps (dns|egress)&quot;</code></td><td>プロキシを使わない道具である（<code>HTTPS_PROXY</code> を読む設定にする）</td></tr>
