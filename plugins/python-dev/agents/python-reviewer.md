@@ -1,6 +1,6 @@
 ---
 name: python-reviewer
-description: Use for reviewing Python code changes in projects built with FastAPI, Pydantic, pytest, and uv (path operations, dependencies, Pydantic models, settings, domain modules, tests, pyproject.toml and uv.lock changes). Checks Python conventions, FastAPI patterns, security, and testing practices, and returns a ranked findings list. Invoke after writing or modifying Python code, or before opening a pull request.
+description: Use for reviewing Python code changes in projects built with FastAPI, Pydantic, pytest, and uv (path operations, dependencies, Pydantic models, settings, domain modules, tests, pyproject.toml and uv.lock changes). Checks Python conventions, FastAPI patterns, security, and testing practices, and returns a ranked findings list. Invoke on the accumulated Python changes before opening a pull request.
 model: sonnet
 disallowedTools: Write, Edit
 ---

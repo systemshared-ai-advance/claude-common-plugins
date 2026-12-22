@@ -1,6 +1,6 @@
 ---
 name: web-reviewer
-description: Use for reviewing TypeScript web code changes (React + Vite components and hooks, Hono routes and middleware, Vitest tests, tsconfig, ESLint and package.json changes). Checks TypeScript conventions, React and Hono patterns, security, and testing practices, and returns a ranked findings list. Invoke after writing or modifying TypeScript code, or before opening a pull request.
+description: Use for reviewing TypeScript web code changes (React + Vite components and hooks, Hono routes and middleware, Vitest tests, tsconfig, ESLint and package.json changes). Checks TypeScript conventions, React and Hono patterns, security, and testing practices, and returns a ranked findings list. Invoke on the accumulated TypeScript changes before opening a pull request.
 model: sonnet
 disallowedTools: Write, Edit
 ---

@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Use immediately after code has been written or modified, before a commit to a shared branch, or before merging a pull request, to get a severity-ranked review of the change. Also use when asked to "review this diff" or to judge whether a change is safe to merge. Not for writing or fixing the code itself, and not for a security-only audit - use the core-dev:security-reviewer agent for that.
+description: Use before opening a pull request (or before pushing when no pull request is used) to get one severity-ranked review of the accumulated changes; not after each edit or commit. Also use when asked to "review this diff" or to judge whether a change is safe to merge. Not for writing or fixing the code itself, and not for a security-only audit - use the core-dev:security-reviewer agent for that.
 model: sonnet
 disallowedTools: Write, Edit
 ---
