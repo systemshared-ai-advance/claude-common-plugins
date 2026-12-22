@@ -1,6 +1,6 @@
 ---
 name: java-reviewer
-description: Use for reviewing Java and Spring Boot code changes (controllers, services, repositories, DTOs, tests, build files). Checks coding conventions, security, and testing practices, and returns a ranked findings list. Invoke on the accumulated Java changes before opening a pull request.
+description: Use for reviewing Java and Spring Boot code changes (controllers, services, repositories, DTOs, tests, build files). Checks coding conventions, security, and testing practices, and returns a ranked findings list. Invoke on the accumulated Java changes before opening a pull request, or before pushing when no pull request is used.
 model: sonnet
 disallowedTools: Write, Edit
 ---
