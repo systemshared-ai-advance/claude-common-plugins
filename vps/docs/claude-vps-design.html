@@ -69,7 +69,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <ul>
 <li><a href="#scope">1. 位置づけ</a></li>
 <li><a href="#overview">2. 構成</a></li>
-<li><a href="#adr">3. ADR-030 の条件との対応</a></li>
+<li><a href="#adr">3. bypassPermissions を許す条件との対応</a></li>
 <li><a href="#decisions">4. 決定</a><ul><li><a href="#D-01">D-01 1 人に 1 つの OS の利用者を割り当て、本人の Claude のアカウントでログインする</a></li><li><a href="#D-02">D-02 セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う</a></li><li><a href="#D-03">D-03 資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける</a></li><li><a href="#D-04">D-04 Docker は rootless だけを使う</a></li><li><a href="#D-05">D-05 外向きの通信は、ホスト名の許可リストで制限する</a></li><li><a href="#D-06">D-06 Claude Code は、署名つきの apt の配布元から、ホストに 1 つだけ入れる</a></li><li><a href="#D-07">D-07 managed settings には、弱められては困るものだけを置く</a></li><li><a href="#D-08">D-08 bypassPermissions は、既定では使えなくする</a></li><li><a href="#D-09">D-09 リポジトリのプラグインは、クローンごとに <code>repo-setup</code> で入れる</a></li><li><a href="#D-10">D-10 管理者とは別の利用者で開発する</a></li></ul></li>
 <li><a href="#sizes">5. 大きさと収容数</a></li>
 <li><a href="#threats">6. 守るものと対策</a></li>
@@ -85,9 +85,9 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dl>
 <dt>目的</dt><dd>数人の開発者が 1 台の VPS で Claude Code を使えるようにする、共通のセットアップの設計を決める</dd>
 <dt>対象</dt><dd>開発 VPS（Ubuntu 24.04 と 26.04、さくらの VPS の 16 GB・8 vCPU を基準にする）</dd>
-<dt>対象外</dt><dd>VPS の契約と作成、ワーカープールの実行（クラウドのスケジュールタスクで動く）、顧客の本番のデータと資格情報を置くこと</dd>
+<dt>対象外</dt><dd>VPS の契約と作成、クラウドのスケジュールタスクの実行、顧客の本番のデータと資格情報を置くこと</dd>
 <dt>成果物</dt><dd><code>vps/claude-vps.sh</code>（スクリプト）、<code>vps/config.example.env</code>（設定の見本）、手順書 <a href="./claude-vps-setup.html#prepare">claude-vps-setup#prepare</a></dd>
-<dt>前提の設計</dt><dd>claude-portfolio-dashboard の <code>docs/design/worker-pool-architecture.md</code> の 10.13.3、15.1、15.3 と、ADR-029、ADR-030</dd>
+<dt>前提の設計</dt><dd>この組織の非公開の設計書（開発環境の章と、CLI の権限の決定）</dd>
 <dt>この設計が埋めるもの</dt><dd>上の設計が「VPS の側の作業で、範囲外」とした、OS の利用者、SSH の鍵、資源の上限、通信の制限</dd>
 </dl>
 </section>
@@ -170,8 +170,8 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 </table>
 </section>
 <section id="adr">
-<h2>3. ADR-030 の条件との対応</h2>
-<p class="note">人が使う CLI で bypassPermissions を許す 6 つの条件（ADR-030）を、この設計がどこまで満たすかを示す。</p>
+<h2>3. bypassPermissions を許す条件との対応</h2>
+<p class="note">人が使う CLI で bypassPermissions を許すための条件を、この設計がどこまで満たすかを示す。</p>
 <table>
 <thead><tr><th>条件</th><th>この設計での実現</th><th>残ること</th></tr></thead>
 <tbody>
@@ -194,7 +194,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dt>決定内容</dt><dd><ul><li>OS の利用者、SSH の鍵、Claude のログイン、GitHub のログインを、すべて本人のものにする</li></ul></dd>
 <dt>理由</dt><dd><ul><li>Anthropic の利用規約が、アカウントのログイン情報の共有と、ほかの人にアカウントを使わせることを禁じている</li><li>だれの操作かを、ログとコミットで区別できる</li><li>スクリプトは、ログインの情報を受け取らず、写さない</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>1 つのアカウントを時間帯で回して使う方法（規約に反する）</li><li>全員で 1 つの OS の利用者を使う方法（権限と上限を分けられない）</li></ul></dd>
-<dt>関連</dt><dd><ul><li>claude-portfolio-dashboard の ADR-006（アカウントの共有の禁止）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Anthropic の利用規約（アカウントの共有の禁止）</li></ul></dd>
 </dl>
 </section>
 <section id="D-02">
@@ -232,7 +232,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dl>
 <dt>状態</dt><dd>採用</dd>
 <dt>決定内容</dt><dd><ul><li>開発者の UID からの直接の通信と DNS を nftables で拒否し、squid を通る 443 番だけを許す（systemd-resolved は止める）</li></ul></dd>
-<dt>理由</dt><dd><ul><li>ADR-030 の条件 (4) の「通信の上限を VPS の側で掛ける」を満たす</li><li>GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない</li><li>公式の文書も、利用者ごとの nftables とプロキシの組を例に示している</li><li>systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる</li></ul></dd>
+<dt>理由</dt><dd><ul><li>通信の上限を VPS の側で掛ける、という条件 (4) を満たす</li><li>GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない</li><li>公式の文書も、利用者ごとの nftables とプロキシの組を例に示している</li><li>systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>IP アドレスの一覧による制限</li><li>TLS を開けて中を見るプロキシ（全員の通信の中身を扱うことになる）</li></ul></dd>
 <dt>関連</dt><dd><ul><li><code>EGRESS_MODE=guard</code> は、社内のアドレスへの通信だけを止める弱い設定で、bypassPermissions と一緒には使えない</li></ul></dd>
 </dl>
@@ -254,7 +254,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dt>決定内容</dt><dd><ul><li>bypassPermissions の禁止、マージのツールの拒否、<code>/ship</code> の無効化、プロキシ、最低の版を置く</li></ul></dd>
 <dt>理由</dt><dd><ul><li>リポジトリの設定が読まれないセッションでも効く</li><li>本人とリポジトリの設定を、ほかの点では妨げない</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li><code>allowManagedHooksOnly</code> と <code>allowManagedPermissionRulesOnly</code>（リポジトリのガードが止まる）</li><li>managed settings でのマーケットプレイスの指定（リポジトリごとの版の固定と食い違う）</li><li><code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC</code>（Remote Control が使えなくなる）</li></ul></dd>
-<dt>関連</dt><dd><ul><li>claude-code-impact-2026-12 の IMP-01 と IMP-08</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Claude Code の <code>/ship</code> と、GitHub MCP のマージのツール</li></ul></dd>
 </dl>
 </section>
 <section id="D-08">
@@ -263,7 +263,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dt>状態</dt><dd>採用</dd>
 <dt>決定内容</dt><dd><ul><li><code>ALLOW_BYPASS_PERMISSIONS=no</code> を既定にし、<code>yes</code> は <code>EGRESS_MODE=allowlist</code> のときだけ受け付ける</li></ul></dd>
 <dt>理由</dt><dd><ul><li>公式の文書は、コンテナか VM の中だけで使うよう求めている</li><li>ホストのログインシェルでは、自動モードが使える</li></ul></dd>
-<dt>却下した代替案</dt><dd><ul><li>ADR-030 に合わせて既定で許す方法（条件 (1) の意味を所有者が決めるまで待つ）</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>既定で許す方法（条件 (1) の意味を所有者が決めるまで待つ）</li></ul></dd>
 <dt>関連</dt><dd><ul><li>OQ-1</li></ul></dd>
 </dl>
 </section>
@@ -274,7 +274,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dt>決定内容</dt><dd><ul><li><code>.claude/settings.json</code> が宣言する版のプラグインを、<code>--scope project</code> で入れる</li></ul></dd>
 <dt>理由</dt><dd><ul><li>Claude Code 2.1.349 から、対話のセッションは、宣言しただけのプラグインを読み込まない</li><li>版の違うリポジトリを、1 人の利用者が同時に使える</li><li>プラグインは本人の権限で動くフックを持つため、入れる前に一覧を見せて確かめる</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>利用者の範囲で 1 回だけ入れる方法（リポジトリごとの版の固定と食い違う）</li></ul></dd>
-<dt>関連</dt><dd><ul><li>claude-code-impact-2026-12 の IMP-03</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Claude Code 2.1.349 の変更（プラグインの読み込み）</li></ul></dd>
 </dl>
 </section>
 <section id="D-10">
@@ -349,8 +349,8 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>ID</th><th>決めること</th><th>推奨</th><th>決まるまでの扱い</th></tr></thead>
 <tbody>
-<tr><td>OQ-1</td><td>ADR-030 の条件 (1) の「分離した環境」が、専用の OS の利用者でよいか、コンテナか VM まで要るか</td><td>コンテナの中に限る（公式の文書に合わせる）</td><td><code>ALLOW_BYPASS_PERMISSIONS=no</code></td></tr>
-<tr><td>OQ-2</td><td>大きさ S を残すか（claude-portfolio-dashboard の U-13）</td><td>Claude Code を使う開発者には割り当てない</td><td>警告だけを出す</td></tr>
+<tr><td>OQ-1</td><td>条件 (1) の「分離した環境」が、専用の OS の利用者でよいか、コンテナか VM まで要るか</td><td>コンテナの中に限る（公式の文書に合わせる）</td><td><code>ALLOW_BYPASS_PERMISSIONS=no</code></td></tr>
+<tr><td>OQ-2</td><td>大きさ S を残すか</td><td>Claude Code を使う開発者には割り当てない</td><td>警告だけを出す</td></tr>
 <tr><td>OQ-3</td><td>VPS の大きさ（16 GB か 32 GB）</td><td>3 人までなら 16 GB、4 人からは 32 GB</td><td>スクリプトは、どちらでも動く</td></tr>
 <tr><td>OQ-4</td><td>Ubuntu の版</td><td>24.04（2029 年まで標準のサポートがあり、試験をした版である）</td><td>26.04 も受け付けるが、試験をしていない</td></tr>
 <tr><td>OQ-5</td><td>アカウントを時間帯で回す案を閉じること</td><td>閉じて、人数分の契約にする</td><td>手順書は、本人のアカウントだけを前提にする</td></tr>

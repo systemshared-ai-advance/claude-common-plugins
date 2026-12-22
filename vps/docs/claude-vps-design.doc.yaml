@@ -14,11 +14,11 @@ sections:
           - term: "対象"
             desc: "開発 VPS（Ubuntu 24.04 と 26.04、さくらの VPS の 16 GB・8 vCPU を基準にする）"
           - term: "対象外"
-            desc: "VPS の契約と作成、ワーカープールの実行（クラウドのスケジュールタスクで動く）、顧客の本番のデータと資格情報を置くこと"
+            desc: "VPS の契約と作成、クラウドのスケジュールタスクの実行、顧客の本番のデータと資格情報を置くこと"
           - term: "成果物"
             desc: "`vps/claude-vps.sh`（スクリプト）、`vps/config.example.env`（設定の見本）、手順書 [[claude-vps-setup#prepare]]"
           - term: "前提の設計"
-            desc: "claude-portfolio-dashboard の `docs/design/worker-pool-architecture.md` の 10.13.3、15.1、15.3 と、ADR-029、ADR-030"
+            desc: "この組織の非公開の設計書（開発環境の章と、CLI の権限の決定）"
           - term: "この設計が埋めるもの"
             desc: "上の設計が「VPS の側の作業で、範囲外」とした、OS の利用者、SSH の鍵、資源の上限、通信の制限"
   - id: "overview"
@@ -55,9 +55,9 @@ sections:
               - "開発者ごとの CPU、メモリ、プロセス数の上限"
               - "`/etc/systemd/system/user-<UID>.slice.d/`"
   - id: "adr"
-    title: "ADR-030 の条件との対応"
+    title: "bypassPermissions を許す条件との対応"
     blocks:
-      - note: "人が使う CLI で bypassPermissions を許す 6 つの条件（ADR-030）を、この設計がどこまで満たすかを示す。"
+      - note: "人が使う CLI で bypassPermissions を許すための条件を、この設計がどこまで満たすかを示す。"
       - table:
           columns:
             - "条件"
@@ -100,7 +100,7 @@ sections:
             - "1 つのアカウントを時間帯で回して使う方法（規約に反する）"
             - "全員で 1 つの OS の利用者を使う方法（権限と上限を分けられない）"
           related:
-            - "claude-portfolio-dashboard の ADR-006（アカウントの共有の禁止）"
+            - "Anthropic の利用規約（アカウントの共有の禁止）"
       - decision:
           id: "D-02"
           title: "セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う"
@@ -149,7 +149,7 @@ sections:
           decision:
             - "開発者の UID からの直接の通信と DNS を nftables で拒否し、squid を通る 443 番だけを許す（systemd-resolved は止める）"
           reasons:
-            - "ADR-030 の条件 (4) の「通信の上限を VPS の側で掛ける」を満たす"
+            - "通信の上限を VPS の側で掛ける、という条件 (4) を満たす"
             - "GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない"
             - "公式の文書も、利用者ごとの nftables とプロキシの組を例に示している"
             - "systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる"
@@ -186,7 +186,7 @@ sections:
             - "managed settings でのマーケットプレイスの指定（リポジトリごとの版の固定と食い違う）"
             - "`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`（Remote Control が使えなくなる）"
           related:
-            - "claude-code-impact-2026-12 の IMP-01 と IMP-08"
+            - "Claude Code の `/ship` と、GitHub MCP のマージのツール"
       - decision:
           id: "D-08"
           title: "bypassPermissions は、既定では使えなくする"
@@ -197,7 +197,7 @@ sections:
             - "公式の文書は、コンテナか VM の中だけで使うよう求めている"
             - "ホストのログインシェルでは、自動モードが使える"
           rejected:
-            - "ADR-030 に合わせて既定で許す方法（条件 (1) の意味を所有者が決めるまで待つ）"
+            - "既定で許す方法（条件 (1) の意味を所有者が決めるまで待つ）"
           related:
             - "OQ-1"
       - decision:
@@ -213,7 +213,7 @@ sections:
           rejected:
             - "利用者の範囲で 1 回だけ入れる方法（リポジトリごとの版の固定と食い違う）"
           related:
-            - "claude-code-impact-2026-12 の IMP-03"
+            - "Claude Code 2.1.349 の変更（プラグインの読み込み）"
       - decision:
           id: "D-10"
           title: "管理者とは別の利用者で開発する"
@@ -354,11 +354,11 @@ sections:
             - "決まるまでの扱い"
           rows:
             - - "OQ-1"
-              - "ADR-030 の条件 (1) の「分離した環境」が、専用の OS の利用者でよいか、コンテナか VM まで要るか"
+              - "条件 (1) の「分離した環境」が、専用の OS の利用者でよいか、コンテナか VM まで要るか"
               - "コンテナの中に限る（公式の文書に合わせる）"
               - "`ALLOW_BYPASS_PERMISSIONS=no`"
             - - "OQ-2"
-              - "大きさ S を残すか（claude-portfolio-dashboard の U-13）"
+              - "大きさ S を残すか"
               - "Claude Code を使う開発者には割り当てない"
               - "警告だけを出す"
             - - "OQ-3"

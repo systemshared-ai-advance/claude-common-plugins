@@ -147,7 +147,7 @@ validate_config() {
     [[ "${d}" =~ ^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "EXTRA_ALLOWED_DOMAINS の名前が正しくない: ${d}"
   done
   case "${ALLOW_BYPASS_PERMISSIONS}" in yes|no) ;; *) die "ALLOW_BYPASS_PERMISSIONS は yes か no" ;; esac
-  # ADR-030 の条件 (4)。通信の制限が弱いモードでは bypassPermissions を許さない
+  # 通信の制限が弱いモードでは bypassPermissions を許さない
   if [ "${ALLOW_BYPASS_PERMISSIONS}" = yes ] && [ "${EGRESS_MODE}" != allowlist ]; then
     die "ALLOW_BYPASS_PERMISSIONS=yes は EGRESS_MODE=allowlist のときだけ使える"
   fi
@@ -167,7 +167,7 @@ quota_on() { grep -q 'is on' <<< "$(quotaon -pu / 2>/dev/null)"; }
 
 require_root() { [ "$(id -u)" = 0 ] || die "root で実行する（sudo を付ける）"; }
 
-# 大きさの定義。claude-portfolio-dashboard の基本設計 15.1 の値に合わせる
+# 大きさの定義
 # 出力: vCPU メモリ(MB) ディスク(GB) プロセス数の上限
 size_spec() {
   case "$1" in
@@ -579,6 +579,8 @@ step_dns() {
   # 開発者の DNS を止めても抜け道になるため、allowlist では止めて、上流のサーバーを直接書いた resolv.conf を使う。
   local units u servers
   if [ "${EGRESS_MODE}" = allowlist ]; then
+    # 自分のホスト名も resolved が答えていたため、/etc/hosts に書く（ないと sudo が警告を出す）
+    grep -qwF -- "$(hostname)" /etc/hosts || { cat /etc/hosts; echo "127.0.1.1 $(hostname)"; } | write_file 0644 /etc/hosts
     if [ "$(systemctl is-enabled systemd-resolved.service 2>/dev/null || true)" = masked ] && ! systemctl is-active -q systemd-resolved.service; then return 0; fi
     [ -e /usr/lib/systemd/system/systemd-resolved.service ] || return 0
     log "名前解決（systemd-resolved を止める）"

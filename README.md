@@ -320,8 +320,6 @@ git -C "$d/plugin.git" show <plugin_sha>:plugins/repo-workflow/scripts/pickup.sh
 
 数人の開発者が 1 台の VPS で Claude Code を使うための共通セットアップ（スクリプト、設定の見本、手順書、設計書）を [vps/](vps/README.md) に置く。プラグインではなく、マーケットプレイスからはインストールされない。
 
-Claude Code の更新が 4 つのリポジトリに与える影響の調査と提案は [docs/research/](docs/research/) に置く。
-
 ## Development
 
 ローカルのプラグインディレクトリを直接読み込んで動作確認できる。フラグは繰り返し指定できる。
@@ -363,7 +361,7 @@ claude plugin validate ./plugins/docs/agents --strict
 
 重要な注意点として、プラグインディレクトリを指定した `claude plugin validate ./plugins/core-dev --strict` は **`plugin.json` マニフェストしか検証しない**（出力も `Validating plugin manifest:` となる）。skills と agents の内容を検証するには、`skills` / `agents` サブディレクトリを明示的に指定する必要がある（出力は `Validating components in:`）。CI を組む際は、上記 21 コマンドをすべて回すこと。`repo-workflow` はエージェントを持たないため、`agents` の検証はない。
 
-`vps/` を変えたときは `bash vps/tests/test-claude-vps.sh` を実行する（root もネットワークも使わない）。`docs/research/` と `vps/docs/` の `.doc.yaml` を変えたときは、`python3 -X utf8 -I -B plugins/docs/docsys/docgen.py build <ディレクトリ>` で HTML を作り直す。
+`vps/` を変えたときは `bash vps/tests/test-claude-vps.sh` を実行する（root もネットワークも使わない）。`vps/docs/` の `.doc.yaml` を変えたときは、`python3 -X utf8 -I -B plugins/docs/docsys/docgen.py build vps/docs` で HTML を作り直す。
 
 `repo-workflow` のスクリプトのテストは `bash plugins/repo-workflow/tests/run-all.sh` で実行する（bash 4.2 以降、git、jq が必要。ネットワークは使わない）。1 件でも失敗すれば終了コードが 0 以外になる。
 
