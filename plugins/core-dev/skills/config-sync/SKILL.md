@@ -35,7 +35,7 @@ description: 対応表（references/sync-map.tsv）を保守する人が、HOME�
 1. `bash "${CLAUDE_PLUGIN_ROOT}/skills/config-sync/scripts/check-sync.sh"` を実行し、ペアごとのドリフト状況を得る（読み取り専用のためメインが直接実行してよい）。出力末尾の `git status --short` で各拠点の未コミット変更が見える。
 2. 同期方向を決める。未コミット変更がある側、または mtime が新しい側がソース。**両側に未コミット変更がある場合は作業を止めてユーザーに確認する。**
 3. mirror クラスのペアは `cp` でソースからターゲットへ上書きする（CDT の CLAUDE.md は mirror ではなく variant のため、この手順の対象外）。
-4. variant クラスのペアは、同じ意味の変更を当てつつ TSV の `notes` に記載された既知差分を保存する意味編集で反映する。対象が多いときは Sonnet に委譲する。**全文コピーで上書きしない。** CDT の CLAUDE.md は CCP の `templates/CLAUDE.md` の variant なので、HOME の CLAUDE.md を直接反映せず、CCP の `templates/CLAUDE.md` を更新してから、共通部の変更だけを意味編集で CDT へ反映し、CDT 固有のテンプレート節を保存する。`cp` で全文上書きしない。 `skills/orchestration-core/` の委譲固定句を変更した場合は、CCP の `plugins/*/agents/*.md` の `## Output format` 節にも同等の行を手作業で入れる（HOME に対応物がないため自動同期されない）。
+4. variant クラスのペアは、同じ意味の変更を当てつつ TSV の `notes` に記載された既知差分を保存する意味編集で反映する。対象が多いときは Sonnet に委譲してよい。**全文コピーで上書きしない。** CDT の CLAUDE.md は CCP の `templates/CLAUDE.md` の variant なので、HOME の CLAUDE.md を直接反映せず、CCP の `templates/CLAUDE.md` を更新してから、共通部の変更だけを意味編集で CDT へ反映し、CDT 固有のテンプレート節を保存する。`cp` で全文上書きしない。 `skills/orchestration-core/` の委譲固定句を変更した場合は、CCP の `plugins/*/agents/*.md` の `## Output format` 節にも同等の行を手作業で入れる（HOME に対応物がないため自動同期されない）。
 5. `bash "${CLAUDE_PLUGIN_ROOT}/skills/config-sync/scripts/check-sync.sh"` を再実行する。mirror ペアがすべて `IDENTICAL` になっていること。
 6. 変更した語句を各ターゲットで `grep` し、実際に反映されていることを確認する。
 7. 拠点ごとに `/changelog-commit` を提案する。CCP は触ったプラグインの `plugins/<plugin>/.claude-plugin/plugin.json` の `version` も手作業でバンプする。CDT は jj でコミットする。`docs/CHANGELOG.md` の先頭に `## [X.Y.Z]` 見出しを追加すると GitHub Release が作成される（CDT の `.github/workflows` で release.yml が有効な間）ため、CDT のコミットはユーザーへの提案にとどめ、自動では実行しない。

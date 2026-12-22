@@ -111,7 +111,7 @@
 
 | Agent | Model | 用途 |
 | --- | --- | --- |
-| `core-dev:code-reviewer` | sonnet | コード変更後・共有ブランチへのコミット前・PR マージ前に、深刻度順のレビュー結果を返す |
+| `core-dev:code-reviewer` | sonnet | PR の作成前（PR を使わない場合は push 前）に、それまでの変更をまとめてレビューし、深刻度順の結果を返す |
 | `core-dev:security-reviewer` | sonnet | 認証・認可・入力・DB・ファイル操作・暗号・決済に触れる変更の脆弱性レビュー |
 | `core-dev:planner` | opus | 複数ファイルにまたがる機能実装やリファクタの実装計画（フェーズ、スコープ、リスク、テスト戦略）を立てる |
 | `java-dev:java-reviewer` | sonnet | Java / Spring Boot の変更（コントローラ、サービス、リポジトリ、DTO、テスト、ビルドファイル）のレビュー |
