@@ -1,0 +1,192 @@
+<!-- docsys:generated version=0.1.0 source=claude-vps-setup.doc.yaml -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="docsys 0.1.0">
+<title>開発 VPS のセットアップと運用の手順</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --muted: #5a6472;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d5dbe3;
+  --accent: #1b6ac9;
+  --note-bg: #eef5fd;
+  --font-body: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SFMono-Regular", "Courier New", monospace;
+  --toc-width: 260px;
+}
+* { box-sizing: border-box; }
+html { font-size: 15.5px; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--font-body); line-height: 1.8; color: var(--fg); background: var(--bg); }
+#toc-toggle { position: fixed; top: 10px; left: 10px; z-index: 10; padding: 0.3em 0.7em; font: inherit; font-size: 0.87rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#toc-toggle[hidden] { display: none; }
+#toc { position: fixed; top: 0; bottom: 0; left: 0; width: var(--toc-width); overflow-y: auto; padding: 3.5rem 1rem 2rem 1.5rem; border-right: 1px solid var(--border); font-size: 0.87rem; line-height: 1.6; }
+#toc ul { margin: 0; padding: 0; list-style: none; }
+#toc ul ul { padding-left: 1rem; }
+#toc a { display: block; padding: 0.15em 0; color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--accent); }
+#main { max-width: 900px; margin-left: calc(var(--toc-width) + 3rem); padding: 2rem 1.5rem 4rem; }
+body.toc-collapsed #toc { display: none; }
+body.toc-collapsed #main { margin-left: auto; margin-right: auto; }
+h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 0.3em; }
+h2 { font-size: 1.45rem; margin: 2.2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 2px solid var(--border); }
+h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
+.meta { color: var(--muted); font-size: 0.87rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 0.1em 0.3em; background: var(--surface); border-radius: 4px; }
+pre { margin: 0; padding: 0.5em 0.8em; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+pre code { padding: 0; background: none; }
+table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 0.45em 0.7em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+td ul { margin: 0; padding-left: 1.2em; }
+dl { margin: 1em 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 0.6em 1.5em; }
+dd ul { margin: 0; padding-left: 1.2em; }
+.note { margin: 1em 0; padding: 0.6em 1em; background: var(--note-bg); border-left: 4px solid var(--accent); border-radius: 4px; }
+figure { margin: 1.5em 0; text-align: center; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
+@media (max-width: 900px) {
+  #toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  #main { margin-left: auto; }
+}
+@media print {
+  #toc-toggle { display: none; }
+  #toc { position: static; width: auto; border: none; }
+  #main { margin-left: 0; max-width: none; }
+}
+</style>
+</head>
+<body>
+<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>
+<nav id="toc" aria-label="目次">
+<ul>
+<li><a href="#scope">1. この手順の範囲</a></li>
+<li><a href="#prepare">2. 管理者: VPS を用意する</a></li>
+<li><a href="#host">3. 管理者: ホストを設定する</a></li>
+<li><a href="#user-admin">4. 管理者: 開発者を足す</a></li>
+<li><a href="#dev">5. 開発者: 使い始める</a></li>
+<li><a href="#rules">6. 開発者: 使い方の決まり</a></li>
+<li><a href="#operate">7. 管理者: 運用する</a></li>
+<li><a href="#trouble">8. 困ったとき</a></li>
+</ul>
+</nav>
+<main id="main">
+<h1>開発 VPS のセットアップと運用の手順</h1>
+<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-22</p>
+<section id="scope">
+<h2>1. この手順の範囲</h2>
+<dl>
+<dt>目的</dt><dd>開発 VPS を 1 台、契約から開発者が Claude Code を使い始めるところまで進め、その後の運用を行う</dd>
+<dt>対象</dt><dd>VPS の管理者（P-01 から P-08、P-20 以降）と、開発者（P-10 から P-17）</dd>
+<dt>設計</dt><dd>なぜこの形にしたかは、設計書 <a href="./claude-vps-design.html#overview">claude-vps-design#overview</a> にある</dd>
+<dt>使うもの</dt><dd><code>vps/claude-vps.sh</code>、<code>vps/config.example.env</code></dd>
+<dt>守ること</dt><dd>VPS に、顧客の本番のデータ、本番の資格情報、担当でない顧客のリポジトリを置かない</dd>
+</dl>
+<p class="note">コマンドの <code>&lt;...&gt;</code> は値に置き換え（<code>&lt;VPS&gt;</code> は VPS のアドレス）、チャットと Issue に鍵の中身とトークンを書かない。</p>
+</section>
+<section id="prepare">
+<h2>2. 管理者: VPS を用意する</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
+<tbody>
+<tr id="P-01"><td>P-01</td><td>さくらの VPS を契約し、Ubuntu 24.04 を標準 OS で入れる</td><td></td><td><ul><li>プランは、3 人までなら 16 GB（8 vCPU、800 GB）、4 人からは 32 GB を目安にする</li><li>スタートアップスクリプトを選ばない（選ぶとパケットフィルターが無効になるとの告知がある）</li><li>管理者の SSH の公開鍵を、作成の画面で登録した</li><li>パケットフィルターが有効で、開いているポートが 22 番だけである</li></ul></td></tr>
+<tr id="P-02"><td>P-02</td><td>管理者の PC から鍵で入れることを確かめる</td><td><pre><code>ssh ubuntu@&lt;VPS&gt;</code></pre></td><td><ul><li>パスワードを聞かれずに入れた</li><li><code>sudo -v</code> が通る</li><li>さくらのコントロールパネルのコンソールを開けることも確かめた（SSH で入れなくなったときに使う）</li></ul></td></tr>
+<tr id="P-03"><td>P-03</td><td>スクリプトと設定の見本を VPS に送る</td><td><pre><code>cd claude-common-plugins/vps</code></pre><pre><code>scp claude-vps.sh config.example.env ubuntu@&lt;VPS&gt;:</code></pre></td><td><ul><li>送ったのは、claude-common-plugins の <code>main</code> にある版である</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="host">
+<h2>3. 管理者: ホストを設定する</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
+<tbody>
+<tr id="P-04"><td>P-04</td><td>設定ファイルを作る</td><td><pre><code>cp config.example.env config.env</code></pre><pre><code>nano config.env</code></pre></td><td><ul><li><code>ADMIN_USERS</code> に、sudo を持つ管理者の名前を書いた</li><li>接続元のアドレスが決まっていれば、<code>SSH_ALLOW_FROM</code> に書いた</li><li>社内の開発で要るホスト（kintone の <code>.cybozu.com</code> など）を、<code>EXTRA_ALLOWED_DOMAINS</code> に書いた</li><li><code>SSH_PORT</code> を 22 から変えるときは、さくらのパケットフィルターでも先に同じポートを開けた</li><li>API キーとトークンを書いていない</li></ul></td></tr>
+<tr id="P-05"><td>P-05</td><td>変わる内容を表示する（何も変えない）</td><td><pre><code>sudo bash claude-vps.sh host --config config.env --dry-run</code></pre></td><td><ul><li>エラーが出ない</li><li>書かれるファイルと、実行されるコマンドを読んだ</li></ul></td></tr>
+<tr id="P-06"><td>P-06</td><td>ホストを設定する</td><td><pre><code>sudo bash claude-vps.sh host --config config.env</code></pre></td><td><ul><li>「host の設定が終わった」と表示された</li><li>途中で止まったときは、表示された原因を直して、同じコマンドをもう一度実行する</li></ul></td></tr>
+<tr id="P-07"><td>P-07</td><td>今の接続を切らずに、別の端末から SSH で入れることを確かめる</td><td><pre><code>ssh ubuntu@&lt;VPS&gt;</code></pre></td><td><ul><li>新しい接続で入れた</li><li>入れないときは、残した接続で「困ったとき」の節の「SSH で入れない」を行う</li></ul></td></tr>
+<tr id="P-08"><td>P-08</td><td>再起動してから、状態を検査する</td><td><pre><code>sudo reboot</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>「結果: OK」と表示された</li><li><code>WARN</code> の行を読み、要る対応をした</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="user-admin">
+<h2>4. 管理者: 開発者を足す</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
+<tbody>
+<tr id="P-09"><td>P-09</td><td>開発者の公開鍵を受け取り、開発者を作る</td><td><pre><code>sudo claude-vps user-add &lt;名前&gt; --ssh-key-file &lt;公開鍵&gt; --size M</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>受け取ったのは公開鍵（<code>.pub</code>）だけで、秘密鍵を受け取っていない</li><li>大きさは M（同時に 1 セッション）か L（同時に 2 セッション）を選んだ</li><li>「作った: &lt;名前&gt;」と表示され、<code>check</code> が OK である</li><li>VPS のアドレスと利用者の名前を、開発者に伝えた</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="dev">
+<h2>5. 開発者: 使い始める</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
+<tbody>
+<tr id="P-10"><td>P-10</td><td>SSH で入る</td><td><pre><code>ssh &lt;名前&gt;@&lt;VPS&gt;</code></pre></td><td><ul><li>パスワードを聞かれずに入れた</li></ul></td></tr>
+<tr id="P-11"><td>P-11</td><td>本人の Claude のアカウントでログインする</td><td><pre><code>claude auth login</code></pre><pre><code>claude auth status --text</code></pre></td><td><ul><li>表示された URL を、手元のブラウザで開いて許可した</li><li>本人のアカウントである（ほかの人のアカウントを使わない、利用規約が禁じている）</li><li>ログインは最長 30 日で切れるため、切れたらこの手順をやり直す</li></ul></td></tr>
+<tr id="P-12"><td>P-12</td><td>本人の GitHub のアカウントでログインし、git を設定する</td><td><pre><code>gh auth login --hostname github.com --git-protocol https --web</code></pre><pre><code>gh auth setup-git</code></pre><pre><code>git config --global user.name &quot;&lt;名前&gt;&quot;</code></pre><pre><code>git config --global user.email &quot;&lt;コミットに使うアドレス&gt;&quot;</code></pre></td><td><ul><li><code>gh auth status</code> が本人のアカウントを示す</li><li>git は HTTPS で使う（SSH の URL は自動で HTTPS に置き換わる）</li></ul></td></tr>
+<tr id="P-13"><td>P-13</td><td>リポジトリを取り込み、プラグインを入れる</td><td><pre><code>mkdir -p ~/src</code></pre><pre><code>cd ~/src</code></pre><pre><code>gh repo clone &lt;所有者&gt;/&lt;リポジトリ&gt;</code></pre><pre><code>cd &lt;リポジトリ&gt;</code></pre><pre><code>claude-vps repo-setup</code></pre></td><td><ul><li>表示されたマーケットプレイスとプラグインを読み、信頼できるリポジトリのときだけ <code>y</code> と答えた</li><li>「終わった」と表示された</li><li>クローンごとに 1 回行い、<code>plugin_sha</code> が上がったときも行う</li></ul></td></tr>
+<tr id="P-14"><td>P-14</td><td>tmux の中で Claude Code を起動する</td><td><pre><code>tmux new -A -s work</code></pre><pre><code>claude</code></pre></td><td><ul><li>フォルダを信頼するかの確認に答えた</li><li><code>/status</code> の Setting sources に、managed settings が出ている</li><li><code>/hooks</code> に、リポジトリのガードのフックが出ている</li><li>接続が切れても、入り直して <code>tmux new -A -s work</code> を実行すると続きから使える</li></ul></td></tr>
+<tr id="P-15"><td>P-15</td><td>ブラウザやスマートフォンから使うときは、Remote Control を起動する</td><td><pre><code>tmux new -A -s remote</code></pre><pre><code>cd ~/src/&lt;リポジトリ&gt;</code></pre><pre><code>claude remote-control --spawn worktree --capacity 1</code></pre></td><td><ul><li>初回は、端末の質問に答えてから使う</li><li>大きさが L のときは <code>--capacity 2</code> にしてよい</li><li>通信が 10 分ほど切れると終わるため、つながらないときは起動し直す</li><li>内向きのポートを開ける必要はない</li></ul></td></tr>
+<tr id="P-16"><td>P-16</td><td>デスクトップアプリから使うときは、SSH の接続を足す</td><td></td><td><ul><li>接続先に、<code>&lt;名前&gt;@&lt;VPS&gt;</code> と、本人の秘密鍵を指定した</li><li>アプリは、自分の版の Claude Code（約 1 GB）をホームに置く</li></ul></td></tr>
+<tr id="P-17"><td>P-17</td><td>開発用のサーバーを、手元のブラウザで見る</td><td><pre><code>ssh -L 3000:localhost:3000 &lt;名前&gt;@&lt;VPS&gt;</code></pre></td><td><ul><li>手元の <code>http://localhost:3000</code> で見える</li><li>VPS のポートを外へ開けない（開けても届かない）</li><li>同じ VPS のほかの開発者からは、このポートに届くことを知っている</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="rules">
+<h2>6. 開発者: 使い方の決まり</h2>
+<ul>
+<li>権限のモードは、既定か自動モードを使う（bypassPermissions は、管理者が許したときだけ、コンテナの中で使う）</li>
+<li><code>npm install</code> などが <code>403</code> で失敗したら、要るホストの名前と理由を管理者に伝える</li>
+<li><code>~/.claude/.credentials.json</code> と <code>~/.config/gh</code> を、ほかの人に渡さず、VPS の外へ写さない</li>
+<li>作業はコミットして push しておく（VPS のバックアップは、この手順に含まれない）</li>
+</ul>
+</section>
+<section id="operate">
+<h2>7. 管理者: 運用する</h2>
+<table>
+<thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
+<tbody>
+<tr id="P-20"><td>P-20</td><td>週に 1 回、状態を見る</td><td><pre><code>sudo claude-vps check</code></pre><pre><code>sudo claude-vps user-list</code></pre></td><td><ul><li>「結果: OK」である</li><li>再起動の要否の <code>WARN</code> が出たら、開発者に知らせてから再起動する</li><li>ディスクの使用量が上限に近い開発者に、片付けを頼んだ</li></ul></td></tr>
+<tr id="P-21"><td>P-21</td><td>許可するホストを足す</td><td><pre><code>sudo nano /etc/claude-vps/config.env</code></pre><pre><code>sudo claude-vps host</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li><code>EXTRA_ALLOWED_DOMAINS</code> に、要るホストだけを書いた</li><li>だれでも書き込める置き場（<code>storage.googleapis.com</code> など）は、データの送り先になるため、理由があるときだけ足す</li></ul></td></tr>
+<tr id="P-22"><td>P-22</td><td>開発者の大きさを変える</td><td><pre><code>sudo claude-vps user-resize &lt;名前&gt; L</code></pre></td><td><ul><li>「変えた」と表示された</li><li>空きが足りないと表示されたら、ほかの開発者の大きさを見直す</li></ul></td></tr>
+<tr id="P-23"><td>P-23</td><td>開発者を止める（退職、担当の交代）</td><td><pre><code>sudo claude-vps user-disable &lt;名前&gt;</code></pre></td><td><ul><li>本人の SSH の接続が切れ、新しく入れない</li><li>本人が、claude.ai と GitHub の設定から、この VPS のログインを取り消した</li><li>ホームのデータを消すのは、要るものが残っていないことを本人か上長に確かめた後に、人が行う</li></ul></td></tr>
+<tr id="P-24"><td>P-24</td><td>スクリプトの版を上げる</td><td><pre><code>sudo bash claude-vps.sh host --dry-run</code></pre><pre><code>sudo bash claude-vps.sh host</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>claude-common-plugins の <code>main</code> の新しい <code>claude-vps.sh</code> を、P-03 と同じ方法で送った</li><li><code>--config</code> を付けないときは、今の設定をそのまま使う</li></ul></td></tr>
+</tbody>
+</table>
+</section>
+<section id="trouble">
+<h2>8. 困ったとき</h2>
+<table>
+<thead><tr><th>起きたこと</th><th>見るところ</th><th>直し方</th></tr></thead>
+<tbody>
+<tr><td>SSH で入れない</td><td>さくらのコンソールから入り、<code>sudo claude-vps check</code></td><td><code>sudo nft delete table inet claude_vps</code>、<code>sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf</code>、<code>sudo systemctl restart ssh</code>（22 番に戻る）</td></tr>
+<tr><td>ファイアウォールを一時的に外したい</td><td><code>sudo nft list table inet claude_vps</code></td><td><code>sudo nft delete table inet claude_vps</code>（<code>sudo claude-vps host</code> か再起動で元に戻る）</td></tr>
+<tr><td>通信が <code>403</code> で止まる</td><td><code>sudo tail /var/log/squid/access.log</code> の <code>TCP_DENIED</code> の行</td><td>要るホストなら P-21 で足す</td></tr>
+<tr><td>名前を解決できない、または通信が <code>403</code> ではない形で止まる</td><td><code>sudo journalctl -k -g &quot;claude-vps (dns|egress)&quot;</code></td><td>プロキシを使わない道具である（<code>HTTPS_PROXY</code> を読む設定にする）</td></tr>
+<tr><td>処理が突然終わる</td><td><code>systemctl status user-&lt;UID&gt;.slice</code> と <code>journalctl -k -g oom</code></td><td>セッションの数を減らすか、P-22 で大きさを上げる</td></tr>
+<tr><td><code>Disk quota exceeded</code></td><td><code>quota -s</code></td><td><code>docker system prune</code> や、要らない worktree の削除を行う</td></tr>
+<tr><td>Claude Code が版の不足で起動しない</td><td><code>claude --version</code> と <code>CLAUDE_MIN_VERSION</code></td><td><code>sudo apt-get update</code> と <code>sudo apt-get install claude-code</code></td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<script>
+(function () {
+  var button = document.getElementById("toc-toggle");
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var collapsed = document.body.classList.toggle("toc-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!-- docsys:generated version=0.1.0 source=claude-code-impact-2026-12.doc.yaml -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="docsys 0.1.0">
+<title>Claude Code の更新（2.1.324〜2.1.355）の影響と最適化の提案</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --muted: #5a6472;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d5dbe3;
+  --accent: #1b6ac9;
+  --note-bg: #eef5fd;
+  --font-body: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SFMono-Regular", "Courier New", monospace;
+  --toc-width: 260px;
+}
+* { box-sizing: border-box; }
+html { font-size: 15.5px; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--font-body); line-height: 1.8; color: var(--fg); background: var(--bg); }
+#toc-toggle { position: fixed; top: 10px; left: 10px; z-index: 10; padding: 0.3em 0.7em; font: inherit; font-size: 0.87rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#toc-toggle[hidden] { display: none; }
+#toc { position: fixed; top: 0; bottom: 0; left: 0; width: var(--toc-width); overflow-y: auto; padding: 3.5rem 1rem 2rem 1.5rem; border-right: 1px solid var(--border); font-size: 0.87rem; line-height: 1.6; }
+#toc ul { margin: 0; padding: 0; list-style: none; }
+#toc ul ul { padding-left: 1rem; }
+#toc a { display: block; padding: 0.15em 0; color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--accent); }
+#main { max-width: 900px; margin-left: calc(var(--toc-width) + 3rem); padding: 2rem 1.5rem 4rem; }
+body.toc-collapsed #toc { display: none; }
+body.toc-collapsed #main { margin-left: auto; margin-right: auto; }
+h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 0.3em; }
+h2 { font-size: 1.45rem; margin: 2.2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 2px solid var(--border); }
+h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
+.meta { color: var(--muted); font-size: 0.87rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 0.1em 0.3em; background: var(--surface); border-radius: 4px; }
+pre { margin: 0; padding: 0.5em 0.8em; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+pre code { padding: 0; background: none; }
+table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 0.45em 0.7em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+td ul { margin: 0; padding-left: 1.2em; }
+dl { margin: 1em 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 0.6em 1.5em; }
+dd ul { margin: 0; padding-left: 1.2em; }
+.note { margin: 1em 0; padding: 0.6em 1em; background: var(--note-bg); border-left: 4px solid var(--accent); border-radius: 4px; }
+figure { margin: 1.5em 0; text-align: center; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
+@media (max-width: 900px) {
+  #toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  #main { margin-left: auto; }
+}
+@media print {
+  #toc-toggle { display: none; }
+  #toc { position: static; width: auto; border: none; }
+  #main { margin-left: 0; max-width: none; }
+}
+</style>
+</head>
+<body>
+<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>
+<nav id="toc" aria-label="目次">
+<ul>
+<li><a href="#summary">1. 要約</a></li>
+<li><a href="#IMP-P1">2. 優先度 1: 先に直すもの</a></li>
+<li><a href="#IMP-P2">3. 優先度 2: 次に直すもの</a></li>
+<li><a href="#IMP-P3">4. 優先度 3: ほかの変更と一緒に直すもの</a></li>
+<li><a href="#order">5. 実施の順序</a></li>
+<li><a href="#owner">6. 所有者が決めること</a></li>
+<li><a href="#nochange">7. 確かめて、変更が要らなかったもの</a></li>
+<li><a href="#unknown">8. 確かめていないこと</a></li>
+<li><a href="#sources">9. 主な出典</a></li>
+</ul>
+</nav>
+<main id="main">
+<h1>Claude Code の更新（2.1.324〜2.1.355）の影響と最適化の提案</h1>
+<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-22</p>
+<section id="summary">
+<h2>1. 要約</h2>
+<dl>
+<dt>調査の目的</dt><dd>Claude Code の最近の更新が、4 つのリポジトリの仕様（規則、スキル、フック、設計書）に与える影響を調べ、直す順を決める</dd>
+<dt>対象の版</dt><dd>Claude Code 2.1.324 から 2.1.355 まで（調査の時点の npm の stable は 2.1.352、latest は 2.1.355）と、2026-12-22 の公式の文書</dd>
+<dt>対象のリポジトリ</dt><dd>claude-common-plugins、claude-dev-template、claude-portfolio-dashboard、kintone-ai-dev-template の <code>main</code></dd>
+<dt>前回の調査との違い</dt><dd>claude-portfolio-dashboard の調査は 2.1.335（2026-12-02）までで、その後の版と、レビュー、プラグイン、VPS の範囲を足した</dd>
+<dt>調べ方</dt><dd>6 つの範囲に分けて調べ、別のエージェントが各指摘の出典とリポジトリの記述を確かめ、誤りを直した</dd>
+<dt>この文書の扱い</dt><dd>提案だけを書いた。ほかの 3 つのリポジトリの規則と設定は変えていない</dd>
+</dl>
+<ul>
+<li>今すぐ動かなくなるものは、PC と VPS でのプラグインの読み込み（IMP-03）である</li>
+<li>ガードの抜けは 4 件ある（IMP-01、IMP-06、IMP-07、IMP-08）。非公開の 3 つのリポジトリは GitHub のブランチ保護を使えないため、代わりの防御がない</li>
+<li>更新と関係なく見つかった不具合は、スキルの説明文が途中で切れること（IMP-02）である</li>
+<li>マージの条件、ラベル、<code>merge-pr.sh</code>、クラウドのセッションの起動の方法を変える必要のある更新は、見つからなかった</li>
+</ul>
+</section>
+<section id="IMP-P1">
+<h2>2. 優先度 1: 先に直すもの</h2>
+<table>
+<thead><tr><th>ID</th><th>何が起きているか</th><th>影響する所</th><th>提案</th><th>所有者の判断</th></tr></thead>
+<tbody>
+<tr><td>IMP-01</td><td>複数のリポジトリで始めたセッション、途中でリポジトリを足したセッション、Project のスレッドは、リポジトリのフックと権限の規則を読まない</td><td>4 つのリポジトリすべて。GitHub MCP によるマージを止めるものが、規則の文だけになる</td><td>repo-workflow のフックで、マージの 3 つのツールを拒否する。push とマージは、1 つのリポジトリで始めたセッションで行うと規則に書く</td><td>不要（プラグインの PR は人間がマージ）</td></tr>
+<tr><td>IMP-02</td><td>スキルの説明文に引用符がなく、<code>Issue #N</code> の <code> #</code> から後ろが YAML のコメントとして消える</td><td>issue-to-pr は 186 文字のうち 127 文字、issue-launch は 353 文字のうち 242 文字だけが Claude に届く</td><td>説明文を単一引用符で囲む。同じ形を見つける検査を足す（<code>claude plugin validate --strict</code> は見つけない）</td><td>不要（プラグインの PR は人間がマージ）</td></tr>
+<tr><td>IMP-03</td><td>2.1.349 から、設定で宣言しただけのプラグインを、対話のセッションが読み込まない</td><td>PC と VPS のクローン。core-dev、docs、repo-workflow が入らないまま始まる</td><td>VPS は、この変更で足す <code>claude-vps repo-setup</code> で入れる。PC の手順は manual-operations と CLAUDE.md に足す</td><td>不要</td></tr>
+<tr><td>IMP-04</td><td>portfolio-dashboard と kintone-ai-dev-template の CLAUDE.md が、すべての作業の委譲を命じる古い版のまま</td><td>2 つのリポジトリ。固定したプラグインの版も古い（repo-workflow 0.2.0）</td><td>template-sync で共通の部分と <code>plugin_sha</code> を上げる。順序は「実施の順序」の節</td><td>取り込みの時期</td></tr>
+<tr><td>IMP-05</td><td>自動モードの既定の規則に、人が承認していない PR のマージを止める項目（Merge Without Review）がある</td><td>ワーカープールの最後の手順（<code>develop</code> へのマージ）が、分類器に止められるおそれがある</td><td>PoC-24 の確認項目に足し、実際の結果を記録する。マージの命令を言い換えて避けることはしない</td><td>止まる動作を受け入れるか、組織の設定で狭く許すか</td></tr>
+</tbody>
+</table>
+</section>
+<section id="IMP-P2">
+<h2>3. 優先度 2: 次に直すもの</h2>
+<table>
+<thead><tr><th>ID</th><th>何が起きているか</th><th>影響する所</th><th>提案</th><th>所有者の判断</th></tr></thead>
+<tbody>
+<tr><td>IMP-06</td><td>ガードの対象が、サーバー名 <code>github</code> のツールだけである</td><td>プラグインやコネクターの GitHub サーバー（名前が違う）による <code>main</code> への書き込みを止めない</td><td>フックの条件とスクリプトを、ツール名の末尾で判定する形にする。拒否の規則は <code>mcp__*__merge_pull_request</code> の形を足す</td><td>不要</td></tr>
+<tr><td>IMP-07</td><td>クラウドのプロキシが持つ自動マージの経路（<code>pulls/&lt;n&gt;/ccr/auto_merge</code>）を、push のガードが止めない</td><td>規則が禁じる自動マージを、<code>gh api</code> で有効にできる</td><td><code>pre-push-guard.sh</code> の対象とテストに、この経路を足す</td><td>不要</td></tr>
+<tr><td>IMP-08</td><td>組み込みの <code>/ship</code> と <code>/steward</code>（2.1.331 から）は、フックを通らずに push し、既定のブランチ宛ての PR を作る</td><td>主に端末の CLI。<code>develop</code> から <code>main</code> への PR が開いている間は、<code>develop</code> へ直接 push しうる</td><td>共通の設定の <code>env</code> に <code>CLAUDE_CODE_DISABLE_SHIP=1</code> を置く。VPS では managed settings に入れた</td><td>不要</td></tr>
+<tr><td>IMP-09</td><td>フックの <code>onFailure</code>（2.1.295 から）で、フックが動かなかったときに操作を止められる</td><td>ガードのスクリプトがない、落ちる、時間切れのとき、今は操作が通る</td><td>MCP のガードに先に付ける。Bash のガードに付けると、失敗のときに Bash がすべて止まる</td><td>Bash のガードに付けるか（claude-common-plugins#25 と一緒に決める）</td></tr>
+<tr><td>IMP-10</td><td>独立レビューの時期が、claude-common-plugins#60 と repo-workflow で食い違う</td><td>#60 は「PR の作成の前に 1 回」、pr-handoff は「先頭のコミット H に対して 1 回」と書く</td><td>repo-workflow を使うリポジトリの独立レビューは pr-handoff の手順 5 の 1 回だけ、と両方に書く</td><td>作成前のレビューを外すこと</td></tr>
+<tr><td>IMP-11</td><td>組み込みの <code>/code-review</code> と <code>/security-review</code> は、対象を渡さないと <code>main</code> と比べる</td><td>作業ブランチのレビューに、<code>develop</code> のほかの変更が混ざる</td><td><code>/code-review origin/develop...HEAD</code> か PR 番号を渡す形で書く。<code>--base</code> は 2.1.354 以降で使う</td><td>不要</td></tr>
+<tr><td>IMP-12</td><td>任意のワークフロー <code>claude-review.yml</code> は、呼び出すプラグインを入れず、PR も渡していない</td><td>有効にしたときに動かない見込み（文書からの推定で、実行していない）</td><td>公式の例の入力を足し、古い CLI を使う action の固定も上げる。使わないなら消す</td><td>直すか、消すか</td></tr>
+<tr><td>IMP-13</td><td>CLAUDE.md と規則のすべてが、毎回のセッションと多くのサブエージェントで読み込まれる</td><td>dev-template で約 172 KB。1 つのファイルの目安（200 行）を大きく超える</td><td>手順の章を必要なときに読むファイルへ移す。禁止、着手条件、停止、ゲートの確認は常に読む側に残す</td><td>規則を常に読む範囲から外すこと</td></tr>
+<tr><td>IMP-14</td><td><code>paths</code> を持つ規則（該当するファイルを読んだときだけ読み込む）を、<code>validate-repo.sh</code> の検査 2 が禁じている</td><td>dashboard-automation.md と kintone-events.md は、対象のファイルを触るときだけ要る</td><td><code>paths</code> だけの frontmatter を許し、限定してはならない規則の一覧を検査に持たせる</td><td>検査 2 を変えること</td></tr>
+<tr><td>IMP-15</td><td>レビューのエージェントが、さらにエージェントを起動できる</td><td>core-dev の code-reviewer、security-reviewer、planner</td><td><code>disallowedTools</code> に <code>Agent</code> を足す。<code>omitClaudeMd</code> は、読む規則を pr-handoff で名指しした後に使う</td><td>不要</td></tr>
+<tr><td>IMP-16</td><td>サブエージェントの effort の決まり方の説明が、2.1.317 の仕様と違う</td><td>orchestration-core の routing.md の 11 行目と 17 行目</td><td>環境変数、定義、親のエージェント、<code>CLAUDE_CODE_SUBAGENT_EFFORT</code>、セッションの順に書き直す</td><td>不要</td></tr>
+<tr><td>IMP-17</td><td><code>develop</code> へのマージの手順 8 と 9 が、クラウドのセッションでは使えない <code>gh pr</code> で書かれている</td><td>3 つのリポジトリの repository-workflow.md の 3.1</td><td><code>gh api</code> の REST と GitHub MCP の形に書き直し、<code>gh pr</code> は手元だけの方法として残す</td><td>不要</td></tr>
+<tr><td>IMP-18</td><td>スケジュールタスクを作ると、接続済みのコネクターがすべて入る</td><td>ワーカープールのスロット。不要なコネクターが、人の見ていないセッションに渡る</td><td>登録の手順と受入の確認に「要らないコネクターを外す」を足す</td><td>不要</td></tr>
+<tr><td>IMP-19</td><td>最低の CLI の版が決まっていない</td><td>古い版には、権限の規則の抜けと、読むだけのサブエージェントに会話が渡る不具合がある</td><td>PC と VPS は 2.1.352 以上、ワーカープールの記録は 2.1.354 以上を求める</td><td>不要</td></tr>
+<tr><td>IMP-20</td><td>PoC-18 の大半（単一リポジトリのクラウドのセッションでフック、deny、ask が読まれること）に、公式の文書が答えている</td><td>worker-pool-research と worker-pool-architecture の「未確認」の記述</td><td>文書を書き直し、PoC-18 は短い確認だけにする。allow の規則は読まれないことも書く</td><td>不要</td></tr>
+<tr><td>IMP-21</td><td>Anthropic 側が、起動の一時的な失敗をやり直すようになった（2.1.345）</td><td><code>launch_unknown</code> を 15 分で「起動していない」と決めると、二重の起動になりうる</td><td>決める前に、スケジュールタスクの履歴が最終の失敗を示すことを確かめる</td><td>不要</td></tr>
+<tr><td>IMP-22</td><td>版の固定（<code>plugin_sha</code>）が決めるのは、<code>merge-pr.sh</code> と手元の導入の版である</td><td>クラウドのスキルの版は、claude.ai のアカウントで有効にした版に従う</td><td>README と手順書にこの違いを書き、セッションの開始時に版の違いを表示する</td><td>不要</td></tr>
+<tr><td>IMP-23</td><td>自前の環境（self-hosted environment）を、スケジュールタスクの実行先にできるようになった</td><td>U-14 と U-23（VPS での検証のタスク）</td><td>今は始めない。始めるときは、開発者の VPS と別のノードにする（組織の全員がそのホストでコードを実行できるため）</td><td>U-14、U-23、ADR-024</td></tr>
+</tbody>
+</table>
+</section>
+<section id="IMP-P3">
+<h2>4. 優先度 3: ほかの変更と一緒に直すもの</h2>
+<table>
+<thead><tr><th>分野</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>プラグイン</td><td>README の検査の一覧（21 コマンド）を 8 コマンドにまとめ、説明を 2.1.77 以降の動作に直す</td></tr>
+<tr><td>プラグイン</td><td><code>claude plugin eval</code>（2.1.269 から）で、スキルが選ばれるかどうかを版を上げる前に試す</td></tr>
+<tr><td>プラグイン</td><td><code>engines</code> は repo-workflow に付けない（読み込みを拒むと、ガードのフックも消える）</td></tr>
+<tr><td>ガード</td><td>MCP のツールの引数ごとの拒否（2.1.352 から）は、文書と更新履歴が食い違うため、試験の後に足す</td></tr>
+<tr><td>ガード</td><td>自己保護のパスに、下の階層の <code>REVIEW.md</code> を足す（2.1.334 から読まれる）</td></tr>
+<tr><td>レビュー</td><td><code>REVIEW.md</code> は公式のレビューにも読まれるため、独立レビューだけに当たる節を区別して書く</td></tr>
+<tr><td>レビュー</td><td>Code Review（有料の機能）、PR Steward、Claude Approvals は、今は使わない。独立レビューとゲートの代わりにならない</td></tr>
+<tr><td>レビュー</td><td>ultrareview は、認証やデータの変更を含む一部の PR で、人間が頼むときだけ使う</td></tr>
+<tr><td>レビュー</td><td>security-guidance と claude-security のプラグインは、kintone で助言として試す（ゲートにしない）</td></tr>
+<tr><td>スキル</td><td>凍結した issue-pickup から 2.0 と 2.0.1 だけを小さいファイルに移し、読む量を減らす</td></tr>
+<tr><td>スキル</td><td>長いスキルは、圧縮の後に先頭の 5,000 トークンだけが戻るため、禁止と手順の一覧を先頭に置く</td></tr>
+<tr><td>スキル</td><td>orchestration-core に、バックグラウンドの実行、入れ子の上限、同時の数の環境変数を足す</td></tr>
+<tr><td>スキル</td><td>人の見ていないセッションでは Fable を選ばない、と書く（利用クレジットが使われることがある）</td></tr>
+<tr><td>モデル</td><td>2.1.354 から <code>opus</code> と <code>sonnet</code> は 5.6 を指す。5.5 で保存した effort は引き継がれない</td></tr>
+<tr><td>モデル</td><td>レビューのエージェントに <code>effort: high</code> を書くかどうかは、費用との兼ね合いで所有者が決める</td></tr>
+<tr><td>ワーカープール</td><td>プロンプトの文面 v3（claude-portfolio-dashboard#242、#252）に、設計の Issue の除外と、別のモデルによるレビューを足す</td></tr>
+<tr><td>ワーカープール</td><td>スケジュールタスクの通知を有効にする手順を足す（止まった実行に早く気付ける）</td></tr>
+<tr><td>ワーカープール</td><td>スケジュールタスクを禁じる、と書いた古い文を、改訂後の規則に合わせる</td></tr>
+<tr><td>手元の環境</td><td><code>CLAUDE_CONFIG_DIR</code> は使わない（2.1.347 から <code>~/.claude</code> の指示が読まれなくなる）</td></tr>
+<tr><td>手元の環境</td><td>template-sync で 2 つのクローンを使うときは <code>--add-dir</code> を付けて始める（別のクローンの git は確認が出る）</td></tr>
+</tbody>
+</table>
+</section>
+<section id="order">
+<h2>5. 実施の順序</h2>
+<p class="note">IMP-04 と IMP-10 の順序を守らないと、食い違った規則がほかのリポジトリへ届く。</p>
+<table>
+<thead><tr><th>順</th><th>行うこと</th><th>対応する ID</th><th>場所</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>説明文の引用符、マージの 3 つのツールの拒否、ツール名の末尾での判定、自動マージの経路の拒否を 1 つの PR で直す</td><td>IMP-01、IMP-02、IMP-06、IMP-07</td><td>claude-common-plugins（repo-workflow）</td></tr>
+<tr><td>2</td><td>独立レビューの時期を 1 つに決め、#60 の文と repo-workflow の文をそろえてから #60 をマージする</td><td>IMP-10</td><td>claude-common-plugins</td></tr>
+<tr><td>3</td><td><code>/ship</code> の無効化、<code>gh pr</code> の書き直し、PC でのプラグインの導入の手順を入れ、<code>plugin_sha</code> を上げる</td><td>IMP-03、IMP-08、IMP-17、IMP-19</td><td>claude-dev-template（開いているリリースの claude-dev-template#256 の後）</td></tr>
+<tr><td>4</td><td>template-sync で 2 つのリポジトリに取り込む</td><td>IMP-04</td><td>claude-portfolio-dashboard、kintone-ai-dev-template（kintone は人間がマージ）</td></tr>
+<tr><td>5</td><td>ワーカープールの文書と受入の確認項目を直す</td><td>IMP-05、IMP-18、IMP-20、IMP-21</td><td>claude-portfolio-dashboard（#236、#242、#252 と一緒に）</td></tr>
+<tr><td>6</td><td>常に読み込む規則を減らす設計を、1 つの Issue で決める</td><td>IMP-13、IMP-14</td><td>claude-dev-template</td></tr>
+</tbody>
+</table>
+</section>
+<section id="owner">
+<h2>6. 所有者が決めること</h2>
+<table>
+<thead><tr><th>ID</th><th>決めること</th><th>推奨</th></tr></thead>
+<tbody>
+<tr><td>IMP-05</td><td>自動モードがマージを止めたとき、Draft PR で止まる動作を受け入れるか、組織の設定で <code>merge-pr.sh</code> のマージだけを許すか</td><td>先に PoC-24 で実際の動作を測り、止まるなら Draft PR で止まる動作を既定にする</td></tr>
+<tr><td>IMP-09</td><td>Bash のガードに <code>onFailure: block</code> を付けるか</td><td>MCP のガードだけに付け、Bash は claude-common-plugins#25 で決める</td></tr>
+<tr><td>IMP-10</td><td>PR の作成前のレビューをなくし、H に対する 1 回にそろえるか</td><td>そろえる（マージの条件は変わらない）</td></tr>
+<tr><td>IMP-12</td><td><code>claude-review.yml</code> を直すか、消すか</td><td>使う予定がなければ消す</td></tr>
+<tr><td>IMP-13</td><td>規則の手順の章を、常に読み込む範囲から外すか</td><td>外す。ただし停止の条件とゲートの確認は残す</td></tr>
+<tr><td>GitHub の契約</td><td>非公開のリポジトリで <code>main</code> と <code>develop</code> のブランチ保護を使えるようにするか（GitHub Team が要る）</td><td>使えるようにする。IMP-01 と IMP-08 の抜けを、GitHub の側で止められる</td></tr>
+</tbody>
+</table>
+</section>
+<section id="nochange">
+<h2>7. 確かめて、変更が要らなかったもの</h2>
+<ul>
+<li>ガードのフックを、リポジトリとプラグインの両方で動かすこと（どちらか片方だけが動くセッションがあるため、両方が要る）</li>
+<li>フックの拒否の形（<code>permissionDecision: deny</code>）と、<code>merge-pr.sh</code> のラベル、<code>gated_paths</code>、フェーズ、コミットの照合</li>
+<li>モデルの名前（haiku、sonnet、opus、fable）と、Agent Teams、Workflow の使い分け</li>
+<li><code>/fire</code> の API の形、応答、エラーの種類、レート制限の扱い</li>
+<li>アカウントの共有を禁じる決まり（ADR-006）と、Remote Control に要るログインの方法</li>
+<li>クラウドのセッションでの <code>session-start.sh</code> によるプラグインの導入（リポジトリが宣言したマーケットプレイスは、今も自動では足されない）</li>
+</ul>
+</section>
+<section id="unknown">
+<h2>8. 確かめていないこと</h2>
+<ul>
+<li>自動モードが、ワーカープールの実際の実行でマージを止めるかどうか（IMP-05）</li>
+<li>単一リポジトリのクラウドのセッションで、アカウントのプラグインと固定した版のプラグインのどちらが使われるか（IMP-22）</li>
+<li><code>claude-review.yml</code> が実際に失敗すること（IMP-12）</li>
+<li>長いスキルが圧縮の後に切られる位置（優先度 3）</li>
+<li>利用している claude.ai のプランで、組織の設定（server-managed settings）を使えるかどうか</li>
+</ul>
+</section>
+<section id="sources">
+<h2>9. 主な出典</h2>
+<ul>
+<li><a href="https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md">Claude Code の更新履歴</a></li>
+<li><a href="https://code.claude.com/docs/en/settings">設定（クラウドのセッションが読む設定）</a></li>
+<li><a href="https://code.claude.com/docs/en/cloud-environments">クラウドの環境</a></li>
+<li><a href="https://code.claude.com/docs/en/plugins/loading">プラグインの読み込み</a></li>
+<li><a href="https://code.claude.com/docs/en/auto-mode-config">自動モードの設定</a></li>
+<li><a href="https://code.claude.com/docs/en/hooks">フック</a></li>
+<li><a href="https://code.claude.com/docs/en/ship-command">/ship</a></li>
+<li><a href="https://code.claude.com/docs/en/sub-agents">サブエージェント</a></li>
+<li><a href="https://code.claude.com/docs/en/memory">メモリと規則</a></li>
+</ul>
+</section>
+</main>
+<script>
+(function () {
+  var button = document.getElementById("toc-toggle");
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var collapsed = document.body.classList.toggle("toc-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  });
+})();
+</script>
+</body>
+</html>
