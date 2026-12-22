@@ -4,6 +4,7 @@ usage: python -X utf8 -I -B docgen.py build [--replace-handwritten] <root>
        python -X utf8 -I -B docgen.py check <root>
 Exit codes: 0 OK, 1 NG or error, 2 usage error.
 """
+import errno
 import os
 import sys
 
@@ -68,7 +69,10 @@ def version():
 
 
 def rel(path, root):
-    return os.path.relpath(path, root).replace(os.sep, "/")
+    try:
+        return os.path.relpath(path, root).replace(os.sep, "/")
+    except ValueError:  # Windows: path and root are on different drives
+        return str(path).replace(os.sep, "/")
 
 
 def no_links(path, root):
@@ -105,6 +109,8 @@ def discover(root):
                 if not stat.S_ISDIR(st.st_mode):
                     errors.append(f"{rel(d, root)}: no longer a directory")
                     continue
+            if not os.access(d, os.X_OK):
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
             with os.scandir(d) as it:
                 entries = sorted(it, key=lambda e: e.name)
         except OSError as e:
@@ -114,7 +120,8 @@ def discover(root):
         for e in entries:
             try:
                 is_link = stat.S_ISLNK(e.stat(follow_symlinks=False).st_mode)
-                is_dir = e.is_dir()
+                # A link is followed only when its name is a document name, so it is reported as before.
+                is_dir = e.is_dir(follow_symlinks=e.name.endswith((SUFFIX, ".html")))
             except OSError as err:
                 errors.append(f"{rel(e.path, root)}: cannot read the entry ({err.strerror})")
                 continue
