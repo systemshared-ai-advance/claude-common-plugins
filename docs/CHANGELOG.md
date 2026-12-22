@@ -10,6 +10,11 @@
 - repo-workflow プラグイン: merge-pr.sh は、証跡の行（`develop-merge-evidence`、`main-merge-evidence`）の前後の空白（CR を含む）を除いてから、行の全体を比べる。この動作を仕様とし、README の develop 用モードの条件に書いた。後ろに文字が続く行を証跡としない試験を足した（#51）
 - repo-workflow プラグイン: merge-pr.sh の引数エラーのときの標準エラーの使用法は、0.1.22（#43）から、どのモードでも 4 つのモード（`check`、`merge`、`check-main`、`merge-main`）を出す。終了コード（2）と標準出力の `result=invalid-args` は変わらない（#51）
 
+## [0.1.26] - 2026-12-22
+
+### 修正
+- docs プラグイン: docsys の文書の探索で、一覧は読めるが入れない空のディレクトリ（mode 0444）を NG にした。文書の拡張子でないシンボリックリンクの項目はリンク先をたどって判定せず、無視する。Windows で失敗したファイルと文書のルートが別のドライブのとき、`os.path.relpath` の `ValueError` で落ちずに `NG` を出す。生成する HTML は変わらない（docs 0.2.5、#48）
+
 ## [0.1.25] - 2026-12-20
 
 ### 修正
