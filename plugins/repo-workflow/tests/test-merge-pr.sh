@@ -477,6 +477,11 @@ new_case stop-evidence-inline
 set_body "Closes #12"$'\n'"note: $(evidence)"
 expect_stop "evidence-missing"; done_case
 
+# 除くのは前後の空白だけで、後ろに文字が続く行は証跡としない。
+new_case stop-evidence-suffix
+set_body "Closes #12"$'\n'"$(evidence) ok"
+expect_stop "evidence-missing"; done_case
+
 new_case stop-gated-path
 main_config "${GATED_EXAMPLE}"
 fixture files-7 '[{"filename":"src/a.sh"},{"filename":".github/workflows/ci.yml"}]'
@@ -1497,6 +1502,9 @@ set_body "$(main_evidence "${H2}")"
 expect_stop_main "evidence-missing"; done_case
 new_main_case main-stop-evidence-inline
 set_body "see $(main_evidence)"
+expect_stop_main "evidence-missing"; done_case
+new_main_case main-stop-evidence-suffix
+set_body "$(main_evidence) ok"
 expect_stop_main "evidence-missing"; done_case
 new_main_case main-check-evidence-crlf
 set_body "Closes #12"$'\r\n'"  $(main_evidence)  "$'\r\n'

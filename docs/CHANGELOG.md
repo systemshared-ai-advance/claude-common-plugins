@@ -9,6 +9,12 @@
 ### 修正
 - repo-workflow プラグイン: release-prep の main へのマージで、`reason=check-pending` のやり直しの前にも Issue 番号を集め直す。コメントの補完は、引数の PR（手順 1 から入るときは head が H のマージ済みの PR）を対象にし、自分が投稿したコメントだけを印にする。beta までのリリースの範囲を前回のリリース PR の head からの履歴で決め、リリース PR の作成からマージまでの間に develop に入った PR が漏れないようにした。`self-protected` の説明を `merge-pr.sh` の対象に合わせた。`merge-pr.sh` の先頭の説明と README の再開の手順を、コメントの補完の条件にそろえた。PR 本文の一覧と Issue の一致は、スクリプトでは確かめない（#53、repo-workflow 0.2.7）
 
+## [0.1.27] - 2026-12-22
+
+### 変更
+- repo-workflow プラグイン: merge-pr.sh は、証跡の行（`develop-merge-evidence`、`main-merge-evidence`）の前後の空白（CR を含む）を除いてから、行の全体を比べる。この動作を仕様とし、README の develop 用モードの条件に書いた。後ろに文字が続く行を証跡としない試験を足した（#51）
+- repo-workflow プラグイン: merge-pr.sh の引数エラーのときの標準エラーの使用法は、0.1.22（#43）から、どのモードでも 4 つのモード（`check`、`merge`、`check-main`、`merge-main`）を出す。終了コード（2）と標準出力の `result=invalid-args` は変わらない（#51）
+
 ## [0.1.26] - 2026-12-22
 
 ### 修正
