@@ -9,10 +9,12 @@ shopt -s lastpipe
 export LC_ALL=C.UTF-8
 umask 022
 
-readonly VERSION="0.1.0"
+readonly VERSION="0.2.0"
 readonly ETC_DIR="/etc/claude-vps"
 readonly CONFIG_FILE="${ETC_DIR}/config.env"
 readonly USERS_DIR="${ETC_DIR}/users"
+# 開発者の公開鍵は root が持つ。本人の権限で動く処理が鍵を足せないように、ホームの authorized_keys は使わない
+readonly KEYS_DIR="${ETC_DIR}/authorized_keys"
 readonly BACKUP_DIR="/var/backups/claude-vps"
 readonly SELF_INSTALL="/usr/local/sbin/claude-vps"
 readonly DEV_GROUP="vps-devs"
@@ -39,7 +41,6 @@ SSH_PORT="22"
 SSH_ALLOW_FROM=""
 EGRESS_MODE="allowlist"
 EXTRA_ALLOWED_DOMAINS=""
-ALLOW_BYPASS_PERMISSIONS="no"
 SANDBOX_MODE="available"
 CLAUDE_CHANNEL="stable"
 CLAUDE_MIN_VERSION="2.1.352"
@@ -50,7 +51,7 @@ SWAP_GB="4"
 TIMEZONE="Asia/Tokyo"
 RESERVED_MEMORY_MB="4096"
 RESERVED_DISK_GB="200"
-readonly CONFIG_KEYS=" ADMIN_USERS SSH_PORT SSH_ALLOW_FROM EGRESS_MODE EXTRA_ALLOWED_DOMAINS ALLOW_BYPASS_PERMISSIONS SANDBOX_MODE CLAUDE_CHANNEL CLAUDE_MIN_VERSION CLAUDE_ORG_UUID NODE_MAJOR DOCKER_MODE SWAP_GB TIMEZONE RESERVED_MEMORY_MB RESERVED_DISK_GB "
+readonly CONFIG_KEYS=" ADMIN_USERS SSH_PORT SSH_ALLOW_FROM EGRESS_MODE EXTRA_ALLOWED_DOMAINS SANDBOX_MODE CLAUDE_CHANNEL CLAUDE_MIN_VERSION CLAUDE_ORG_UUID NODE_MAJOR DOCKER_MODE SWAP_GB TIMEZONE RESERVED_MEMORY_MB RESERVED_DISK_GB "
 
 # ---- 共通の関数 ----
 log()  { printf '[claude-vps] %s\n' "$*"; }
@@ -137,7 +138,9 @@ validate_config() {
   for u in ${ADMIN_USERS}; do
     [[ "${u}" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] && [ "${u}" != root ] || die "ADMIN_USERS の名前が正しくない: ${u}"
   done
-  is_uint "${SSH_PORT}" && [ "${SSH_PORT}" -ge 1 ] && [ "${SSH_PORT}" -le 65535 ] || die "SSH_PORT が正しくない: ${SSH_PORT}"
+  # 1024 以上は、sshd が止まっている間に開発者のプロセスが待ち受けに使えるため、許さない
+  is_uint "${SSH_PORT}" && [ "${SSH_PORT}" -ge 1 ] && [ "${SSH_PORT}" -le 1023 ] && [ "${SSH_PORT}" != "${PROXY_PORT}" ] \
+    || die "SSH_PORT は 1 から 1023 まで（プロキシの ${PROXY_PORT} を除く）: ${SSH_PORT}"
   for c in ${SSH_ALLOW_FROM}; do
     python3 -I -c 'import ipaddress, sys; ipaddress.ip_network(sys.argv[1], strict=False)' "${c}" 2>/dev/null \
       || die "SSH_ALLOW_FROM はアドレスか CIDR を空白で区切って書く: ${c}"
@@ -146,11 +149,6 @@ validate_config() {
   for d in ${EXTRA_ALLOWED_DOMAINS}; do
     [[ "${d}" =~ ^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "EXTRA_ALLOWED_DOMAINS の名前が正しくない: ${d}"
   done
-  case "${ALLOW_BYPASS_PERMISSIONS}" in yes|no) ;; *) die "ALLOW_BYPASS_PERMISSIONS は yes か no" ;; esac
-  # 通信の制限が弱いモードでは bypassPermissions を許さない
-  if [ "${ALLOW_BYPASS_PERMISSIONS}" = yes ] && [ "${EGRESS_MODE}" != allowlist ]; then
-    die "ALLOW_BYPASS_PERMISSIONS=yes は EGRESS_MODE=allowlist のときだけ使える"
-  fi
   case "${SANDBOX_MODE}" in available|required) ;; *) die "SANDBOX_MODE は available か required" ;; esac
   case "${CLAUDE_CHANNEL}" in stable|latest) ;; *) die "CLAUDE_CHANNEL は stable か latest" ;; esac
   [[ "${CLAUDE_MIN_VERSION}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)?$ ]] || die "CLAUDE_MIN_VERSION は X.Y.Z の形"
@@ -343,7 +341,11 @@ step_quota() {
       die "/etc/fstab の検査に失敗したため、元に戻した（findmnt --verify）"
     fi
     run systemctl daemon-reload
-    run mount -o remount /
+    # 効かない指定を残すと、次の起動で / が読み取り専用になりうる
+    run mount -o remount / || {
+      cp -a "${WORK_DIR}/fstab" /etc/fstab; systemctl daemon-reload
+      die "クォータを付けた / の再マウントに失敗したため、/etc/fstab を元に戻した"
+    }
   fi
   if [ ! -e /aquota.user ]; then run quotacheck -cum /; fi
   if ! quota_on; then run quotaon -u /; fi
@@ -505,6 +507,9 @@ NFT
     type filter hook output priority filter; policy accept;
     ct state established,related accept
     meta skuid { ${DEV_UID_MIN}-${DEV_UID_MAX}, ${SUBUID_MIN}-4294967294 } jump dev_egress
+    meta skuid 0-4294967294 accept
+    # 持ち主の分からない接続。AF_SMC のように、カーネルが中で TCP を使うソケットで、開発者の制限を避けられないようにする
+    oif != "lo" meta l4proto { tcp, udp } ct state new counter reject with icmpx admin-prohibited
   }
 
   # 開発者（rootless Docker のコンテナと subuid を含む）の外向き通信
@@ -627,14 +632,63 @@ proxy_env() { # KEY=VALUE を 1 行ずつ
 }
 
 step_proxy_env() {
+  local v
   # systemd の利用者のサービス（rootless Docker）に渡す。SSH のセッションには sshd の SetEnv で渡す
   if [ "${EGRESS_MODE}" = allowlist ]; then
-    proxy_env | write_file 0644 /etc/environment.d/60-claude-vps-proxy.conf
+    proxy_env | write_file 0644 /etc/environment.d/60-claude-vps-proxy.conf; mark_if_changed user-env
     # SSH（22 番）の外向き通信は止まるため、GitHub は HTTPS で使う
     run git config --system --replace-all "url.https://github.com/.insteadOf" "git@github.com:" '^git@github\.com:$'
     run git config --system --replace-all "url.https://github.com/.insteadOf" "ssh://git@github.com/" '^ssh://git@github\.com/$'
   else
-    run rm -f /etc/environment.d/60-claude-vps-proxy.conf
+    if [ -e /etc/environment.d/60-claude-vps-proxy.conf ]; then
+      run rm -f /etc/environment.d/60-claude-vps-proxy.conf
+      CHANGED=1; mark_if_changed user-env
+    fi
+    for v in '^git@github\.com:$' '^ssh://git@github\.com/$'; do
+      if git config --system --get-all "url.https://github.com/.insteadOf" "${v}" >/dev/null 2>&1; then
+        run git config --system --unset-all "url.https://github.com/.insteadOf" "${v}"
+      fi
+    done
+  fi
+}
+
+# ~/.docker/config.json に足すプロキシの設定（コンテナと docker build の中に渡る）。本人が書いた値は残す。
+# squid は HTTPS だけを通すため、httpProxy は置かない（置くと、コンテナ同士の http:// の通信も squid に向かって止まる）
+docker_proxy_filter() { # 標準入力: 今の config.json
+  jq --arg mode "${EGRESS_MODE}" --arg url "http://${PROXY_ADDR}:${PROXY_PORT}" --arg no "localhost,127.0.0.1,::1,${PROXY_ADDR}" '
+    if $mode == "allowlist" then .proxies.default |= ({noProxy: $no} + . + {httpsProxy: $url})
+    elif .proxies.default.httpsProxy? == $url then del(.proxies.default.httpsProxy) | if .proxies.default.noProxy == $no then del(.proxies.default.noProxy) else . end
+    else . end'
+}
+
+set_docker_proxy() { # <名前>
+  local old new tmp
+  tmp="$(mktemp)"
+  # 本人のプロセスが出力を開いたままでも待たないように、パイプではなくファイルで受ける
+  # shellcheck disable=SC2016
+  sh_as_user "$1" 'if [ -s "$HOME/.docker/config.json" ]; then head -c 1048576 "$HOME/.docker/config.json"; else echo "{}"; fi' </dev/null > "${tmp}" \
+    && old="$(cat "${tmp}")" \
+    && new="$(docker_proxy_filter <<< "${old}" 2>/dev/null)" \
+    || { warn "$1 の ~/.docker/config.json を読めないため、コンテナのプロキシを設定していない"; rm -f "${tmp}"; return 0; }
+  rm -f "${tmp}"
+  [ "$(jq -S . <<< "${old}")" != "$(jq -S . <<< "${new}")" ] || return 0
+  # shellcheck disable=SC2016
+  sh_as_user "$1" 'mkdir -p "$HOME/.docker" && cat > "$HOME/.docker/config.json.claude-vps" && mv -f "$HOME/.docker/config.json.claude-vps" "$HOME/.docker/config.json"' <<< "${new}" \
+    || warn "$1 の ~/.docker/config.json に書けないため、コンテナのプロキシを設定していない"
+}
+
+# EGRESS_MODE を切り替えたときに、作ってある開発者へ反映する
+step_users() {
+  local f name
+  if [ "${DOCKER_MODE}" = rootless ] && [ "${DRY_RUN}" = 0 ]; then
+    for f in "${USERS_DIR}"/*; do
+      name="$(basename "${f}")"
+      if [ -f "${f}" ] && [ "$(user_state "${name}" state)" = active ]; then set_docker_proxy "${name}"; fi
+    done
+  fi
+  # 動いている利用者の systemd と rootless Docker は、前の環境変数のまま動き続ける。印は再起動で消える
+  if pending user-env && [ -n "$(ls -A "${USERS_DIR}" 2>/dev/null)" ]; then
+    warn "プロキシの環境変数を変えた。開発者に知らせてから、VPS を再起動する（再起動するまで、動いている rootless Docker は前の設定のまま）"
   fi
 }
 
@@ -646,16 +700,15 @@ step_claude_settings() {
   # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC（Remote Control が使えなくなる）
   # deny と DISABLE_SHIP は、リポジトリの設定が読まれないセッションでも、マージと /ship の push を止めるために置く
   proxy_env | jq -Rn '[inputs | capture("^(?<key>[^=]+)=(?<value>.*)$")] | from_entries' > "${WORK_DIR}/proxy.json"
-  jq -n --slurpfile proxy "${WORK_DIR}/proxy.json" --arg org "${CLAUDE_ORG_UUID}" --arg min "${CLAUDE_MIN_VERSION}" --arg bypass "${ALLOW_BYPASS_PERMISSIONS}" --arg sandbox "${SANDBOX_MODE}" \
+  jq -n --slurpfile proxy "${WORK_DIR}/proxy.json" --arg org "${CLAUDE_ORG_UUID}" --arg min "${CLAUDE_MIN_VERSION}" --arg sandbox "${SANDBOX_MODE}" \
     --argjson deny '["mcp__*__merge_pull_request", "mcp__*__enable_pr_auto_merge", "mcp__*__update_pull_request_branch"]' '
     {forceLoginMethod: "claudeai", parentSettingsBehavior: "merge",
      env: ({DISABLE_UPDATES: "1", CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1", CLAUDE_CODE_DISABLE_SHIP: "1"} + $proxy[0])}
     + (if $org != "" then {forceLoginOrgUUID: $org} else {} end)
     + (if $min != "" then {requiredMinimumVersion: $min} else {} end)
-    + {permissions: ({deny: $deny} + (if $bypass == "yes" then {} else {disableBypassPermissionsMode: "disable"} end))}
+    + {permissions: {deny: $deny, disableBypassPermissionsMode: "disable"}}
     + (if $sandbox == "required" then {sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false}} else {} end)
   ' | write_file 0644 /etc/claude-code/managed-settings.d/50-claude-vps.json
-  [ "${ALLOW_BYPASS_PERMISSIONS}" = no ] || warn "bypassPermissions を許した。使うのは rootless コンテナの中だけにする（docs の手順書）"
 }
 
 sshd_conf() {
@@ -677,17 +730,23 @@ AllowTcpForwarding local
 GatewayPorts no
 CONF
   # CLAUDE_CODE_WARN_* は settings の env では効かず、起動する環境に置く必要がある
-  printf 'Match Group %s\n  SetEnv' "${DEV_GROUP}"
+  printf 'Match Group %s\n  AuthorizedKeysFile %s/%%u\n  SetEnv' "${DEV_GROUP}" "${KEYS_DIR}"
   { proxy_env; echo CLAUDE_CODE_WARN_DISK_FREE_GIB=10; echo CLAUDE_CODE_WARN_MEMORY_FREE_GIB=1; } \
     | while IFS= read -r l; do printf ' "%s"' "${l}"; done
   printf '\nMatch all\n'
 }
 
+# グループのメンバーと ADMIN_USERS を比べるための、並べた一覧（カンマ区切り）
+admin_list() { tr -s ' ,' '\n' <<< "$1" | sed '/^$/d' | sort -u | paste -sd, -; }
+
 step_ssh() {
   log "SSH"
-  local u conf=/etc/ssh/sshd_config.d/10-claude-vps.conf
+  local conf=/etc/ssh/sshd_config.d/10-claude-vps.conf
   getent group "${ADMIN_GROUP}" >/dev/null || run groupadd --system "${ADMIN_GROUP}"
-  for u in ${ADMIN_USERS}; do run usermod -aG "${ADMIN_GROUP}" "${u}"; done
+  # 足すだけでなく置き換える。ADMIN_USERS から外した管理者は、SSH で入れなくなる
+  if [ "$(admin_list "$(getent group "${ADMIN_GROUP}" | cut -d: -f4)")" != "$(admin_list "${ADMIN_USERS}")" ]; then
+    run gpasswd -M "$(admin_list "${ADMIN_USERS}")" "${ADMIN_GROUP}"
+  fi
   [ "${DRY_RUN}" = 1 ] || install -d -m 0755 /run/sshd
   [ ! -f "${conf}" ] || cp -a "${conf}" "${WORK_DIR}/sshd.conf"
   sshd_conf | write_file 0644 "${conf}"
@@ -725,6 +784,7 @@ cmd_host() {
   getent group "${DEV_GROUP}" >/dev/null || run groupadd --system "${DEV_GROUP}"
   run install -d -m 0755 "${ETC_DIR}"
   run install -d -m 0755 "${USERS_DIR}"
+  run install -d -m 0755 "${KEYS_DIR}"
   local k
   for k in ${CONFIG_KEYS}; do printf '%s="%s"\n' "${k}" "${!k}"; done | write_file 0644 "${CONFIG_FILE}"
   if [ "${DRY_RUN}" = 1 ]; then log "[dry-run] このスクリプトを ${SELF_INSTALL} に置く"; else write_file 0755 "${SELF_INSTALL}" < "${BASH_SOURCE[0]}"; fi
@@ -741,6 +801,7 @@ cmd_host() {
   step_proxy
   step_proxy_env
   step_claude_settings
+  step_users
   log "host の設定が終わった。続けて「claude-vps check」を実行する"
 }
 
@@ -811,10 +872,11 @@ save_user() { # <名前> <大きさ> <状態>
 }
 
 # 利用者の systemd に届く環境でコマンドを実行する
+# 本人が FIFO などを置いて root の処理を止められないように、as_user と sh_as_user は時間で打ち切る
 as_user() {
   local name="$1" uid; shift
   uid="$(id -u "${name}")"
-  setsid --wait runuser -u "${name}" -- env -C "$(getent passwd "${name}" | cut -d: -f6)" HOME="$(getent passwd "${name}" | cut -d: -f6)" \
+  timeout -k 5 120 setsid --wait runuser -u "${name}" -- env -C "$(getent passwd "${name}" | cut -d: -f6)" HOME="$(getent passwd "${name}" | cut -d: -f6)" \
     XDG_RUNTIME_DIR="/run/user/${uid}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" PATH=/usr/bin:/usr/sbin:/bin:/sbin "$@"
 }
 
@@ -827,6 +889,7 @@ setup_rootless_docker() {
   as_user "${name}" dockerd-rootless-setuptool.sh install >/dev/null 2>&1 \
     || { warn "${name} の rootless Docker を入れられなかった。本人が dockerd-rootless-setuptool.sh install を実行して原因を見る"; return 0; }
   as_user "${name}" docker context use rootless >/dev/null 2>&1 || true
+  set_docker_proxy "${name}"
 }
 
 # 標準入力の公開鍵の数（読めなければ 0）
@@ -834,7 +897,7 @@ count_keys() { { ssh-keygen -l -f /dev/stdin 2>/dev/null || true; } | wc -l; }
 
 # 本人の権限で sh のスクリプトを実行する。ホームの中は本人がリンクに置き換えられるため、root では書かない
 sh_as_user() { # <名前> <スクリプト>
-  setsid --wait runuser -u "$1" -- env HOME="$(getent passwd "$1" | cut -d: -f6)" sh -c "umask 077; $2"
+  timeout -k 5 30 setsid --wait runuser -u "$1" -- env HOME="$(getent passwd "$1" | cut -d: -f6)" sh -c "umask 077; $2"
 }
 
 load_installed_config() {
@@ -879,8 +942,7 @@ cmd_user_add() {
   if [ "${DRY_RUN}" = 1 ]; then log "[dry-run] ${name} の鍵、上限、linger、Docker を設定する"; return 0; fi
   home="$(getent passwd "${name}" | cut -d: -f6)"
   chmod 0700 "${home}"
-  # shellcheck disable=SC2016
-  sh_as_user "${name}" 'mkdir -p "$HOME/.ssh" && cat > "$HOME/.ssh/authorized_keys.new" && mv -f "$HOME/.ssh/authorized_keys.new" "$HOME/.ssh/authorized_keys"' <<< "${key}"
+  write_file 0644 "${KEYS_DIR}/${name}" <<< "${key}"
   save_user "${name}" "${size}" active
   apply_limits "${name}" "${size}"
   # 大きさに合わせた Claude Code の初期値。本人のファイルなので、ないときだけ置く
@@ -896,14 +958,15 @@ cmd_user_add() {
 }
 
 cmd_user_resize() {
-  local name="${1:-}" size="${2:-}"
+  local name="${1:-}" size="${2:-}" spec
   [ $# = 2 ] || die "使い方: user-resize <名前> <大きさ>"
   require_root; load_installed_config; require_managed_user "${name}"; size_spec "${size}" >/dev/null
   [ "$(user_state "${name}" state)" = active ] || die "${name} は停止している"
   require_capacity "${name}" "${size}"
   save_user "${name}" "${size}" active
   apply_limits "${name}" "${size}"
-  log "変えた: ${name}（大きさ ${size}）。本人の ~/.claude/settings.json の CLAUDE_CODE_TOOL_MEMORY_LIMIT は変えていない"
+  read -r -a spec <<< "$(size_spec "${size}")"
+  log "変えた: ${name}（大きさ ${size}）。本人の ~/.claude/settings.json は変えていないため、CLAUDE_CODE_TOOL_MEMORY_LIMIT を $((spec[1] * 3 / 4))M、CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS を $((spec[0] * 2)) にするよう本人に伝える"
 }
 
 cmd_user_disable() {
@@ -929,6 +992,8 @@ cmd_user_enable() {
   loginctl enable-linger "${name}"
   save_user "${name}" "${size}" active
   apply_limits "${name}" "${size}"
+  # 停止している間に EGRESS_MODE が変わっていることがある
+  [ "${DOCKER_MODE}" != rootless ] || set_docker_proxy "${name}"
   log "再開した: ${name}"
 }
 
@@ -1035,6 +1100,24 @@ probe() { # <proxy|direct> <URL>
   setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups env -i PATH=/usr/bin:/bin curl "${args[@]}" "$2" 2>/dev/null || true
 }
 
+# 開発者の UID で、AF_SMC（43）のソケットから直接つなぐ。結果を connected、rejected、unavailable、error で出す
+smc_probe() {
+  local ip
+  ip="$(getent ahostsv4 api.anthropic.com | awk 'NR==1 {print $1}')"
+  # Python の socket.connect は AF_SMC のアドレスを扱えないため、libc を直接呼ぶ
+  timeout 20 setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups python3 -I -c '
+import ctypes, errno, socket, struct, sys
+addr = struct.pack("=H", socket.AF_INET) + struct.pack("!H4s8x", 443, socket.inet_aton(sys.argv[1]))
+libc = ctypes.CDLL(None, use_errno=True)
+fd = libc.socket(43, socket.SOCK_STREAM, 0)
+if fd < 0:
+    print("unavailable")
+elif libc.connect(fd, addr, len(addr)) == 0:
+    print("connected")
+else:
+    print("rejected" if ctypes.get_errno() == errno.EHOSTUNREACH else "error")' "${ip}" 2>/dev/null || echo error
+}
+
 cmd_check() {
   require_root; load_installed_config
   # 状態を調べるコマンドの失敗は、止まらずに結果の行で表す
@@ -1046,6 +1129,7 @@ cmd_check() {
   expect "SSH: パスワード認証が無効" "no" "$(awk '$1=="passwordauthentication"{print $2}' <<< "${conf}")"
   expect "SSH: root のログインが無効" "no" "$(awk '$1=="permitrootlogin"{print $2}' <<< "${conf}")"
   expect "SSH: 入れるのは管理者と開発者のグループだけ" "${ADMIN_GROUP} ${DEV_GROUP}" "$(awk '$1=="allowgroups"{print $2}' <<< "${conf}" | xargs)"
+  expect "SSH: 管理者のグループが ADMIN_USERS と同じ" "$(admin_list "${ADMIN_USERS}")" "$(admin_list "$(getent group "${ADMIN_GROUP}" | cut -d: -f4)")"
   expect "ファイアウォールの単位が有効" "enabled/active" "$(systemctl is-enabled claude-vps-net.service 2>/dev/null)/$(systemctl is-active claude-vps-net.service 2>/dev/null)"
   if grep -q 'policy drop' <<< "$(nft list chain inet claude_vps input 2>/dev/null)"; then ok "内向きの通信は既定で拒否"; else ng "内向きの通信の既定が拒否ではない"; fi
   if grep -qE "skuid \{ *${DEV_UID_MIN}-" <<< "$(nft list chain inet claude_vps output 2>/dev/null)"; then ok "開発者の外向きの規則がある"; else ng "開発者の外向きの規則がない"; fi
@@ -1055,11 +1139,7 @@ cmd_check() {
   if quota_on; then ok "ディスクのクォータが有効"; else ng "ディスクのクォータが無効（開発者のディスクの上限が掛からない）"; fi
   if command -v claude >/dev/null; then ok "claude: $(claude --version 2>/dev/null)"; else ng "claude がない"; fi
   if jq -e . /etc/claude-code/managed-settings.d/50-claude-vps.json >/dev/null 2>&1; then
-    if [ "${ALLOW_BYPASS_PERMISSIONS}" = yes ]; then
-      expect "managed settings: bypassPermissions を許す設定" "null" "$(jq -r '.permissions.disableBypassPermissionsMode' /etc/claude-code/managed-settings.d/50-claude-vps.json)"
-    else
-      expect "managed settings: bypassPermissions を禁じる設定" "disable" "$(jq -r '.permissions.disableBypassPermissionsMode' /etc/claude-code/managed-settings.d/50-claude-vps.json)"
-    fi
+    expect "managed settings: bypassPermissions を禁じる設定" "disable" "$(jq -r '.permissions.disableBypassPermissionsMode' /etc/claude-code/managed-settings.d/50-claude-vps.json)"
   else ng "managed settings を読めない"; fi
   if setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups bwrap --ro-bind / / --unshare-net true 2>/dev/null; then
     ok "bubblewrap が一般の利用者で動く（Bash のサンドボックスを使える）"
@@ -1080,6 +1160,11 @@ cmd_check() {
     if setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups timeout 20 getent ahosts example.com >/dev/null 2>&1; then
       ng "開発者が外の名前を引ける（DNS で外へ送れる）"
     else ok "開発者が外の名前を引けない"; fi
+    case "$(smc_probe)" in
+      rejected|unavailable) ok "開発者が AF_SMC のソケットで外へつなげない" ;;
+      connected) ng "開発者が AF_SMC のソケットで外へつなげる（外向きの制限を避けられる）" ;;
+      *) ng "AF_SMC のソケットの制限を確かめられない" ;;
+    esac
     expect "systemd-resolved が止まっている" "masked/inactive" "$(systemctl is-enabled systemd-resolved.service 2>/dev/null)/$(systemctl is-active systemd-resolved.service 2>/dev/null)"
   else
     r="$(probe direct https://api.anthropic.com/)"
@@ -1098,6 +1183,9 @@ cmd_check() {
     u="$(id -nG "${name}" | tr ' ' '\n' | grep -xE 'sudo|admin|docker|lxd|adm|root|disk' | xargs || true)"
     expect "${name}: 管理の権限を持つグループにいない" "" "${u}"
     if grep -q 'may run' <<< "$(sudo -n -l -U "${name}" 2>/dev/null)"; then ng "${name}: sudo の規則がある"; else ok "${name}: sudo の規則がない"; fi
+    expect "${name}: 公開鍵のファイル（root だけが書ける）" "root 644" "$(stat -c '%U %a' "${KEYS_DIR}/${name}" 2>/dev/null)"
+    r="$(sshd -T -C "user=${name},host=x,addr=192.0.2.1" 2>/dev/null)"
+    expect "${name}: SSH が使う公開鍵の置き場" "${KEYS_DIR}/%u" "$(awk '$1=="authorizedkeysfile"{$1=""; print substr($0, 2)}' <<< "${r}")"
     expect "${name}: ホームディレクトリの権限" "700" "$(stat -c %a "${home}")"
     expect "${name}: メモリの上限" "$((spec[1] * 1048576))" "$(systemctl show "user-${uid}.slice" -p MemoryMax --value)"
     expect "${name}: CPU の上限（1 秒あたり）" "${spec[0]}s" "$(systemctl show "user-${uid}.slice" -p CPUQuotaPerSecUSec --value)"

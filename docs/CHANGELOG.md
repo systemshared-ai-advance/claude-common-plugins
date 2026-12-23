@@ -4,10 +4,19 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
-## [0.1.32] - 2026-12-23
+## [0.1.33] - 2026-12-23
 
 ### 修正
 - repo-workflow プラグイン: ガードのフックの対象を広げた（repo-workflow 0.2.9）。`mcp-branch-guard.sh` は、GitHub MCP による PR のマージ、auto-merge の有効化、PR のブランチの更新も拒否し、サーバーの名前が `github` のほかのとき（プラグイン、コネクター）も判定する。`pre-push-guard.sh` は、`gh api` の `pulls/<n>/ccr/auto_merge` による auto-merge の有効化と、`-i` とまとめて書いたメソッドの指定（`-iXPUT`）を判定する。consumer は `plugin_sha` を上げる PR で、写しと `.claude/settings.json` の matcher を一緒に変える（README の「フック」）
+
+## [0.1.32] - 2026-12-23
+
+### 変更
+- 開発 VPS（`vps/`、`claude-vps.sh` 0.2.0）: 設定 `ALLOW_BYPASS_PERMISSIONS` をなくし、ホストでは bypassPermissions を常に禁じる。`SSH_PORT` は 1023 までにした。開発者の公開鍵を root が持つファイルに移した。0.1.0 で設定した VPS では、`/etc/claude-vps/config.env` から `ALLOW_BYPASS_PERMISSIONS` の行を消し、`host` の後に開発者ごとに `user-add` をやり直す
+
+### 修正
+- 開発 VPS: `ADMIN_USERS` から外した管理者が SSH で入れる問題、`docker build` とコンテナの中にプロキシの設定が渡らない問題、AF_SMC のソケットで外向きの制限を避けられる問題を直した
+- 開発 VPS: `/` の再マウントに失敗したときに `/etc/fstab` を戻す。`EGRESS_MODE` を guard に変えたときに、GitHub の URL の書き換えを消す。手順書の抜けと誤りを直した
 
 ## [0.1.31] - 2026-12-23
 
