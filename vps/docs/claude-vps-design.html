@@ -1,0 +1,355 @@
+<!-- docsys:generated version=0.1.0 source=claude-vps-design.doc.yaml -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="docsys 0.1.0">
+<title>開発 VPS の共通セットアップの設計</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --muted: #5a6472;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d5dbe3;
+  --accent: #1b6ac9;
+  --note-bg: #eef5fd;
+  --font-body: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SFMono-Regular", "Courier New", monospace;
+  --toc-width: 260px;
+}
+* { box-sizing: border-box; }
+html { font-size: 15.5px; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--font-body); line-height: 1.8; color: var(--fg); background: var(--bg); }
+#toc-toggle { position: fixed; top: 10px; left: 10px; z-index: 10; padding: 0.3em 0.7em; font: inherit; font-size: 0.87rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+#toc-toggle[hidden] { display: none; }
+#toc { position: fixed; top: 0; bottom: 0; left: 0; width: var(--toc-width); overflow-y: auto; padding: 3.5rem 1rem 2rem 1.5rem; border-right: 1px solid var(--border); font-size: 0.87rem; line-height: 1.6; }
+#toc ul { margin: 0; padding: 0; list-style: none; }
+#toc ul ul { padding-left: 1rem; }
+#toc a { display: block; padding: 0.15em 0; color: var(--muted); text-decoration: none; }
+#toc a:hover { color: var(--accent); }
+#main { max-width: 900px; margin-left: calc(var(--toc-width) + 3rem); padding: 2rem 1.5rem 4rem; }
+body.toc-collapsed #toc { display: none; }
+body.toc-collapsed #main { margin-left: auto; margin-right: auto; }
+h1 { font-size: 2rem; line-height: 1.4; margin: 0 0 0.3em; }
+h2 { font-size: 1.45rem; margin: 2.2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 2px solid var(--border); }
+h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
+.meta { color: var(--muted); font-size: 0.87rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 0.1em 0.3em; background: var(--surface); border-radius: 4px; }
+pre { margin: 0; padding: 0.5em 0.8em; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+pre code { padding: 0; background: none; }
+table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 0.45em 0.7em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+td ul { margin: 0; padding-left: 1.2em; }
+dl { margin: 1em 0; }
+dt { font-weight: 700; }
+dd { margin: 0 0 0.6em 1.5em; }
+dd ul { margin: 0; padding-left: 1.2em; }
+.note { margin: 1em 0; padding: 0.6em 1em; background: var(--note-bg); border-left: 4px solid var(--accent); border-radius: 4px; }
+figure { margin: 1.5em 0; text-align: center; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
+@media (max-width: 900px) {
+  #toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  #main { margin-left: auto; }
+}
+@media print {
+  #toc-toggle { display: none; }
+  #toc { position: static; width: auto; border: none; }
+  #main { margin-left: 0; max-width: none; }
+}
+</style>
+</head>
+<body>
+<button type="button" id="toc-toggle" aria-controls="toc" aria-expanded="true" hidden>目次</button>
+<nav id="toc" aria-label="目次">
+<ul>
+<li><a href="#scope">1. 位置づけ</a></li>
+<li><a href="#overview">2. 構成</a></li>
+<li><a href="#decisions">3. 決定</a><ul><li><a href="#D-01">D-01 1 人に 1 つの OS の利用者を割り当て、本人の Claude のアカウントでログインする</a></li><li><a href="#D-02">D-02 セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う</a></li><li><a href="#D-03">D-03 資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける</a></li><li><a href="#D-04">D-04 Docker は rootless だけを使う</a></li><li><a href="#D-05">D-05 外向きの通信は、ホスト名の許可リストで制限する</a></li><li><a href="#D-06">D-06 Claude Code は、署名つきの apt の配布元から、ホストに 1 つだけ入れる</a></li><li><a href="#D-07">D-07 managed settings には、弱められては困るものだけを置く</a></li><li><a href="#D-08">D-08 bypassPermissions は、既定では使えなくする</a></li><li><a href="#D-09">D-09 リポジトリのプラグインは、クローンごとに <code>repo-setup</code> で入れる</a></li><li><a href="#D-10">D-10 管理者とは別の利用者で開発する</a></li></ul></li>
+<li><a href="#sizes">4. 大きさと収容数</a></li>
+<li><a href="#threats">5. 守るものと対策</a></li>
+<li><a href="#residual">6. 残るリスク</a></li>
+<li><a href="#open">7. 所有者が決めること</a></li>
+</ul>
+</nav>
+<main id="main">
+<h1>開発 VPS の共通セットアップの設計</h1>
+<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-22</p>
+<section id="scope">
+<h2>1. 位置づけ</h2>
+<dl>
+<dt>目的</dt><dd>数人の開発者が 1 台の VPS で Claude Code を使えるようにする、共通のセットアップの設計を決める</dd>
+<dt>対象</dt><dd>開発 VPS（Ubuntu 24.04 と 26.04、さくらの VPS の 16 GB・8 vCPU を基準にする）</dd>
+<dt>対象外</dt><dd>VPS の契約と作成、クラウドのスケジュールタスクの実行、顧客の本番のデータと資格情報を置くこと</dd>
+<dt>成果物</dt><dd><code>vps/claude-vps.sh</code>（スクリプト）、<code>vps/config.example.env</code>（設定の見本）、手順書 <a href="./claude-vps-setup.html#prepare">claude-vps-setup#prepare</a></dd>
+<dt>決めるもの</dt><dd>OS の利用者、SSH の鍵、資源の上限、通信の制限、Claude Code の設定</dd>
+</dl>
+</section>
+<section id="overview">
+<h2>2. 構成</h2>
+<figure>
+<svg viewBox="0 0 1200 640" width="1200" height="640" font-family="&quot;Noto Sans CJK JP&quot;,&quot;Noto Sans JP&quot;,&quot;Hiragino Sans&quot;,&quot;Yu Gothic&quot;,sans-serif" role="img" aria-label="開発 VPS の構成">
+<defs><marker id="f1-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#13294b"></path></marker><marker id="f1-no" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b03030"></path></marker></defs>
+<rect x="0" y="0" width="1200" height="640" fill="#ffffff"></rect>
+<rect x="20" y="150" width="190" height="120" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="115" y="185" font-size="20" font-weight="700" text-anchor="middle" fill="#1b2a44">開発者の PC</text>
+<text x="115" y="215" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">端末 / Desktop の SSH</text>
+<text x="115" y="240" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">鍵だけで認証</text>
+<rect x="20" y="400" width="190" height="90" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="115" y="435" font-size="20" font-weight="700" text-anchor="middle" fill="#1b2a44">管理者の PC</text>
+<text x="115" y="465" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">SSH + sudo</text>
+<rect x="270" y="40" width="640" height="570" rx="8" fill="#f7fbff" stroke="#13294b" stroke-width="2"></rect>
+<text x="290" y="72" font-size="20" font-weight="700" text-anchor="start" fill="#1b2a44">開発 VPS（Ubuntu、1 台を数人で使う）</text>
+<rect x="290" y="95" width="600" height="40" rx="8" fill="#fff4d6" stroke="#c98a00" stroke-width="2"></rect>
+<text x="590" y="121" font-size="17" font-weight="700" text-anchor="middle" fill="#1b2a44">nftables: 内向きは SSH だけを許す（IPv4 と IPv6）</text>
+<rect x="290" y="155" width="290" height="205" rx="8" fill="#eef6ff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="435" y="183" font-size="16" font-weight="700" text-anchor="middle" fill="#1b2a44">開発者 A（資源の上限つき）</text>
+<rect x="305" y="198" width="260" height="42" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="435" y="225" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">claude（本人のログイン）、tmux</text>
+<rect x="305" y="248" width="260" height="42" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="435" y="275" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">rootless Docker のコンテナ</text>
+<rect x="305" y="298" width="260" height="42" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="435" y="325" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">ホーム（0700、クォータの上限）</text>
+<rect x="600" y="155" width="290" height="205" rx="8" fill="#eef6ff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="745" y="183" font-size="16" font-weight="700" text-anchor="middle" fill="#1b2a44">開発者 B（資源の上限つき）</text>
+<rect x="615" y="198" width="260" height="42" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="745" y="225" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">claude（本人のログイン）、tmux</text>
+<rect x="615" y="248" width="260" height="42" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="745" y="275" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">rootless Docker のコンテナ</text>
+<rect x="615" y="298" width="260" height="42" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="745" y="325" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">ホーム（0700、クォータの上限）</text>
+<rect x="290" y="395" width="600" height="60" rx="8" fill="#fff4d6" stroke="#c98a00" stroke-width="2"></rect>
+<text x="590" y="420" font-size="17" font-weight="700" text-anchor="middle" fill="#1b2a44">nftables: 開発者の UID からの直接の外向き通信と DNS を拒否</text>
+<text x="590" y="443" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">通すのは手元のアドレス（プロキシなど）だけ</text>
+<rect x="290" y="475" width="290" height="115" rx="8" fill="#e4f7e8" stroke="#2e8b57" stroke-width="2"></rect>
+<text x="435" y="503" font-size="18" font-weight="700" text-anchor="middle" fill="#1b2a44">squid（許可リスト）</text>
+<text x="435" y="530" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">10.254.254.1:880</text>
+<text x="435" y="553" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">許したホスト名の 443 だけ</text>
+<text x="435" y="576" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">TLS の中は見ない</text>
+<rect x="600" y="475" width="290" height="115" rx="8" fill="#ffffff" stroke="#13294b" stroke-width="2"></rect>
+<text x="745" y="503" font-size="17" font-weight="700" text-anchor="middle" fill="#1b2a44">管理者だけが変えられる設定</text>
+<text x="745" y="530" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">managed settings、sshd、apt の版</text>
+<text x="745" y="553" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">/etc/claude-vps/config.env</text>
+<text x="745" y="576" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">claude-vps（このスクリプト）</text>
+<rect x="980" y="455" width="200" height="135" rx="8" fill="#ffffff" stroke="#2a8cf0" stroke-width="2"></rect>
+<text x="1080" y="485" font-size="19" font-weight="700" text-anchor="middle" fill="#1b2a44">許したホスト</text>
+<text x="1080" y="512" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">Claude、GitHub</text>
+<text x="1080" y="535" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">npm、PyPI、Docker Hub</text>
+<text x="1080" y="558" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">（設定で足せる）</text>
+<rect x="980" y="215" width="200" height="85" rx="8" fill="#ffffff" stroke="#b03030" stroke-width="2"></rect>
+<text x="1080" y="248" font-size="19" font-weight="700" text-anchor="middle" fill="#1b2a44">そのほかのホスト</text>
+<text x="1080" y="277" font-size="15" font-weight="400" text-anchor="middle" fill="#1b2a44">届かない</text>
+<line x1="210" y1="210" x2="288" y2="210" stroke="#13294b" stroke-width="2.5" marker-end="url(#f1-ar)"></line>
+<line x1="210" y1="445" x2="268" y2="445" stroke="#13294b" stroke-width="2.5" marker-end="url(#f1-ar)"></line>
+<line x1="435" y1="360" x2="435" y2="393" stroke="#13294b" stroke-width="2.5" marker-end="url(#f1-ar)"></line>
+<line x1="745" y1="360" x2="745" y2="393" stroke="#13294b" stroke-width="2.5" marker-end="url(#f1-ar)"></line>
+<line x1="435" y1="455" x2="435" y2="473" stroke="#13294b" stroke-width="2.5" marker-end="url(#f1-ar)"></line>
+<polyline points="580,532 590,532 590,600 940,600 940,532 978,532" fill="none" stroke="#13294b" stroke-width="2.5" marker-end="url(#f1-ar)"></polyline>
+<line x1="890" y1="257" x2="978" y2="257" stroke="#b03030" stroke-width="2.5" marker-end="url(#f1-no)" stroke-dasharray="6 5"></line>
+<text x="935" y="247" font-size="16" font-weight="700" text-anchor="middle" fill="#b03030">拒否</text>
+</svg>
+<figcaption>図 1: 開発 VPS の構成（黄色は通信の制限、緑は許可リストのプロキシ）</figcaption>
+</figure>
+<table>
+<thead><tr><th>部品</th><th>役割</th><th>置き場</th></tr></thead>
+<tbody>
+<tr><td><code>claude-vps</code></td><td>ホストと開発者の設定、状態の検査</td><td><code>/usr/local/sbin/claude-vps</code></td></tr>
+<tr><td>設定</td><td>ホストの設定値（秘密値を持たない）</td><td><code>/etc/claude-vps/config.env</code></td></tr>
+<tr><td>開発者の記録</td><td>大きさと状態（有効、停止）</td><td><code>/etc/claude-vps/users/&lt;名前&gt;</code></td></tr>
+<tr><td>nftables</td><td>内向きと、開発者の外向きの制限（自分のテーブルだけを使う）</td><td><code>/etc/claude-vps/nftables.nft</code>、<code>claude-vps-net.service</code></td></tr>
+<tr><td>squid</td><td>ホスト名の許可リストによる HTTPS のプロキシ</td><td><code>/etc/squid/squid.conf</code>、<code>/etc/claude-vps/allowed-domains.txt</code></td></tr>
+<tr><td>managed settings</td><td>全員に効く Claude Code の設定</td><td><code>/etc/claude-code/managed-settings.d/50-claude-vps.json</code></td></tr>
+<tr><td>systemd の slice</td><td>開発者ごとの CPU、メモリ、プロセス数の上限</td><td><code>/etc/systemd/system/user-&lt;UID&gt;.slice.d/</code></td></tr>
+</tbody>
+</table>
+</section>
+<section id="decisions">
+<h2>3. 決定</h2>
+<p class="note">状態の「採用」は、この設計の案として選んだことを表し、所有者の確認はこの文書の PR で行う。</p>
+<section id="D-01">
+<h3>D-01 1 人に 1 つの OS の利用者を割り当て、本人の Claude のアカウントでログインする</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>OS の利用者、SSH の鍵、Claude のログイン、GitHub のログインを、すべて本人のものにする</li></ul></dd>
+<dt>理由</dt><dd><ul><li>Anthropic の利用規約が、アカウントのログイン情報の共有と、ほかの人にアカウントを使わせることを禁じている</li><li>だれの操作かを、ログとコミットで区別できる</li><li>スクリプトは、ログインの情報を受け取らず、写さない</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>1 つのアカウントを数人で使う方法（規約に反する）</li><li>全員で 1 つの OS の利用者を使う方法（権限と上限を分けられない）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Anthropic の利用規約（アカウントの共有の禁止）</li></ul></dd>
+</dl>
+</section>
+<section id="D-02">
+<h3>D-02 セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li><code>host</code> で OS を整え、<code>user-add</code> で開発者を足し、<code>check</code> で状態を確かめる</li></ul></dd>
+<dt>理由</dt><dd><ul><li>何度実行しても同じ状態になり、設定を変えたときも同じコマンドで反映できる</li><li>さくらの VPS のスタートアップスクリプトは作成と再インストールのときだけ動き、使うとパケットフィルターが無効になる（2019 年の告知）</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>Ansible などの構成管理の道具（2 台の規模では、道具の準備と学習のほうが大きい）</li><li>スタートアップスクリプトで全部を行う方法</li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="./claude-vps-setup.html#host">claude-vps-setup#host</a></li></ul></dd>
+</dl>
+</section>
+<section id="D-03">
+<h3>D-03 資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>CPU、メモリ、プロセス数を systemd の slice で、ディスクを ext4 のクォータで制限する</li></ul></dd>
+<dt>理由</dt><dd><ul><li>メモリとディスクを使い切ると全員の処理が止まるため、合計が実際の量を超えないようにできる</li><li>rootless Docker のコンテナも、同じ slice の上限に入る</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>開発者ごとに VM を作る方法（16 GB では、VM ごとの OS の分だけ使える量が減る）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>R-3</li></ul></dd>
+</dl>
+</section>
+<section id="D-04">
+<h3>D-04 Docker は rootless だけを使う</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>開発者ごとに rootless Docker を入れ、root で動く Docker のサービスは止める</li></ul></dd>
+<dt>理由</dt><dd><ul><li><code>docker</code> のグループは root と同じ権限を持つ</li><li>root の Docker が公開したポートは、ファイアウォールの入力の規則を通らない</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>root の Docker を共有する方法</li><li>Podman（使っているリポジトリの手順が Docker を前提にしている）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>R-3</li></ul></dd>
+</dl>
+</section>
+<section id="D-05">
+<h3>D-05 外向きの通信は、ホスト名の許可リストで制限する</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>開発者の UID からの直接の通信と DNS を nftables で拒否し、squid を通る 443 番だけを許す（systemd-resolved は止める）</li></ul></dd>
+<dt>理由</dt><dd><ul><li>Claude Code の設定を本人が変えても、VPS の側の制限は残る</li><li>GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない</li><li>公式の文書も、利用者ごとの nftables とプロキシの組を例に示している</li><li>systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>IP アドレスの一覧による制限</li><li>TLS を開けて中を見るプロキシ（全員の通信の中身を扱うことになる）</li></ul></dd>
+<dt>関連</dt><dd><ul><li><code>EGRESS_MODE=guard</code> は、社内のアドレスへの通信だけを止める弱い設定で、bypassPermissions と一緒には使えない</li></ul></dd>
+</dl>
+</section>
+<section id="D-06">
+<h3>D-06 Claude Code は、署名つきの apt の配布元から、ホストに 1 つだけ入れる</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li><code>stable</code> のチャンネルを使い、本人による更新（<code>DISABLE_UPDATES</code>）を止め、最低の版を 2.1.352 にする</li></ul></dd>
+<dt>理由</dt><dd><ul><li>全員の版がそろい、更新は unattended-upgrades が行う</li><li>署名の鍵の指紋をスクリプトに書き、違えば止まる</li><li>2.1.352 は、権限の規則の抜けの修正を含む stable の版である</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>開発者ごとに入れて自動更新する方法（版がそろわない）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Bash のサンドボックスを必須にするときは、2.1.354 の修正が stable に届いてからにする</li></ul></dd>
+</dl>
+</section>
+<section id="D-07">
+<h3>D-07 managed settings には、弱められては困るものだけを置く</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>bypassPermissions の禁止、マージのツールの拒否、<code>/ship</code> の無効化、プロキシ、最低の版を置く</li></ul></dd>
+<dt>理由</dt><dd><ul><li>リポジトリの設定が読まれないセッションでも効く</li><li>本人とリポジトリの設定を、ほかの点では妨げない</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li><code>allowManagedHooksOnly</code> と <code>allowManagedPermissionRulesOnly</code>（リポジトリのガードが止まる）</li><li>managed settings でのマーケットプレイスの指定（リポジトリごとの版の固定と食い違う）</li><li><code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC</code>（Remote Control が使えなくなる）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Claude Code の <code>/ship</code> と、GitHub MCP のマージのツール</li></ul></dd>
+</dl>
+</section>
+<section id="D-08">
+<h3>D-08 bypassPermissions は、既定では使えなくする</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li><code>ALLOW_BYPASS_PERMISSIONS=no</code> を既定にし、<code>yes</code> は <code>EGRESS_MODE=allowlist</code> のときだけ受け付ける</li></ul></dd>
+<dt>理由</dt><dd><ul><li>公式の文書は、コンテナか VM の中だけで使うよう求めている</li><li>ホストのログインシェルでは、自動モードが使える</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>既定で許す方法（OS の利用者による分離で足りるかを、所有者が決めるまで待つ）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>OQ-1</li></ul></dd>
+</dl>
+</section>
+<section id="D-09">
+<h3>D-09 リポジトリのプラグインは、クローンごとに <code>repo-setup</code> で入れる</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li><code>.claude/settings.json</code> が宣言する版のプラグインを、<code>--scope project</code> で入れる</li></ul></dd>
+<dt>理由</dt><dd><ul><li>Claude Code 2.1.349 から、対話のセッションは、宣言しただけのプラグインを読み込まない</li><li>版の違うリポジトリを、1 人の利用者が同時に使える</li><li>プラグインは本人の権限で動くフックを持つため、入れる前に一覧を見せて確かめる</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>利用者の範囲で 1 回だけ入れる方法（リポジトリごとの版の固定と食い違う）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>Claude Code 2.1.349 の変更（プラグインの読み込み）</li></ul></dd>
+</dl>
+</section>
+<section id="D-10">
+<h3>D-10 管理者とは別の利用者で開発する</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li><code>sudo</code> を持つ管理者（既定は <code>ubuntu</code>）には開発者の上限と制限を掛けず、管理の作業だけに使う</li></ul></dd>
+<dt>理由</dt><dd><ul><li>管理者の通信まで止めると、直す手段がなくなる</li><li>管理者は全員のホームを読めるため、人数を少なくする</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>開発者に sudo を渡す方法</li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="#residual">residual</a> の R-4</li></ul></dd>
+</dl>
+</section>
+</section>
+<section id="sizes">
+<h2>4. 大きさと収容数</h2>
+<table>
+<thead><tr><th>大きさ</th><th>vCPU</th><th>メモリ</th><th>ディスク</th><th>Claude Code の使い方の目安</th></tr></thead>
+<tbody>
+<tr><td>S</td><td>1</td><td>2 GB</td><td>50 GB</td><td>公式の最低（4 GB）より小さいため、Claude Code には使わない（<code>user-add</code> が警告を出す）</td></tr>
+<tr><td>M</td><td>2</td><td>4 GB</td><td>100 GB</td><td>同時に 1 セッション</td></tr>
+<tr><td>L</td><td>4</td><td>8 GB</td><td>200 GB</td><td>同時に 2 セッション</td></tr>
+<tr><td>XL</td><td>6</td><td>16 GB</td><td>400 GB</td><td>16 GB の VPS には収まらない</td></tr>
+</tbody>
+</table>
+<table>
+<thead><tr><th>VPS</th><th>OS の分</th><th>割り当てられる量</th><th>例</th></tr></thead>
+<tbody>
+<tr><td>16 GB、800 GB</td><td>4 GB、200 GB</td><td>12 GB、600 GB</td><td>M を 3 人、または M と L を 1 人ずつ</td></tr>
+<tr><td>32 GB、1,600 GB</td><td>4 GB、200 GB</td><td>28 GB、1,400 GB</td><td>M を 7 人、または L を 3 人と M を 1 人</td></tr>
+</tbody>
+</table>
+<ul>
+<li><code>user-add</code> は、メモリとディスクの空きを超える割り当てを拒む（停止した開発者の分は数えず、OS が使う分のずれとして全体の 5% までは許す）</li>
+<li>CPU は合計がコア数を超えてよい（上限であり、予約ではない）</li>
+<li>大きさごとのセッションの数は文書の最低の要件からの目安で、測った値ではない</li>
+</ul>
+</section>
+<section id="threats">
+<h2>5. 守るものと対策</h2>
+<table>
+<thead><tr><th>起こりうること</th><th>対策</th><th>確かめる方法</th></tr></thead>
+<tbody>
+<tr><td>外からの不正なログイン</td><td>鍵だけの認証、root の拒否、接続の回数の制限、送信元の制限（<code>SSH_ALLOW_FROM</code>）</td><td><code>check</code> の SSH の項目</td></tr>
+<tr><td>開発用のサーバーのポートが外から見える</td><td>内向きを既定で拒否（IPv4 と IPv6）</td><td><code>check</code> のファイアウォールの項目</td></tr>
+<tr><td>1 人の処理が、全員の資源を使い切る</td><td>slice とクォータ</td><td><code>check</code> の開発者の項目</td></tr>
+<tr><td>だまされた Claude が、知らないホストへデータを送る</td><td>許可リストのプロキシ、DNS の拒否</td><td><code>check</code> の外向きの項目</td></tr>
+<tr><td>Claude が PR をマージする、<code>main</code> へ push する</td><td>マージのツールの拒否、<code>/ship</code> の無効化、<code>repo-setup</code> によるガードのフック</td><td><code>/status</code> と <code>/permissions</code> の表示</td></tr>
+<tr><td>配布元のすり替え</td><td>apt の署名の鍵の指紋の照合</td><td><code>host</code> が違いを見つけると止まる</td></tr>
+<tr><td>退職や交代の後も入れる</td><td><code>user-disable</code>（鍵を持っていてもログインできない）</td><td><code>user-list</code> の状態</td></tr>
+</tbody>
+</table>
+</section>
+<section id="residual">
+<h2>6. 残るリスク</h2>
+<table>
+<thead><tr><th>ID</th><th>内容</th><th>扱い</th></tr></thead>
+<tbody>
+<tr><td>R-1</td><td>許可したホスト（github.com など）は、データの送り先にもなる</td><td>GitHub の権限を write までにし、顧客の本番のデータを置かない</td></tr>
+<tr><td>R-2</td><td>同じ VPS の開発者は、手元のアドレス（localhost）のポートを互いに使える</td><td>開発用のサーバーに秘密のデータを入れず、要るときは認証を付ける</td></tr>
+<tr><td>R-3</td><td>コンテナの中の利用者（subuid）のファイルは本人のクォータに入らないため、ディスクの上限は、わざと避けることができる</td><td><code>user-list</code> のホームの使用量（subuid の分も数える）を週に 1 回見る</td></tr>
+<tr><td>R-4</td><td>管理者は、全員のホームと Claude のログインの情報を読める</td><td>管理者を少なくする</td></tr>
+<tr><td>R-5</td><td>ホスト名の許可リストは、TLS の中の本当の宛先を確かめない（ドメインフロンティング）</td><td>偶然と単純な送信を防ぐものとして扱う</td></tr>
+<tr><td>R-6</td><td>開発者は、別の版の claude を自分のホームに置ける</td><td>最低の版の設定が、古い版の起動を止める</td></tr>
+<tr><td>R-7</td><td>カーネルの不具合があると、OS の利用者とコンテナの分離は破れる</td><td>セキュリティ更新を自動で入れ、再起動の要否を <code>check</code> で見る</td></tr>
+<tr><td>R-8</td><td>OS のサービス（snapd など）が開発者の頼みで行う通信は、開発者の UID の規則に当たらない</td><td>使わないサービスを足さない（DNS の抜け道は塞いだ）</td></tr>
+<tr><td>R-9</td><td>DNS サーバーの一覧は、セットアップの時の値を <code>/etc/resolv.conf</code> に固定する</td><td>VPS の事業者が DNS サーバーを変えたら、このファイルを直す</td></tr>
+</tbody>
+</table>
+</section>
+<section id="open">
+<h2>7. 所有者が決めること</h2>
+<table>
+<thead><tr><th>ID</th><th>決めること</th><th>推奨</th><th>決まるまでの扱い</th></tr></thead>
+<tbody>
+<tr><td>OQ-1</td><td>bypassPermissions を、専用の OS の利用者だけで許してよいか、コンテナか VM の中に限るか</td><td>コンテナの中に限る（公式の文書に合わせる）</td><td><code>ALLOW_BYPASS_PERMISSIONS=no</code></td></tr>
+<tr><td>OQ-2</td><td>大きさ S を残すか</td><td>Claude Code を使う開発者には割り当てない</td><td>警告だけを出す</td></tr>
+<tr><td>OQ-3</td><td>VPS の大きさ（16 GB か 32 GB）</td><td>3 人までなら 16 GB、4 人からは 32 GB</td><td>スクリプトは、どちらでも動く</td></tr>
+<tr><td>OQ-4</td><td>Ubuntu の版</td><td>24.04（2029 年まで標準のサポートがあり、試験をした版である）</td><td>26.04 も受け付けるが、試験をしていない</td></tr>
+<tr><td>OQ-5</td><td>ログインを許す組織（<code>CLAUDE_ORG_UUID</code>）を設定するか</td><td>Team か Enterprise の契約があれば設定する</td><td>限らない</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<script>
+(function () {
+  var button = document.getElementById("toc-toggle");
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var collapsed = document.body.classList.toggle("toc-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  });
+})();
+</script>
+</body>
+</html>
