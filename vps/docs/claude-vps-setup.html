@@ -79,12 +79,12 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 </nav>
 <main id="main">
 <h1>開発 VPS のセットアップと運用の手順</h1>
-<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-22</p>
+<p class="meta">版 0.2 ／ ステータス ドラフト ／ 日付 2026-12-23</p>
 <section id="scope">
 <h2>1. この手順の範囲</h2>
 <dl>
 <dt>目的</dt><dd>開発 VPS を 1 台、契約から開発者が Claude Code を使い始めるところまで進め、その後の運用を行う</dd>
-<dt>対象</dt><dd>VPS の管理者（P-01 から P-08、P-20 以降）と、開発者（P-10 から P-17）</dd>
+<dt>対象</dt><dd>VPS の管理者（P-01 から P-09、P-20 以降）と、開発者（P-10 から P-17）</dd>
 <dt>設計</dt><dd>なぜこの形にしたかは、設計書 <a href="./claude-vps-design.html#overview">claude-vps-design#overview</a> にある</dd>
 <dt>使うもの</dt><dd><code>vps/claude-vps.sh</code>、<code>vps/config.example.env</code></dd>
 <dt>守ること</dt><dd>VPS に、顧客の本番のデータ、本番の資格情報、担当でない顧客のリポジトリを置かない</dd>
@@ -107,7 +107,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
 <tbody>
-<tr id="P-04"><td>P-04</td><td>設定ファイルを作る</td><td><pre><code>cp config.example.env config.env</code></pre><pre><code>nano config.env</code></pre></td><td><ul><li><code>ADMIN_USERS</code> に、sudo を持つ管理者の名前を書いた</li><li>接続元のアドレスが決まっていれば、<code>SSH_ALLOW_FROM</code> に書いた</li><li>社内の開発で要るホスト（kintone の <code>.cybozu.com</code> など）を、<code>EXTRA_ALLOWED_DOMAINS</code> に書いた</li><li><code>SSH_PORT</code> を 22 から変えるときは、さくらのパケットフィルターでも先に同じポートを開けた</li><li>API キーとトークンを書いていない</li></ul></td></tr>
+<tr id="P-04"><td>P-04</td><td>設定ファイルを作る</td><td><pre><code>cp config.example.env config.env</code></pre><pre><code>nano config.env</code></pre></td><td><ul><li><code>ADMIN_USERS</code> に、sudo を持つ管理者の名前を書いた</li><li>接続元のアドレスが決まっていれば、<code>SSH_ALLOW_FROM</code> に書いた</li><li>社内の開発で要るホスト（kintone の <code>.cybozu.com</code> など）を、<code>EXTRA_ALLOWED_DOMAINS</code> に書いた</li><li><code>SSH_PORT</code> を 22 から変えるときは、1023 までの番号にし、さくらのパケットフィルターでも先に同じポートを開けた</li><li>API キーとトークンを書いていない</li></ul></td></tr>
 <tr id="P-05"><td>P-05</td><td>変わる内容を表示する（何も変えない）</td><td><pre><code>sudo bash claude-vps.sh host --config config.env --dry-run</code></pre></td><td><ul><li>エラーが出ない</li><li>書かれるファイルと、実行されるコマンドを読んだ</li></ul></td></tr>
 <tr id="P-06"><td>P-06</td><td>ホストを設定する</td><td><pre><code>sudo bash claude-vps.sh host --config config.env</code></pre></td><td><ul><li>「host の設定が終わった」と表示された</li><li>途中で止まったときは、表示された原因を直して、同じコマンドをもう一度実行する</li></ul></td></tr>
 <tr id="P-07"><td>P-07</td><td>今の接続を切らずに、別の端末から SSH で入れることを確かめる</td><td><pre><code>ssh ubuntu@&lt;VPS&gt;</code></pre></td><td><ul><li>新しい接続で入れた</li><li>入れないときは、残した接続で「困ったとき」の節の「SSH で入れない」を行う</li></ul></td></tr>
@@ -120,7 +120,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
 <tbody>
-<tr id="P-09"><td>P-09</td><td>開発者の公開鍵を受け取り、開発者を作る</td><td><pre><code>sudo claude-vps user-add &lt;名前&gt; --ssh-key-file &lt;公開鍵&gt; --size M</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>受け取ったのは公開鍵（<code>.pub</code>）だけで、秘密鍵を受け取っていない</li><li>大きさは M（同時に 1 セッション）か L（同時に 2 セッション）を選んだ</li><li>「作った: &lt;名前&gt;」と表示され、<code>check</code> が OK である</li><li>VPS のアドレスと利用者の名前を、開発者に伝えた</li></ul></td></tr>
+<tr id="P-09"><td>P-09</td><td>開発者の公開鍵を受け取り、開発者を作る</td><td><pre><code>sudo claude-vps user-add &lt;名前&gt; --ssh-key-file &lt;公開鍵&gt; --size M</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>受け取ったのは公開鍵（<code>.pub</code>）だけで、秘密鍵を受け取っていない</li><li>大きさは M（同時に 1 セッション）か L（同時に 2 セッション）を選んだ</li><li>「作った: &lt;名前&gt;」と表示され、<code>check</code> が OK である</li><li>VPS のアドレスと利用者の名前を、開発者に伝えた</li><li>鍵を替えるときも、新しい公開鍵で同じ <code>user-add</code> を実行する（前の鍵は使えなくなる。本人が <code>~/.ssh/authorized_keys</code> に書いても効かない）</li></ul></td></tr>
 </tbody>
 </table>
 </section>
@@ -143,9 +143,11 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <section id="rules">
 <h2>6. 開発者: 使い方の決まり</h2>
 <ul>
-<li>権限のモードは、既定か自動モードを使う（bypassPermissions は、管理者が許したときだけ、コンテナの中で使う）</li>
+<li>権限のモードは、既定か自動モードを使う（bypassPermissions はホストでは使えない。自分のコンテナの中でも、管理者が認めるまで使わない）</li>
 <li><code>npm install</code> などが <code>403</code> で失敗したら、要るホストの名前と理由を管理者に伝える</li>
 <li><code>~/.claude/.credentials.json</code> と <code>~/.config/gh</code> を、ほかの人に渡さず、VPS の外へ写さない</li>
+<li>トークンや秘密の内容を、コマンドの引数に書かない（同じ VPS の開発者が <code>ps</code> で読める）</li>
+<li>コンテナと <code>docker build</code> には、プロキシの設定が自動で渡る（HTTPS だけを通すため、<code>http://</code> の配布元を使う <code>apt-get</code> は失敗する）</li>
 <li>作業はコミットして push しておく（VPS のバックアップは、この手順に含まれない）</li>
 </ul>
 </section>
@@ -155,10 +157,11 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <thead><tr><th>ID</th><th>項目</th><th>コマンド</th><th>確認</th></tr></thead>
 <tbody>
 <tr id="P-20"><td>P-20</td><td>週に 1 回、状態を見る</td><td><pre><code>sudo claude-vps check</code></pre><pre><code>sudo claude-vps user-list</code></pre></td><td><ul><li>「結果: OK」である</li><li>再起動の要否の <code>WARN</code> が出たら、開発者に知らせてから再起動する</li><li>ディスクの使用量が上限に近い開発者に、片付けを頼んだ</li></ul></td></tr>
-<tr id="P-21"><td>P-21</td><td>許可するホストを足す</td><td><pre><code>sudo nano /etc/claude-vps/config.env</code></pre><pre><code>sudo claude-vps host</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li><code>EXTRA_ALLOWED_DOMAINS</code> に、要るホストだけを書いた</li><li>だれでも書き込める置き場（<code>storage.googleapis.com</code> など）は、データの送り先になるため、理由があるときだけ足す</li></ul></td></tr>
-<tr id="P-22"><td>P-22</td><td>開発者の大きさを変える</td><td><pre><code>sudo claude-vps user-resize &lt;名前&gt; L</code></pre></td><td><ul><li>「変えた」と表示された</li><li>空きが足りないと表示されたら、ほかの開発者の大きさを見直す</li></ul></td></tr>
+<tr id="P-21"><td>P-21</td><td>許可するホストを足す</td><td><pre><code>sudo nano /etc/claude-vps/config.env</code></pre><pre><code>sudo claude-vps host</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li><code>EXTRA_ALLOWED_DOMAINS</code> に、要るホストだけを書いた</li><li><code>EGRESS_MODE</code> を変えたときは、開発者に知らせてから VPS を再起動した</li><li>だれでも書き込める置き場（<code>storage.googleapis.com</code> など）は、データの送り先になるため、理由があるときだけ足す</li></ul></td></tr>
+<tr id="P-22"><td>P-22</td><td>開発者の大きさを変える</td><td><pre><code>sudo claude-vps user-resize &lt;名前&gt; L</code></pre></td><td><ul><li>「変えた」と表示された</li><li>表示された 2 つの値を、本人が <code>~/.claude/settings.json</code> の <code>env</code> に書き、claude を起動し直した（書かないと、Claude Code が動かすコマンドのメモリの上限は前のままである）</li><li>空きが足りないと表示されたら、ほかの開発者の大きさを見直す</li></ul></td></tr>
 <tr id="P-23"><td>P-23</td><td>開発者を止める（退職、担当の交代）</td><td><pre><code>sudo claude-vps user-disable &lt;名前&gt;</code></pre></td><td><ul><li>本人の SSH の接続が切れ、新しく入れない</li><li>本人が、claude.ai と GitHub の設定から、この VPS のログインを取り消した</li><li>ホームのデータを消すのは、要るものが残っていないことを本人か上長に確かめた後に、人が行う</li></ul></td></tr>
 <tr id="P-24"><td>P-24</td><td>スクリプトの版を上げる</td><td><pre><code>sudo bash claude-vps.sh host --dry-run</code></pre><pre><code>sudo bash claude-vps.sh host</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>claude-common-plugins の <code>main</code> の新しい <code>claude-vps.sh</code> を、P-03 と同じ方法で送った</li><li><code>--config</code> を付けないときは、今の設定をそのまま使う</li></ul></td></tr>
+<tr id="P-25"><td>P-25</td><td>管理者を外す（退職、担当の交代）</td><td><pre><code>sudo nano /etc/claude-vps/config.env</code></pre><pre><code>sudo claude-vps host</code></pre><pre><code>sudo usermod --expiredate 1 &lt;名前&gt;</code></pre><pre><code>sudo loginctl terminate-user &lt;名前&gt;</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li><code>ADMIN_USERS</code> から名前を消し、ほかの管理者が 1 人以上残っている</li><li>外した管理者が、新しく SSH で入れない</li><li><code>check</code> の「管理者のグループが ADMIN_USERS と同じ」が OK である</li></ul></td></tr>
 </tbody>
 </table>
 </section>
@@ -168,11 +171,11 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <thead><tr><th>起きたこと</th><th>見るところ</th><th>直し方</th></tr></thead>
 <tbody>
 <tr><td>SSH で入れない</td><td>さくらのコンソールから入り、<code>sudo claude-vps check</code></td><td>root で <code>nft delete table inet claude_vps</code>、<code>rm /etc/ssh/sshd_config.d/10-claude-vps.conf</code>、<code>systemctl daemon-reload</code>、<code>systemctl restart ssh.socket ssh</code></td></tr>
-<tr><td>上の行で SSH に入れた後</td><td>22 番で入れる（送信元の制限はない）</td><td>再起動すると元の制限に戻るため、先に <code>config.env</code> を直して <code>host</code> を実行する</td></tr>
+<tr><td>上の行で SSH に入れた後</td><td>22 番で入れる（送信元の制限はない）</td><td>再起動すると元の制限に戻るため、先に <code>sudo nano /etc/claude-vps/config.env</code> で直し、<code>sudo claude-vps host</code> を実行する（ホームの <code>config.env</code> を直しても、このコマンドは読まない）</td></tr>
 <tr><td>ファイアウォールを一時的に外したい</td><td><code>sudo nft list table inet claude_vps</code></td><td><code>sudo nft delete table inet claude_vps</code>（<code>sudo claude-vps host</code> か再起動で元に戻る）</td></tr>
 <tr><td>通信が <code>403</code> で止まる</td><td><code>sudo tail /var/log/squid/access.log</code> の <code>TCP_DENIED</code> の行</td><td>要るホストなら P-21 で足す</td></tr>
 <tr><td>名前を解決できない、または通信が <code>403</code> ではない形で止まる</td><td><code>sudo journalctl -k -g &quot;claude-vps (dns|egress)&quot;</code></td><td>プロキシを使わない道具である（<code>HTTPS_PROXY</code> を読む設定にする）</td></tr>
-<tr><td>処理が突然終わる</td><td><code>systemctl status user-&lt;UID&gt;.slice</code> と <code>journalctl -k -g oom</code></td><td>セッションの数を減らすか、P-22 で大きさを上げる</td></tr>
+<tr><td>処理が突然終わる</td><td><code>systemctl status user-&lt;UID&gt;.slice</code> と <code>journalctl -k -g oom</code></td><td>セッションの数を減らすか、P-22 で大きさを上げる（本人の設定の値も直す）</td></tr>
 <tr><td><code>Disk quota exceeded</code></td><td><code>quota -s</code></td><td><code>docker system prune</code> や、要らない worktree の削除を行う</td></tr>
 <tr><td>Claude Code が版の不足で起動しない</td><td><code>claude --version</code> と <code>CLAUDE_MIN_VERSION</code></td><td><code>sudo apt-get update</code> と <code>sudo apt-get install claude-code</code></td></tr>
 </tbody>

@@ -4,6 +4,15 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.32] - 2026-12-23
+
+### 変更
+- 開発 VPS（`vps/`、`claude-vps.sh` 0.2.0）: 設定 `ALLOW_BYPASS_PERMISSIONS` をなくし、ホストでは bypassPermissions を常に禁じる。`SSH_PORT` は 1023 までにした。開発者の公開鍵を root が持つファイルに移した。0.1.0 で設定した VPS では、`/etc/claude-vps/config.env` から `ALLOW_BYPASS_PERMISSIONS` の行を消し、`host` の後に開発者ごとに `user-add` をやり直す
+
+### 修正
+- 開発 VPS: `ADMIN_USERS` から外した管理者が SSH で入れる問題、`docker build` とコンテナの中にプロキシの設定が渡らない問題、AF_SMC のソケットで外向きの制限を避けられる問題を直した
+- 開発 VPS: `/` の再マウントに失敗したときに `/etc/fstab` を戻す。`EGRESS_MODE` を guard に変えたときに、GitHub の URL の書き換えを消す。手順書の抜けと誤りを直した
+
 ## [0.1.31] - 2026-12-23
 
 ### 変更
