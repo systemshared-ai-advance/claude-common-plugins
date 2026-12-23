@@ -188,7 +188,7 @@ sections:
           - "`npm install` などが `403` で失敗したら、要るホストの名前と理由を管理者に伝える"
           - "`~/.claude/.credentials.json` と `~/.config/gh` を、ほかの人に渡さず、VPS の外へ写さない"
           - "トークンや秘密の内容を、コマンドの引数に書かない（同じ VPS の開発者が `ps` で読める）"
-          - "コンテナと `docker build` には、プロキシの設定が自動で渡る（HTTPS だけを通すため、`http://` の配布元を使う `apt-get` は失敗する）"
+          - "コンテナと `docker build` には、プロキシの設定が自動で渡る（HTTPS だけを通すため、`http://` の配布元を使う `apt-get` と、`HTTPS_PROXY` を読まない Alpine の `wget` は失敗する）"
           - "作業はコミットして push しておく（VPS のバックアップは、この手順に含まれない）"
   - id: "operate"
     title: "管理者: 運用する"
@@ -244,6 +244,7 @@ sections:
               - "sudo nano /etc/claude-vps/config.env"
               - "sudo claude-vps host"
               - "sudo usermod --expiredate 1 <名前>"
+              - "sudo loginctl disable-linger <名前>"
               - "sudo loginctl terminate-user <名前>"
               - "sudo claude-vps check"
             checks:

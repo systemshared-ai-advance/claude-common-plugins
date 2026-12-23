@@ -147,7 +147,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <li><code>npm install</code> などが <code>403</code> で失敗したら、要るホストの名前と理由を管理者に伝える</li>
 <li><code>~/.claude/.credentials.json</code> と <code>~/.config/gh</code> を、ほかの人に渡さず、VPS の外へ写さない</li>
 <li>トークンや秘密の内容を、コマンドの引数に書かない（同じ VPS の開発者が <code>ps</code> で読める）</li>
-<li>コンテナと <code>docker build</code> には、プロキシの設定が自動で渡る（HTTPS だけを通すため、<code>http://</code> の配布元を使う <code>apt-get</code> は失敗する）</li>
+<li>コンテナと <code>docker build</code> には、プロキシの設定が自動で渡る（HTTPS だけを通すため、<code>http://</code> の配布元を使う <code>apt-get</code> と、<code>HTTPS_PROXY</code> を読まない Alpine の <code>wget</code> は失敗する）</li>
 <li>作業はコミットして push しておく（VPS のバックアップは、この手順に含まれない）</li>
 </ul>
 </section>
@@ -161,7 +161,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tr id="P-22"><td>P-22</td><td>開発者の大きさを変える</td><td><pre><code>sudo claude-vps user-resize &lt;名前&gt; L</code></pre></td><td><ul><li>「変えた」と表示された</li><li>表示された 2 つの値を、本人が <code>~/.claude/settings.json</code> の <code>env</code> に書き、claude を起動し直した（書かないと、Claude Code が動かすコマンドのメモリの上限は前のままである）</li><li>空きが足りないと表示されたら、ほかの開発者の大きさを見直す</li></ul></td></tr>
 <tr id="P-23"><td>P-23</td><td>開発者を止める（退職、担当の交代）</td><td><pre><code>sudo claude-vps user-disable &lt;名前&gt;</code></pre></td><td><ul><li>本人の SSH の接続が切れ、新しく入れない</li><li>本人が、claude.ai と GitHub の設定から、この VPS のログインを取り消した</li><li>ホームのデータを消すのは、要るものが残っていないことを本人か上長に確かめた後に、人が行う</li></ul></td></tr>
 <tr id="P-24"><td>P-24</td><td>スクリプトの版を上げる</td><td><pre><code>sudo bash claude-vps.sh host --dry-run</code></pre><pre><code>sudo bash claude-vps.sh host</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li>claude-common-plugins の <code>main</code> の新しい <code>claude-vps.sh</code> を、P-03 と同じ方法で送った</li><li><code>--config</code> を付けないときは、今の設定をそのまま使う</li></ul></td></tr>
-<tr id="P-25"><td>P-25</td><td>管理者を外す（退職、担当の交代）</td><td><pre><code>sudo nano /etc/claude-vps/config.env</code></pre><pre><code>sudo claude-vps host</code></pre><pre><code>sudo usermod --expiredate 1 &lt;名前&gt;</code></pre><pre><code>sudo loginctl terminate-user &lt;名前&gt;</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li><code>ADMIN_USERS</code> から名前を消し、ほかの管理者が 1 人以上残っている</li><li>外した管理者が、新しく SSH で入れない</li><li><code>check</code> の「管理者のグループが ADMIN_USERS と同じ」が OK である</li></ul></td></tr>
+<tr id="P-25"><td>P-25</td><td>管理者を外す（退職、担当の交代）</td><td><pre><code>sudo nano /etc/claude-vps/config.env</code></pre><pre><code>sudo claude-vps host</code></pre><pre><code>sudo usermod --expiredate 1 &lt;名前&gt;</code></pre><pre><code>sudo loginctl disable-linger &lt;名前&gt;</code></pre><pre><code>sudo loginctl terminate-user &lt;名前&gt;</code></pre><pre><code>sudo claude-vps check</code></pre></td><td><ul><li><code>ADMIN_USERS</code> から名前を消し、ほかの管理者が 1 人以上残っている</li><li>外した管理者が、新しく SSH で入れない</li><li><code>check</code> の「管理者のグループが ADMIN_USERS と同じ」が OK である</li></ul></td></tr>
 </tbody>
 </table>
 </section>

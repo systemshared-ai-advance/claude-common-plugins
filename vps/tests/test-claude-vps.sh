@@ -138,14 +138,20 @@ then pass; else fail "managed settings（sandbox）: ${OUT}"; fi
 # ---- コンテナのプロキシ ----
 F='f() { jq -c .proxies.default; };'
 in_script "${F} echo '{}' | docker_proxy_filter | f"; has "空の設定にプロキシを足す" '"httpsProxy":"http://10.254.254.1:880"'
-in_script "echo '{\"currentContext\":\"rootless\",\"proxies\":{\"default\":{\"noProxy\":\"db\",\"httpProxy\":\"http://old\"}}}' | docker_proxy_filter | jq -c '[.currentContext, .proxies.default.noProxy, .proxies.default.httpProxy]'"
-has "本人の設定を残してプロキシだけ替える" '["rootless","db","http://10.254.254.1:880"]'
-in_script "${F} echo '{}' | docker_proxy_filter | EGRESS_MODE=guard docker_proxy_filter | f"; has "guard では足したプロキシを消す" "null"
+in_script "echo '{\"currentContext\":\"rootless\",\"proxies\":{\"default\":{\"noProxy\":\"db\",\"httpsProxy\":\"http://old\"}}}' | docker_proxy_filter | jq -c '[.currentContext, .proxies.default.noProxy, .proxies.default.httpsProxy, .proxies.default.httpProxy]'"
+has "本人の設定を残してプロキシだけ替える" '["rootless","db","http://10.254.254.1:880",null]'
+in_script "${F} echo '{}' | docker_proxy_filter | EGRESS_MODE=guard docker_proxy_filter | f"; has "guard では足したプロキシを消す" "{}"
+in_script "${F} echo '{\"proxies\":{\"default\":{\"noProxy\":\"db\"}}}' | docker_proxy_filter | EGRESS_MODE=guard docker_proxy_filter | f"; has "guard でも本人の noProxy は残す" '{"noProxy":"db"}'
 in_script "${F} EGRESS_MODE=guard; echo '{\"proxies\":{\"default\":{\"httpsProxy\":\"http://mine\"}}}' | docker_proxy_filter | f"; has "guard でも本人のプロキシは消さない" "http://mine"
 in_script "echo broken | docker_proxy_filter"; if [ "${RC}" != 0 ]; then pass; else fail "壊れた設定は失敗にする"; fi
 
 # ---- 管理者 ----
 in_script 'admin_list " bob  alice bob "; admin_list "alice,bob"; admin_list ""'; has "管理者の一覧を比べられる形にする" $'alice,bob\nalice,bob'
+
+STUB='run() { echo "RUN $*"; }; write_file() { cat >/dev/null; };'
+in_script "${STUB} getent() { echo 'vps-admins:x:999:alice,bob'; }; ADMIN_USERS=alice; DRY_RUN=1; step_ssh"; has "外した管理者をグループから外す" "RUN gpasswd -M alice vps-admins"
+in_script "${STUB} getent() { echo 'vps-admins:x:999:bob,alice'; }; ADMIN_USERS='alice bob'; DRY_RUN=1; step_ssh"; hasnt "同じなら変えない" "gpasswd"
+in_script "${STUB} git() { :; }; EGRESS_MODE=guard; step_proxy_env"; has "guard では GitHub の URL の書き換えを消す" "RUN git config --system --unset-all url.https://github.com/.insteadOf"
 
 # ---- fstab ----
 FST='WORK_DIR="${TMP}"; findmnt() { case "$*" in *FSTYPE*) echo ext4 ;; *OPTIONS*) echo rw ;; esac; }; modprobe() { :; }; systemctl() { :; }; mount() { return 32; }; cp() { echo "cp $*"; }; awk() { :; }; write_file() { cat >/dev/null; };'

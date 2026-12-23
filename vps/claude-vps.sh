@@ -652,20 +652,25 @@ step_proxy_env() {
   fi
 }
 
-# ~/.docker/config.json に足すプロキシの設定（コンテナと docker build の中に渡る）。本人が書いた noProxy は残す
+# ~/.docker/config.json に足すプロキシの設定（コンテナと docker build の中に渡る）。本人が書いた値は残す。
+# squid は HTTPS だけを通すため、httpProxy は置かない（置くと、コンテナ同士の http:// の通信も squid に向かって止まる）
 docker_proxy_filter() { # 標準入力: 今の config.json
   jq --arg mode "${EGRESS_MODE}" --arg url "http://${PROXY_ADDR}:${PROXY_PORT}" --arg no "localhost,127.0.0.1,::1,${PROXY_ADDR}" '
-    if $mode == "allowlist" then .proxies.default |= ({noProxy: $no} + . + {httpProxy: $url, httpsProxy: $url})
-    elif .proxies.default.httpsProxy? == $url then del(.proxies.default)
+    if $mode == "allowlist" then .proxies.default |= ({noProxy: $no} + . + {httpsProxy: $url})
+    elif .proxies.default.httpsProxy? == $url then del(.proxies.default.httpsProxy) | if .proxies.default.noProxy == $no then del(.proxies.default.noProxy) else . end
     else . end'
 }
 
 set_docker_proxy() { # <名前>
-  local old new
+  local old new tmp
+  tmp="$(mktemp)"
+  # 本人のプロセスが出力を開いたままでも待たないように、パイプではなくファイルで受ける
   # shellcheck disable=SC2016
-  old="$(sh_as_user "$1" 'if [ -s "$HOME/.docker/config.json" ]; then cat "$HOME/.docker/config.json"; else echo "{}"; fi' </dev/null)" \
+  sh_as_user "$1" 'if [ -s "$HOME/.docker/config.json" ]; then head -c 1048576 "$HOME/.docker/config.json"; else echo "{}"; fi' </dev/null > "${tmp}" \
+    && old="$(cat "${tmp}")" \
     && new="$(docker_proxy_filter <<< "${old}" 2>/dev/null)" \
-    || { warn "$1 の ~/.docker/config.json を読めないため、コンテナのプロキシを設定していない"; return 0; }
+    || { warn "$1 の ~/.docker/config.json を読めないため、コンテナのプロキシを設定していない"; rm -f "${tmp}"; return 0; }
+  rm -f "${tmp}"
   [ "$(jq -S . <<< "${old}")" != "$(jq -S . <<< "${new}")" ] || return 0
   # shellcheck disable=SC2016
   sh_as_user "$1" 'mkdir -p "$HOME/.docker" && cat > "$HOME/.docker/config.json.claude-vps" && mv -f "$HOME/.docker/config.json.claude-vps" "$HOME/.docker/config.json"' <<< "${new}" \
@@ -867,10 +872,11 @@ save_user() { # <名前> <大きさ> <状態>
 }
 
 # 利用者の systemd に届く環境でコマンドを実行する
+# 本人が FIFO などを置いて root の処理を止められないように、as_user と sh_as_user は時間で打ち切る
 as_user() {
   local name="$1" uid; shift
   uid="$(id -u "${name}")"
-  setsid --wait runuser -u "${name}" -- env -C "$(getent passwd "${name}" | cut -d: -f6)" HOME="$(getent passwd "${name}" | cut -d: -f6)" \
+  timeout -k 5 120 setsid --wait runuser -u "${name}" -- env -C "$(getent passwd "${name}" | cut -d: -f6)" HOME="$(getent passwd "${name}" | cut -d: -f6)" \
     XDG_RUNTIME_DIR="/run/user/${uid}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" PATH=/usr/bin:/usr/sbin:/bin:/sbin "$@"
 }
 
@@ -891,7 +897,7 @@ count_keys() { { ssh-keygen -l -f /dev/stdin 2>/dev/null || true; } | wc -l; }
 
 # 本人の権限で sh のスクリプトを実行する。ホームの中は本人がリンクに置き換えられるため、root では書かない
 sh_as_user() { # <名前> <スクリプト>
-  setsid --wait runuser -u "$1" -- env HOME="$(getent passwd "$1" | cut -d: -f6)" sh -c "umask 077; $2"
+  timeout -k 5 30 setsid --wait runuser -u "$1" -- env HOME="$(getent passwd "$1" | cut -d: -f6)" sh -c "umask 077; $2"
 }
 
 load_installed_config() {
@@ -1094,15 +1100,22 @@ probe() { # <proxy|direct> <URL>
   setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups env -i PATH=/usr/bin:/bin curl "${args[@]}" "$2" 2>/dev/null || true
 }
 
-# 開発者の UID で、AF_SMC（43）のソケットから直接つなぐ。つながれば 0
+# 開発者の UID で、AF_SMC（43）のソケットから直接つなぐ。結果を connected、rejected、unavailable、error で出す
 smc_probe() {
   local ip
   ip="$(getent ahostsv4 api.anthropic.com | awk 'NR==1 {print $1}')"
-  setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups python3 -I -c '
-import socket, sys
-s = socket.socket(43, socket.SOCK_STREAM, 0)
-s.settimeout(10)
-s.connect((sys.argv[1], 443))' "${ip}" 2>/dev/null
+  # Python の socket.connect は AF_SMC のアドレスを扱えないため、libc を直接呼ぶ
+  timeout 20 setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups python3 -I -c '
+import ctypes, errno, socket, struct, sys
+addr = struct.pack("=H", socket.AF_INET) + struct.pack("!H4s8x", 443, socket.inet_aton(sys.argv[1]))
+libc = ctypes.CDLL(None, use_errno=True)
+fd = libc.socket(43, socket.SOCK_STREAM, 0)
+if fd < 0:
+    print("unavailable")
+elif libc.connect(fd, addr, len(addr)) == 0:
+    print("connected")
+else:
+    print("rejected" if ctypes.get_errno() == errno.EHOSTUNREACH else "error")' "${ip}" 2>/dev/null || echo error
 }
 
 cmd_check() {
@@ -1147,7 +1160,11 @@ cmd_check() {
     if setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups timeout 20 getent ahosts example.com >/dev/null 2>&1; then
       ng "開発者が外の名前を引ける（DNS で外へ送れる）"
     else ok "開発者が外の名前を引けない"; fi
-    if smc_probe; then ng "開発者が AF_SMC のソケットで外へつなげる（外向きの制限を避けられる）"; else ok "開発者が AF_SMC のソケットで外へつなげない"; fi
+    case "$(smc_probe)" in
+      rejected|unavailable) ok "開発者が AF_SMC のソケットで外へつなげない" ;;
+      connected) ng "開発者が AF_SMC のソケットで外へつなげる（外向きの制限を避けられる）" ;;
+      *) ng "AF_SMC のソケットの制限を確かめられない" ;;
+    esac
     expect "systemd-resolved が止まっている" "masked/inactive" "$(systemctl is-enabled systemd-resolved.service 2>/dev/null)/$(systemctl is-active systemd-resolved.service 2>/dev/null)"
   else
     r="$(probe direct https://api.anthropic.com/)"
