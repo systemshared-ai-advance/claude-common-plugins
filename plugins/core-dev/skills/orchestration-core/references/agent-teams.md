@@ -37,7 +37,7 @@ Agent Teams（環境変数 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`）を使う�
 チームメイトは自分の作業単位のオーケストレーターである。メインセッションと同じ規則（CLAUDE.md「メインセッションの役割」と orchestration-core）を、自分の作業単位に限って適用する。
 
 1. どの作業をサブエージェントに委譲し、どの作業を自分で行うかは、作業に応じて判断する。委譲するときは、モデルは routing.md、委譲文は6要素と雛形に従う。
-2. 自分の作業単位のレビューは自分が持つ。実装者と別のモデルに委譲する（verification.md「モデル分離レビュー」）: Codex が使える場合は Codex（`/codex-brief-review` または `codex:codex-rescue`。モデル・effort の扱いは routing.md の Codex ゲート）を既定とし、使えない場合・リミット時は `core-dev:code-reviewer`。フォアグラウンドで実行し、Codex のレビューはチーム全体で同時に1件ずつにする。
+2. レビューの時期は verification.md「モデル分離レビュー」に従う。自分の作業単位で PR を作る（PR を使わない場合は push する）ときは、その前に自分がまとめてレビューに出す。リードが複数の作業単位をまとめて PR にするときは、リードがまとめてレビューに出し、チームメイトは出さない。レビューは実装者と別のモデルに委譲する: Codex が使える場合は Codex（`/codex-brief-review` または `codex:codex-rescue`。モデル・effort の扱いは routing.md の Codex ゲート）を既定とし、使えない場合・リミット時は `core-dev:code-reviewer`。フォアグラウンドで実行し、Codex のレビューはチーム全体で同時に1件ずつにする。
 3. メインセッションとの違いは次の3点だけ。
    - チームメイトを起動しない。
    - サブエージェントの Agent 呼び出しに `name` を付けない。
