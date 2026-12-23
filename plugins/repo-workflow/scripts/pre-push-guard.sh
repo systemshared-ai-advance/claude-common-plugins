@@ -62,6 +62,8 @@
 #   - gh pr merge(--auto、--admin などのオプションによらない)。
 #   - gh api の pulls/<n>/merge へのリクエストで、メソッドが GET 以外のもの(-X / --method の指定、または
 #     -f / -F / --field / --raw-field / --input があり既定のメソッドが POST になるもの)。
+#   - gh api の pulls/<n>/ccr/auto_merge(クラウドのセッションのプロキシが持つ auto-merge の経路)へのリクエストで、
+#     メソッドが GET と DELETE 以外のもの。
 #   - gh api の repos/<owner>/<repo>/merges(ブランチを base へ直接マージする API)。メソッドによらない。
 #   - gh api graphql で、引数に mergePullRequest、enablePullRequestAutoMerge、mergeBranch を含むもの。
 #   - gh pr update-branch と、gh api の pulls/<n>/update-branch へのメソッドが GET 以外のリクエスト
@@ -333,6 +335,8 @@ parse_gh() {
       continue
     fi
     kv=""
+    # -i(--include)は値を取らないため、後ろのオプションとまとめて書ける(-iXPUT、-iX PUT)。取り除いて判定する。
+    while [[ "$arg" == -i?* ]]; do arg="-${arg#-i}"; done
     case "$arg" in
       -X|--method) skip=method ;;
       -X?*) method="${arg#-X}" ;;
@@ -363,7 +367,7 @@ parse_gh() {
     return
   fi
   ep="${ep%%[?#]*}"
-  ep="${ep%/}"
+  while [[ "$ep" == */ ]]; do ep="${ep%/}"; done
   if [[ "$ep" =~ (^|/)repos/[^/]+/[^/]+/merges$ ]]; then
     deny "$MERGE_REASON"; return
   fi
@@ -375,6 +379,13 @@ parse_gh() {
     [Gg][Ee][Tt]) return 0 ;;
   esac
   if [[ "$ep" =~ (^|/)repos/[^/]+/[^/]+/pulls/[^/]+/merge$ ]]; then
+    deny "$MERGE_REASON"; return
+  fi
+  if [[ "$ep" =~ (^|/)pulls/[^/]+/ccr/auto_merge$ ]]; then
+    # DELETE は auto-merge を外すだけなので許可する。
+    case "$method" in
+      [Dd][Ee][Ll][Ee][Tt][Ee]) return 0 ;;
+    esac
     deny "$MERGE_REASON"; return
   fi
   if [[ "$ep" =~ (^|/)repos/[^/]+/[^/]+/pulls/[^/]+/update-branch$ ]]; then

@@ -43,7 +43,12 @@ run_raw() {
   judge "$expect" "$rc" "$out" "$label"
 }
 
-for tool in mcp__github__push_files mcp__github__create_or_update_file mcp__github__delete_file; do
+# GitHub のサーバーの名前は、組み込みの github のほか、プラグイン、コネクター、手元の設定で変わる。
+FILE_TOOLS="mcp__github__push_files mcp__github__create_or_update_file mcp__github__delete_file
+  mcp__plugin_engineering_github__push_files mcp__claude_ai_GitHub__create_or_update_file mcp__my-gh__delete_file mcp__a__b__push_files"
+MERGE_TOOLS="mcp__github__merge_pull_request mcp__github__enable_pr_auto_merge mcp__github__update_pull_request_branch
+  mcp__plugin_engineering_github__merge_pull_request mcp__claude_ai_GitHub__enable_pr_auto_merge mcp__my-gh__update_pull_request_branch"
+for tool in $FILE_TOOLS; do
   for b in main develop refs/heads/main refs/heads/develop heads/develop claude/active-work refs/heads/claude/active-work; do
     run_case deny "$tool" "{\"owner\":\"o\",\"repo\":\"r\",\"branch\":\"$b\",\"path\":\"a\",\"message\":\"m\"}"
   done
@@ -57,7 +62,22 @@ for tool in mcp__github__push_files mcp__github__create_or_update_file mcp__gith
 done
 # Windows の jq.exe は CRLF で出力する（branch の値の末尾の CR を除いて比べる）。
 run_raw deny  '{"tool_name":"mcp__github__push_files","tool_input":{"branch":"main\r"}}' 'branch with CR'
+# PR のマージ、auto-merge の有効化、PR のブランチの更新は、引数によらず拒否する。
+for tool in $MERGE_TOOLS; do
+  run_case deny "$tool" '{"owner":"o","repo":"r","pullNumber":7}'
+  run_case deny "$tool" '{}'
+done
+# github のほかのサーバーのファイルのツールは、owner と repo があるときだけ GitHub とみなす。
+run_case allow mcp__filesystem__delete_file '{"path":"/tmp/a"}'
+run_case allow mcp__other__push_files '{"files":[]}'
+run_case allow mcp__other__delete_file '{"repo":"r","path":"a"}'
+run_case deny  mcp__github__delete_file '{"path":"a"}'
 # 対象外のツールは見ない。
+run_case allow mcp__github__pull_request_read '{"owner":"o","repo":"r","pullNumber":7,"method":"get"}'
+run_case allow mcp__github__update_pull_request '{"owner":"o","repo":"r","pullNumber":7,"draft":false}'
+run_case allow mcp__github__create_pull_request '{"owner":"o","repo":"r","head":"develop","base":"main"}'
+run_case allow merge_pull_request '{"owner":"o","repo":"r","pullNumber":7}'
+run_case allow mcp__github__merge_pull_request_status '{"owner":"o","repo":"r"}'
 run_case allow mcp__github__create_branch '{"owner":"o","repo":"r","branch":"main","from_branch":"develop"}'
 run_case allow Bash '{"command":"git push origin claude/1-x"}'
 # 判定できないときは許可する（fail-open）。
@@ -66,13 +86,14 @@ run_raw allow 'not json' 'invalid json'
 run_raw allow '{"tool_name":"mcp__github__push_files","tool_input":{"branch":"main"}}' 'jq missing' "/nonexistent"
 
 # プラグインの hooks/hooks.json が、PreToolUse で 2 つのガードを登録していることを確かめる。
-# マージ、auto-merge、PR のブランチの更新の GitHub MCP ツールは、consumer の settings.json の permissions.deny で
-# 拒否する（プラグインは permissions を持てない。README の「consumer の設定」）。
+# マージ、auto-merge、PR のブランチの更新の GitHub MCP ツールは、consumer の settings.json の permissions.deny と
+# このフックの両方で拒否する。
 HOOKS="$(cd "$(dirname "$0")/.." && pwd)/hooks/hooks.json"
 # hook_registered <matcher に一致するツール名> <コマンドの末尾>
 hook_registered() {
   jq -e --arg tool "$1" --arg cmd "$2" '
-    [.hooks.PreToolUse[]? | select(.matcher as $m | $tool | test("^(" + $m + ")$"))
+    # Claude Code は、英数字、_、- 、| などのほかの文字を含む matcher を、固定しない正規表現として比べる
+    [.hooks.PreToolUse[]? | select(.matcher as $m | if ($m | test("^[A-Za-z0-9_|, -]*$")) then ($m | split("|") | index($tool) != null) else ($tool | test($m)) end)
       | .hooks[]? | select(.type == "command" and (.command | endswith($cmd))
         and (.command | startswith("\"${CLAUDE_PLUGIN_ROOT}\"/scripts/")))]
     | length == 1' "$HOOKS" >/dev/null 2>&1
@@ -84,7 +105,7 @@ for tool in Bash; do
     FAIL=$((FAIL + 1)); echo "FAIL [hooks.json に $tool の pre-push-guard がない]"
   fi
 done
-for tool in mcp__github__push_files mcp__github__create_or_update_file mcp__github__delete_file; do
+for tool in $FILE_TOOLS $MERGE_TOOLS; do
   if hook_registered "$tool" '/scripts/mcp-branch-guard.sh'; then
     PASS=$((PASS + 1)); echo "PASS [hooks.json] mcp-branch-guard for $tool"
   else
@@ -92,11 +113,13 @@ for tool in mcp__github__push_files mcp__github__create_or_update_file mcp__gith
   fi
 done
 # 対象外のツールに mcp-branch-guard を登録しない。
-if ! hook_registered mcp__github__create_branch '/scripts/mcp-branch-guard.sh'; then
-  PASS=$((PASS + 1)); echo "PASS [hooks.json] mcp-branch-guard not for create_branch"
-else
-  FAIL=$((FAIL + 1)); echo "FAIL [hooks.json が create_branch に mcp-branch-guard を登録している]"
-fi
+for tool in mcp__github__create_branch mcp__github__merge_pull_request_status mcp__github__update_pull_request push_files; do
+  if ! hook_registered "$tool" '/scripts/mcp-branch-guard.sh'; then
+    PASS=$((PASS + 1)); echo "PASS [hooks.json] mcp-branch-guard not for $tool"
+  else
+    FAIL=$((FAIL + 1)); echo "FAIL [hooks.json が $tool に mcp-branch-guard を登録している]"
+  fi
+done
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

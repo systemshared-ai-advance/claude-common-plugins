@@ -310,11 +310,13 @@ git -C "$d/plugin.git" show <plugin_sha>:plugins/repo-workflow/scripts/pickup.sh
 
 ### フック
 
-`hooks/hooks.json` は、`pre-push-guard.sh`（matcher `Bash`）と `mcp-branch-guard.sh`（matcher `mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file`）を `"${CLAUDE_PLUGIN_ROOT}"/scripts/...` で登録する。
+`hooks/hooks.json` は、`pre-push-guard.sh`（matcher `Bash`）と `mcp-branch-guard.sh`（matcher `^mcp__.+__(push_files|create_or_update_file|delete_file|merge_pull_request|enable_pr_auto_merge|update_pull_request_branch)$`）を `"${CLAUDE_PLUGIN_ROOT}"/scripts/...` で登録する。
 
 #8 D2-B（D4 で基準を改めた）により、consumer は、プラグインのフックが新しい無人のクラウドセッションで最初のツール呼び出しから動くと確かめるまで、自分の `.claude/hooks/` のガードの写しを `.claude/settings.json` から呼び続ける。その間は、プラグインを有効にしたセッションで同じガードが 2 回動く。2 つは同じ操作を拒否するため、重複してもよい。
 
-プラグインは `permissions` を持てない。`mcp__github__merge_pull_request`、`mcp__github__enable_pr_auto_merge`、`mcp__github__update_pull_request_branch` の拒否は、consumer の `.claude/settings.json` の `permissions.deny` に残す。
+`mcp-branch-guard.sh` は、GitHub MCP による `main`・`develop`・`claude/active-work` へのファイルの書き込みと、PR のマージ、auto-merge の有効化、PR のブランチの更新を拒否する。GitHub のサーバーの名前はプラグインやコネクターで変わるため、ツール名の末尾で判定する。マージ、auto-merge、ブランチの更新のツールは、どのサーバーのものも拒否する。ファイルのツールは、`github` のほかのサーバーでは、引数に `owner` と `repo` があるときだけ判定する。matcher とスクリプトの両方が対象を決めるので、写しを持つ consumer は、`plugin_sha` を上げる PR で、写しと `.claude/settings.json` の matcher を一緒に上の形へ変える。
+
+プラグインは `permissions` を持てない。PR のマージ、auto-merge の有効化、PR のブランチの更新の拒否は、consumer の `.claude/settings.json` の `permissions.deny` にも残す。`mcp__*__merge_pull_request`、`mcp__*__enable_pr_auto_merge`、`mcp__*__update_pull_request_branch` の形で書くと、ほかの名前の GitHub サーバーにも当たる。
 
 ## 開発 VPS
 
