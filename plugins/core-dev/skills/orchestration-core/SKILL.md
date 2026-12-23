@@ -5,7 +5,7 @@ description: 複数ステップ（3ステップ以上または複数ファイル
 
 # オーケストレーション実行手順
 
-> 注（チーム配布版）: Codex（`codex-brief-review`・`/codex:review`・`codex:codex-rescue`）は任意であり、使えない場合は実装者と別の Claude モデルでレビューする（`core-dev:code-reviewer`）。
+> 注（チーム配布版）: Codex（`codex-brief-review`・`/codex:review`・`codex:codex-rescue`）は任意であり、ユーザーが明示的に指示したときだけ使う。通常のレビューは実装者と別の Claude モデルで行う（`core-dev:code-reviewer`）。
 
 本スキル（SKILL.md と references/）がモデルルーティング・委譲の実行規律・エスカレーション・結果の検証の正である。どの作業をサブエージェントに委譲するかは、作業に応じてメインが判断する。委譲するときは、メインのモデルによらず本スキルの手順に従う。
 
@@ -20,7 +20,7 @@ description: 複数ステップ（3ステップ以上または複数ファイル
 | Web 検索・軽量な調査 | Haiku / Sonnet + WebSearch |
 | 複雑バグの根本原因調査・難解なデバッグ・アーキテクチャ横断リファクタ・特に複雑または重要な実装と調査・ライブラリ仕様の深掘り | Opus |
 | 計画立案（実装計画・設計書・PRD のドラフト） | Opus（`core-dev:planner` / `Plan` / `model: opus`）。規模が大きい計画は Fable（`model: fable`）。付随する調査は Opus / Sonnet |
-| コードレビュー・計画レビュー・レビュー観点のセカンドオピニオン | Codex（`/codex-brief-review` 経由。Luna・effort high）。routing.md の Codex ゲートを通す |
+| コードレビュー・計画レビュー・レビュー観点のセカンドオピニオン | 実装・立案と別の Claude モデル（コードは `core-dev:code-reviewer` 等。verification.md「モデル分離レビュー」）。Codex はユーザーが明示的に指示したときだけ |
 | 最重要タスクの検証とレビュー・重要な設計 | Fable（調査・実装には使わない） |
 | 10件超の同型タスク | Workflow ツール（各段は Sonnet / Opus）。ユーザーが workflow の使用を明示した場合に使い、明示がなければ概算コストを示して確認する。異種のタスクは件数によらず Agent の並列起動 |
 | 作業中にチームメイト同士の連絡が必要な作業 | Agent Teams（判定は routing.md、手順は `references/agent-teams.md`） |
@@ -28,7 +28,7 @@ description: 複数ステップ（3ステップ以上または複数ファイル
 - `model` を省略したときのモデルは、エージェント定義の `model` → 環境変数 `CLAUDE_CODE_SUBAGENT_MODEL` → メインのモデルの順で決まる。定義に model を持つエージェントはその model で動く（`core-dev:planner` は opus、`core-dev:code-reviewer` と `core-dev:security-reviewer` は sonnet）。メインと異なるモデルに割り当てるタスクでは `model`（haiku / sonnet / opus / fable）を明示する。`subagent_type: fork` はメインのモデルで動き `model` 指定が効かないため、メインのモデルに割り当ててよいタスクにだけ使う。
 - 迷ったら `references/routing.md`「Step 2: 判定基準」で判定する。それでも迷えば一段安いモデルで試す。
 - effort は指定しない（エージェント定義・環境変数・セッション設定に従う）。ユーザーが明示したレベルだけ渡す（routing.md「effort の指定」）。
-- Codex はレビュー専用（`/codex-brief-review` 経由で Luna・effort high）。依頼前に routing.md の Codex ゲートを通す。
+- Codex はユーザーが明示的に指示したときだけ、レビュー専用で使う（routing.md の Codex ゲート）。
 - Opus への委譲は1タスク単位に分け、委譲文にスコープを書く（routing.md「Opus コストガード」）。
 - 同一タスクで2回失敗したら1段上のモデルへ引き上げる（routing.md「エスカレーション」）。
 
@@ -56,7 +56,7 @@ description: 複数ステップ（3ステップ以上または複数ファイル
 委譲完了ごとに `references/verification.md` の裏取り3点セットを回す。
 
 - メインが直接行う（読み取り専用）: 差分確認（`git status` / `git diff --stat`。jj では `jj status` / `jj diff --stat`）と生成物の実在確認（`ls` / `wc -l` / 先頭数行の Read）。
-- 委譲する: 動作確認（テスト実行・ビルド・実走）は検証用サブエージェントへ。レビューは実装と別のモデルへ（Claude 実装 → Codex）。
+- 委譲する: 動作確認（テスト実行・ビルド・実走）は検証用サブエージェントへ。レビューは実装と別の Claude モデルへ。
 - Codex 返却の [CODEX-AUDIT] 判定は verification.md に従う。
 
 ## 4. トークン節約
@@ -69,8 +69,9 @@ description: 複数ステップ（3ステップ以上または複数ファイル
 
 | 用途 | 呼び先 |
 |---|---|
-| Claude 実装分のレビュー | `/codex-brief-review`（フォールバックと手動レビューは verification.md「モデル分離レビュー」） |
-| 補助レビュー（別サブエージェントによる差分レビュー。Codex レビューの代替にはしない） | Claude Code 組み込みの `/code-review` コマンド（`core-dev:code-review` スキルとは別） |
+| 実装分のレビュー | `core-dev:code-reviewer` または言語別レビュアー（verification.md「モデル分離レビュー」） |
+| Codex・ChatGPT によるレビュー（ユーザーが明示的に指示したときだけ） | `/codex-brief-review` |
+| 補助レビュー（別サブエージェントによる差分レビュー） | Claude Code 組み込みの `/code-review` コマンド（`core-dev:code-review` スキルとは別） |
 | セキュリティ観点の差分レビュー | `/security-review`（組み込み）または `core-dev:security-reviewer` |
 
 ## Origin

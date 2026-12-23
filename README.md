@@ -40,7 +40,7 @@
 | `core-dev:config-sync` | HOME（`~/.claude`）・training-project-skills・claude-common-plugins の 3 拠点で CLAUDE.md / rules / skills / commands を同期し、差分を検査する |
 | `core-dev:coding-standards` | 命名、ファイル分割、エラー処理、入力検証など、コードを書く側の品質規約 |
 | `core-dev:git-workflow` | コミットメッセージと PR の作法、サブエージェント並列実行中の git 操作規律 |
-| `core-dev:orchestration-core` | サブエージェントへの委譲・モデル選択・委譲プロンプト雛形・受入判定と検証の手順。`templates/CLAUDE.md` が参照する。Codex は任意で、ない場合は本スキル記載のフォールバックを使う |
+| `core-dev:orchestration-core` | サブエージェントへの委譲・モデル選択・委譲プロンプト雛形・受入判定と検証の手順。`templates/CLAUDE.md` が参照する。Codex はユーザーが明示的に指示したときだけ使う |
 | `core-dev:security-check` | コミット前のセキュリティ点検（認証・認可・入力検証・DB クエリ・秘密情報の扱い） |
 | `core-dev:tdd-testing` | RED-GREEN-REFACTOR の TDD サイクルとカバレッジ基準に沿ってテストを書く |
 | `core-dev:test-run-discipline` | テスト実行と結果報告の作法。実行は同梱の `run-tests.sh` 経由に統一する |
@@ -111,7 +111,7 @@
 
 | Agent | Model | 用途 |
 | --- | --- | --- |
-| `core-dev:code-reviewer` | sonnet | コード変更後・共有ブランチへのコミット前・PR マージ前に、深刻度順のレビュー結果を返す |
+| `core-dev:code-reviewer` | sonnet | PR の作成前（PR を使わない場合は push 前）に、それまでの変更をまとめてレビューし、深刻度順の結果を返す |
 | `core-dev:security-reviewer` | sonnet | 認証・認可・入力・DB・ファイル操作・暗号・決済に触れる変更の脆弱性レビュー |
 | `core-dev:planner` | opus | 複数ファイルにまたがる機能実装やリファクタの実装計画（フェーズ、スコープ、リスク、テスト戦略）を立てる |
 | `java-dev:java-reviewer` | sonnet | Java / Spring Boot の変更（コントローラ、サービス、リポジトリ、DTO、テスト、ビルドファイル）のレビュー |

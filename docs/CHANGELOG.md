@@ -4,10 +4,15 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
-## [0.1.31] - 2026-12-23
+## [0.1.32] - 2026-12-23
 
 ### 修正
-- repo-workflow プラグイン: ガードのフックの対象を広げた（repo-workflow 0.2.8）。`mcp-branch-guard.sh` は、GitHub MCP による PR のマージ、auto-merge の有効化、PR のブランチの更新も拒否し、サーバーの名前が `github` のほかのとき（プラグイン、コネクター）も判定する。`pre-push-guard.sh` は、`gh api` の `pulls/<n>/ccr/auto_merge` による auto-merge の有効化と、`-i` とまとめて書いたメソッドの指定（`-iXPUT`）を判定する。consumer は `plugin_sha` を上げる PR で、写しと `.claude/settings.json` の matcher を一緒に変える（README の「フック」）
+- repo-workflow プラグイン: ガードのフックの対象を広げた（repo-workflow 0.2.9）。`mcp-branch-guard.sh` は、GitHub MCP による PR のマージ、auto-merge の有効化、PR のブランチの更新も拒否し、サーバーの名前が `github` のほかのとき（プラグイン、コネクター）も判定する。`pre-push-guard.sh` は、`gh api` の `pulls/<n>/ccr/auto_merge` による auto-merge の有効化と、`-i` とまとめて書いたメソッドの指定（`-iXPUT`）を判定する。consumer は `plugin_sha` を上げる PR で、写しと `.claude/settings.json` の matcher を一緒に変える（README の「フック」）
+
+## [0.1.31] - 2026-12-23
+
+### 変更
+- templates/CLAUDE.md、core-dev、repo-workflow プラグイン: Codex によるレビューを、ユーザーが明示的に指示したときだけにした。既定のレビュアーは、実装や立案と別の Claude モデルである（core-dev 0.2.12、repo-workflow 0.2.8）
 
 ## [0.1.30] - 2026-12-22
 
@@ -15,6 +20,16 @@
 - 開発 VPS の共通セットアップを足した（`vps/`）。`claude-vps.sh` は、Ubuntu 24.04 / 26.04 のホストの設定（SSH、ファイアウォール、外向き通信の許可リスト、資源の上限、Claude Code の managed settings）、開発者の追加と停止、状態の検査、クローンごとのプラグインの導入（`repo-setup`）を行う。設計書と手順書は `vps/docs/`
 
 プラグインの内容と版は変えていない。0.1.29 は #60 で使う。
+
+## [0.1.29] - 2026-12-22
+
+### 変更
+- templates/CLAUDE.md、core-dev、java-dev、python-dev、web-dev プラグイン: 別のモデルによるレビューの時期を、PR の作成前（PR を使わない場合は push 前）にまとめて 1 回にした。編集やコミットのたびのレビューを求める記述を消した。マージ前のレビューを定めるリポジトリの規則は、そのまま効く。
+- templates/CLAUDE.md: 「調査と再利用」を求める範囲を、すべての新規実装から、コードベースにないユーティリティ、ライブラリ相当のもの、部品を新しく作るときに限った。
+- core-dev プラグイン: config-sync の `cp` と意味編集を、毎回サブエージェントに委譲する指示を消した。
+
+### 修正
+- docs プラグイン: cognitive-rhythm-writing の点検手順の番号と、残してよい形の数の誤りを直した。
 
 ## [0.1.28] - 2026-12-22
 

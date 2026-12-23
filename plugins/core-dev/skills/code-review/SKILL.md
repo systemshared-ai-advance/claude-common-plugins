@@ -1,19 +1,19 @@
 ---
 name: code-review
-description: コードを書いた／変更した直後、共有ブランチへのコミット前や PR マージ前、「レビューして」「この変更を確認して」と言われた時、指摘の深刻度や承認可否を判断する時に使用する。セキュリティ観点のみの点検には使用不可 — `core-dev:security-check` を使用すること。コードを書く側の規約判断にも使用不可 — `core-dev:coding-standards` を使用すること。
+description: PR の作成前（PR を使わない場合は push 前）、「レビューして」「この変更を確認して」と言われた時、指摘の深刻度や承認可否を判断する時に使用する。セキュリティ観点のみの点検には使用不可 — `core-dev:security-check` を使用すること。コードを書く側の規約判断にも使用不可 — `core-dev:coding-standards` を使用すること。
 ---
 
 # コードレビュー
 
-## レビューの必須トリガー
+## レビューの時期
 
-- コードを書いた・変更した直後
-- 共有ブランチへのコミット前 / PR マージ前
-- セキュリティ関連（認証・決済・ユーザーデータ）やアーキテクチャ変更時
+- PR の作成前（PR を使わない場合は push 前）に、それまでの変更をまとめて行う。編集やコミットのたびには行わない。
+- セキュリティ関連（認証・決済・ユーザーデータ）やアーキテクチャの変更も、このレビューで重点的に確認する。
+- リポジトリの規則がマージ前のレビューを定めているときは、それにも従う。
 
 ## 実装者とレビュアーの分離
 
-実装したモデルとは別のモデル（または Codex）にレビューさせる。実装したモデルと同じモデルの別インスタンスによるレビューは、独立したレビューとして扱わない。
+実装したモデルとは別のモデル（ユーザーが明示的に指示したときは Codex）にレビューさせる。実装したモデルと同じモデルの別インスタンスによるレビューは、独立したレビューとして扱わない。
 
 ## 深刻度レベル
 
@@ -60,6 +60,6 @@ description: コードを書いた／変更した直後、共有ブランチへ�
 Before requesting review, ensure:
 
 - All automated checks (CI/CD) are passing (when CI runs on the PR). CI status values: `PASS`, `FAILED`, `UNKNOWN` (could not confirm), `NOT_CONFIGURED` (CI does not run on this PR). Only `PASS` counts as passing
-- If CI does not run on the PR (the repository runs CI only after merge), the author gives the reviewer the local test results for the head commit under review (in the PR body or in the review request), and the reviewer records CI as `NOT_CONFIGURED`. The independent review result is added to the PR after the review; it is not required before the first independent review
+- If the PR does not exist yet, or CI does not run on the PR (the repository runs CI only after merge), the author gives the reviewer the local test results for the head commit under review (in the PR body or in the review request), and the reviewer records CI as `NOT_CONFIGURED` (`UNKNOWN` when CI will run once the PR is created). The independent review result is added to the PR after the review; it is not required before the first independent review
 - Merge conflicts are resolved
 - Branch is up to date with target branch
