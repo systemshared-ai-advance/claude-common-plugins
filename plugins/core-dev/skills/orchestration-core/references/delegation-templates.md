@@ -79,7 +79,7 @@ Files you must NOT touch: src/api/orders.ts
 
 ## 雛形3: Codex 委譲
 
-`subagent_type: codex:codex-rescue` 向け。タスク本文も英語で書く。回してよいタスクは routing.md の Codex ゲートに従う。
+`subagent_type: codex:codex-rescue` 向け。ユーザーが Codex の使用を明示的に指示したときだけ使う。タスク本文も英語で書く。回してよいタスクは routing.md の Codex ゲートに従う。
 
 `codex:codex-rescue` は既定で書き込み可能に実行され、モデルと effort も `~/.codex/config.toml` の既定になる。このため、タスク本文の冒頭に「Read-only review. Do not modify any file. Use reasoning effort high.」のような行を置く。Luna・effort high を保証したい場合は `/codex-brief-review` を使う（routing.md の Codex ゲート）。
 
@@ -104,7 +104,7 @@ Then, in a "Deviations" subsection, list any work you performed that was NOT exp
 
 ## 雛形4: レビュー委譲（モデル分離）
 
-実装とレビューのモデルを分ける。レビュアーの選択と Codex 不可時のフォールバックは verification.md「モデル分離レビュー」に従う。
+実装とレビューのモデルを分ける。レビュアーの選択は verification.md「モデル分離レビュー」に従う。
 
 レビュー雛形:
 
@@ -127,7 +127,7 @@ Review focus: session fixation, token leakage, information disclosure via error 
 
 ## 雛形5: 計画立案委譲
 
-`core-dev:planner` / `Plan` / `claude`（`model: opus`、計画規模が大きい場合は `model: fable`）向け。特に重要な計画はドラフト後に雛形3で Codex に**レビュー**を委譲する（計画のドラフト自体は Opus / Fable / core-dev:planner が書く）。メインは計画を書かない: 要件を整理して本雛形で委譲し、返却された計画を採否判断して確定する。
+`core-dev:planner` / `Plan` / `claude`（`model: opus`、計画規模が大きい場合は `model: fable`）向け。特に重要な計画はドラフト後に雛形4で、立案と別の Claude モデルに**レビュー**を委譲する（計画のドラフト自体は Opus / Fable / core-dev:planner が書く）。メインは計画を書かない: 要件を整理して本雛形で委譲し、返却された計画を採否判断して確定する。
 
 ```
 [NO RE-DELEGATION] Execute this task directly yourself using your own Read/Write/Edit/Bash tools. Delegating to other agents or external CLIs (e.g., Codex) is prohibited.
@@ -142,7 +142,7 @@ Return format: a step-by-step plan with (1) ordered tasks, (2) files to create/m
 
 ## 雛形6: 検証（動作確認）委譲
 
-機械的なテスト実行・ビルド・ログ収集は `claude`（`model: haiku` / `sonnet`）向け。検証（テスト実行・動作確認）は Claude 系（Haiku/Sonnet）が実施する。重要成果物は加えて雛形3で Codex にレビューを委譲する。テスト実行は `${CLAUDE_PLUGIN_ROOT}/skills/test-run-discipline/scripts/run-tests.sh` 経由で行わせ、返却は成功時 `PASS | <要約> | log: <path>` の1行、失敗時は失敗テスト名・エラー・該当箇所（file:line）・終了コード・ログパスのみとする。
+機械的なテスト実行・ビルド・ログ収集は `claude`（`model: haiku` / `sonnet`）向け。検証（テスト実行・動作確認）は Claude 系（Haiku/Sonnet）が実施する。重要成果物は加えて雛形4で、実装と別の Claude モデルにレビューを委譲する。テスト実行は `${CLAUDE_PLUGIN_ROOT}/skills/test-run-discipline/scripts/run-tests.sh` 経由で行わせ、返却は成功時 `PASS | <要約> | log: <path>` の1行、失敗時は失敗テスト名・エラー・該当箇所（file:line）・終了コード・ログパスのみとする。
 
 ```
 [NO RE-DELEGATION] Execute this task directly yourself using your own Read/Write/Edit/Bash tools. Delegating to other agents or external CLIs (e.g., Codex) is prohibited.
@@ -160,7 +160,7 @@ Return format: for each command, report the exact command, its exit code, and a 
 Agent ツールに `name` と `model`（選択は routing.md「チーム or サブエージェント」）を渡して起動する（agent-teams.md）。`name` と `isolation` は併用しない。`[NO RE-DELEGATION]` は入れない（チームメイトは自分の作業単位のオーケストレーターで、サブエージェントへ委譲する）。チームメイトを起動できない環境での扱いは agent-teams.md「リードの手順」1 に従う。
 
 ```
-[TEAMMATE] You are a teammate in an agent team and the orchestrator of the work unit below. Apply the main-session rules (CLAUDE.md "メインセッションの役割" and the orchestration-core skill) to your unit: decide which work to delegate to subagents and which to do yourself; when you delegate, follow the routing rules and delegation templates. You own the model-separated review of your unit (if Codex is available, Codex via /codex-brief-review or codex:codex-rescue first; otherwise, or on Codex failure, core-dev:code-reviewer; a brief sent to codex:codex-rescue starts by requesting a read-only review with no file changes at reasoning effort high, because that agent is write-capable by default; write delegation prompts and review briefs in English), run in the foreground, one Codex review at a time across the team. Differences from the lead: never spawn teammates; never pass `name` to Agent calls; you cannot run subagents in the background, so wait for each Agent call to return before continuing; report to the lead.
+[TEAMMATE] You are a teammate in an agent team and the orchestrator of the work unit below. Apply the main-session rules (CLAUDE.md "メインセッションの役割" and the orchestration-core skill) to your unit: decide which work to delegate to subagents and which to do yourself; when you delegate, follow the routing rules and delegation templates. You own the model-separated review of your unit (core-dev:code-reviewer or a language-specific reviewer, on a Claude model other than the one that implemented the change; do not use Codex unless the lead passes on an explicit user instruction to use it; write delegation prompts and review briefs in English), run in the foreground. Differences from the lead: never spawn teammates; never pass `name` to Agent calls; you cannot run subagents in the background, so wait for each Agent call to return before continuing; report to the lead.
 [PLAIN PROSE] Remove all mannered prose: say what you mean; when a literal phrase is available, use it.
 
 Work unit: <task, in 1-3 sentences>
