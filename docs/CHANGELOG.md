@@ -4,6 +4,11 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.31] - 2026-12-23
+
+### 修正
+- repo-workflow プラグイン: ガードのフックの対象を広げた（repo-workflow 0.2.8）。`mcp-branch-guard.sh` は、GitHub MCP による PR のマージ、auto-merge の有効化、PR のブランチの更新も拒否し、サーバーの名前が `github` のほかのとき（プラグイン、コネクター）も判定する。`pre-push-guard.sh` は、`gh api` の `pulls/<n>/ccr/auto_merge` による auto-merge の有効化と、`-i` とまとめて書いたメソッドの指定（`-iXPUT`）を判定する。consumer は `plugin_sha` を上げる PR で、写しと `.claude/settings.json` の matcher を一緒に変える（README の「フック」）
+
 ## [0.1.30] - 2026-12-22
 
 ### 追加

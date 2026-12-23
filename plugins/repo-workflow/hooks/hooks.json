@@ -1,5 +1,5 @@
 {
-  "description": "repo-workflow のガード: main / develop / ロックのブランチへの push と、GitHub MCP によるそれらのブランチへの書き込みを拒否する",
+  "description": "repo-workflow のガード: main / develop / ロックのブランチへの push と、GitHub MCP によるそれらのブランチへの書き込みと PR のマージを拒否する",
   "hooks": {
     "PreToolUse": [
       {
@@ -12,7 +12,7 @@
         ]
       },
       {
-        "matcher": "mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file",
+        "matcher": "^mcp__.+__(push_files|create_or_update_file|delete_file|merge_pull_request|enable_pr_auto_merge|update_pull_request_branch)$",
         "hooks": [
           {
             "type": "command",
