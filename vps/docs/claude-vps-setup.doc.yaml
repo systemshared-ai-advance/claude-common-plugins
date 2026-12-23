@@ -244,7 +244,10 @@ sections:
           rows:
             - - "SSH で入れない"
               - "さくらのコンソールから入り、`sudo claude-vps check`"
-              - "`sudo nft delete table inet claude_vps` と `sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf` の後、`sudo reboot`（22 番に戻る）"
+              - "root で `nft delete table inet claude_vps`、`rm /etc/ssh/sshd_config.d/10-claude-vps.conf`、`systemctl daemon-reload`、`systemctl restart ssh.socket ssh`"
+            - - "上の行で SSH に入れた後"
+              - "22 番で入れる（送信元の制限はない）"
+              - "再起動すると元の制限に戻るため、先に `config.env` を直して `host` を実行する"
             - - "ファイアウォールを一時的に外したい"
               - "`sudo nft list table inet claude_vps`"
               - "`sudo nft delete table inet claude_vps`（`sudo claude-vps host` か再起動で元に戻る）"

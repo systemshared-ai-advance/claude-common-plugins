@@ -572,12 +572,13 @@ CONF
   if pending net || ! systemctl is-active -q claude-vps-net.service || ! nft list table inet claude_vps >/dev/null 2>&1; then
     run systemctl restart claude-vps-net.service; applied net
   fi
-  # SSH_PORT を変えるときは、sshd が移るまで今のポートも許す（途中で止まっても入れるようにする）。step_ssh の後に消す
+  # SSH_PORT を変えるときは、sshd が移るまで今のポートも同じ条件で許す。step_ssh の後に消す。
+  # この規則はファイルに書かないため、途中で止まったときは、再起動の前に host をやり直す
   local p
   for p in $(ssh_ports || true); do
     [ "${p}" != "${SSH_PORT}" ] || continue
     CHANGED=1; mark_if_changed net
-    run nft insert rule inet claude_vps input tcp dport "${p}" ct state new accept
+    run nft insert rule inet claude_vps input tcp dport "${p}" ct state new jump ssh_in
   done
   # 規則がないときは、利用者のサービス（linger で起動時に始まるもの）を始めない
   write_file 0644 /etc/systemd/system/user@.service.d/51-claude-vps-net.conf <<'CONF'
@@ -684,22 +685,21 @@ CONF
 
 step_ssh() {
   log "SSH"
-  local u old_port conf=/etc/ssh/sshd_config.d/10-claude-vps.conf
+  local u conf=/etc/ssh/sshd_config.d/10-claude-vps.conf
   getent group "${ADMIN_GROUP}" >/dev/null || run groupadd --system "${ADMIN_GROUP}"
   for u in ${ADMIN_USERS}; do run usermod -aG "${ADMIN_GROUP}" "${u}"; done
   [ "${DRY_RUN}" = 1 ] || install -d -m 0755 /run/sshd
-  # 反映の前に受けているポートを読む。SSH_PORT を変えたときだけ ssh.socket を起動し直す
-  old_port="$(ssh_ports || true)"
   [ ! -f "${conf}" ] || cp -a "${conf}" "${WORK_DIR}/sshd.conf"
   sshd_conf | write_file 0644 "${conf}"
   mark_if_changed ssh
   if pending ssh && [ "${DRY_RUN}" = 0 ]; then
     if ! sshd -t; then
       if [ -f "${WORK_DIR}/sshd.conf" ]; then cp -a "${WORK_DIR}/sshd.conf" "${conf}"; else rm -f "${conf}"; fi
-      die "sshd の設定が正しくないため、元に戻した"
+      die "sshd の設定が正しくないため、元に戻した。直して host をやり直すまで、再起動しない"
     fi
     systemctl daemon-reload
-    if [[ " ${old_port} " != *" ${SSH_PORT} "* ]] && systemctl is-active -q ssh.socket; then systemctl restart ssh.socket; fi
+    # 今の接続は切れない。前の実行がここで止まっていても、必ず新しいポートに移る
+    if systemctl is-enabled -q ssh.socket 2>/dev/null; then systemctl restart ssh.socket; fi
     systemctl try-reload-or-restart ssh.service
     applied ssh
     log "今の接続を切らずに、別の端末から SSH で入れることを確かめる"

@@ -167,7 +167,8 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>起きたこと</th><th>見るところ</th><th>直し方</th></tr></thead>
 <tbody>
-<tr><td>SSH で入れない</td><td>さくらのコンソールから入り、<code>sudo claude-vps check</code></td><td><code>sudo nft delete table inet claude_vps</code> と <code>sudo rm /etc/ssh/sshd_config.d/10-claude-vps.conf</code> の後、<code>sudo reboot</code>（22 番に戻る）</td></tr>
+<tr><td>SSH で入れない</td><td>さくらのコンソールから入り、<code>sudo claude-vps check</code></td><td>root で <code>nft delete table inet claude_vps</code>、<code>rm /etc/ssh/sshd_config.d/10-claude-vps.conf</code>、<code>systemctl daemon-reload</code>、<code>systemctl restart ssh.socket ssh</code></td></tr>
+<tr><td>上の行で SSH に入れた後</td><td>22 番で入れる（送信元の制限はない）</td><td>再起動すると元の制限に戻るため、先に <code>config.env</code> を直して <code>host</code> を実行する</td></tr>
 <tr><td>ファイアウォールを一時的に外したい</td><td><code>sudo nft list table inet claude_vps</code></td><td><code>sudo nft delete table inet claude_vps</code>（<code>sudo claude-vps host</code> か再起動で元に戻る）</td></tr>
 <tr><td>通信が <code>403</code> で止まる</td><td><code>sudo tail /var/log/squid/access.log</code> の <code>TCP_DENIED</code> の行</td><td>要るホストなら P-21 で足す</td></tr>
 <tr><td>名前を解決できない、または通信が <code>403</code> ではない形で止まる</td><td><code>sudo journalctl -k -g &quot;claude-vps (dns|egress)&quot;</code></td><td>プロキシを使わない道具である（<code>HTTPS_PROXY</code> を読む設定にする）</td></tr>
