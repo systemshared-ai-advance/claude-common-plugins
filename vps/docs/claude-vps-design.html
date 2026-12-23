@@ -69,7 +69,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <ul>
 <li><a href="#scope">1. 位置づけ</a></li>
 <li><a href="#overview">2. 構成</a></li>
-<li><a href="#decisions">3. 決定</a><ul><li><a href="#D-01">D-01 1 人に 1 つの OS の利用者を割り当て、本人の Claude のアカウントでログインする</a></li><li><a href="#D-02">D-02 セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う</a></li><li><a href="#D-03">D-03 資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける</a></li><li><a href="#D-04">D-04 Docker は rootless だけを使う</a></li><li><a href="#D-05">D-05 外向きの通信は、ホスト名の許可リストで制限する</a></li><li><a href="#D-06">D-06 Claude Code は、署名つきの apt の配布元から、ホストに 1 つだけ入れる</a></li><li><a href="#D-07">D-07 managed settings には、弱められては困るものだけを置く</a></li><li><a href="#D-08">D-08 bypassPermissions は、既定では使えなくする</a></li><li><a href="#D-09">D-09 リポジトリのプラグインは、クローンごとに <code>repo-setup</code> で入れる</a></li><li><a href="#D-10">D-10 管理者とは別の利用者で開発する</a></li></ul></li>
+<li><a href="#decisions">3. 決定</a><ul><li><a href="#D-01">D-01 1 人に 1 つの OS の利用者を割り当て、本人の Claude のアカウントでログインする</a></li><li><a href="#D-02">D-02 セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う</a></li><li><a href="#D-03">D-03 資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける</a></li><li><a href="#D-04">D-04 Docker は rootless だけを使う</a></li><li><a href="#D-05">D-05 外向きの通信は、ホスト名の許可リストで制限する</a></li><li><a href="#D-06">D-06 Claude Code は、署名つきの apt の配布元から、ホストに 1 つだけ入れる</a></li><li><a href="#D-07">D-07 managed settings には、弱められては困るものだけを置く</a></li><li><a href="#D-08">D-08 bypassPermissions は、ホストでは使えなくする</a></li><li><a href="#D-09">D-09 リポジトリのプラグインは、クローンごとに <code>repo-setup</code> で入れる</a></li><li><a href="#D-10">D-10 管理者とは別の利用者で開発する</a></li><li><a href="#D-11">D-11 開発者の公開鍵は、root が持つファイルだけを使う</a></li></ul></li>
 <li><a href="#sizes">4. 大きさと収容数</a></li>
 <li><a href="#threats">5. 守るものと対策</a></li>
 <li><a href="#residual">6. 残るリスク</a></li>
@@ -78,7 +78,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 </nav>
 <main id="main">
 <h1>開発 VPS の共通セットアップの設計</h1>
-<p class="meta">版 0.1 ／ ステータス ドラフト ／ 日付 2026-12-22</p>
+<p class="meta">版 0.2 ／ ステータス ドラフト ／ 日付 2026-12-23</p>
 <section id="scope">
 <h2>1. 位置づけ</h2>
 <dl>
@@ -160,6 +160,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tr><td><code>claude-vps</code></td><td>ホストと開発者の設定、状態の検査</td><td><code>/usr/local/sbin/claude-vps</code></td></tr>
 <tr><td>設定</td><td>ホストの設定値（秘密値を持たない）</td><td><code>/etc/claude-vps/config.env</code></td></tr>
 <tr><td>開発者の記録</td><td>大きさと状態（有効、停止）</td><td><code>/etc/claude-vps/users/&lt;名前&gt;</code></td></tr>
+<tr><td>開発者の公開鍵</td><td>SSH で入れる鍵（root だけが書ける）</td><td><code>/etc/claude-vps/authorized_keys/&lt;名前&gt;</code></td></tr>
 <tr><td>nftables</td><td>内向きと、開発者の外向きの制限（自分のテーブルだけを使う）</td><td><code>/etc/claude-vps/nftables.nft</code>、<code>claude-vps-net.service</code></td></tr>
 <tr><td>squid</td><td>ホスト名の許可リストによる HTTPS のプロキシ</td><td><code>/etc/squid/squid.conf</code>、<code>/etc/claude-vps/allowed-domains.txt</code></td></tr>
 <tr><td>managed settings</td><td>全員に効く Claude Code の設定</td><td><code>/etc/claude-code/managed-settings.d/50-claude-vps.json</code></td></tr>
@@ -215,7 +216,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dl>
 <dt>状態</dt><dd>採用</dd>
 <dt>決定内容</dt><dd><ul><li>開発者の UID からの直接の通信と DNS を nftables で拒否し、squid を通る 443 番だけを許す（systemd-resolved は止める）</li></ul></dd>
-<dt>理由</dt><dd><ul><li>Claude Code の設定を本人が変えても、VPS の側の制限は残る</li><li>GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない</li><li>公式の文書も、利用者ごとの nftables とプロキシの組を例に示している</li><li>systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる</li></ul></dd>
+<dt>理由</dt><dd><ul><li>Claude Code の設定を本人が変えても、VPS の側の制限は残る</li><li>GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない</li><li>公式の文書も、利用者ごとの nftables とプロキシの組を例に示している</li><li>systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる</li><li>持ち主の分からない新しい接続も拒む（AF_SMC のように、カーネルが中で TCP を使うソケットは、UID の規則に当たらないため）</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>IP アドレスの一覧による制限</li><li>TLS を開けて中を見るプロキシ（全員の通信の中身を扱うことになる）</li></ul></dd>
 <dt>関連</dt><dd><ul><li><code>EGRESS_MODE=guard</code> は、社内のアドレスへの通信だけを止める弱い設定で、bypassPermissions と一緒には使えない</li></ul></dd>
 </dl>
@@ -241,13 +242,13 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 </dl>
 </section>
 <section id="D-08">
-<h3>D-08 bypassPermissions は、既定では使えなくする</h3>
+<h3>D-08 bypassPermissions は、ホストでは使えなくする</h3>
 <dl>
 <dt>状態</dt><dd>採用</dd>
-<dt>決定内容</dt><dd><ul><li><code>ALLOW_BYPASS_PERMISSIONS=no</code> を既定にし、<code>yes</code> は <code>EGRESS_MODE=allowlist</code> のときだけ受け付ける</li></ul></dd>
+<dt>決定内容</dt><dd><ul><li>managed settings で常に禁止し、許す設定を持たない</li></ul></dd>
 <dt>理由</dt><dd><ul><li>公式の文書は、コンテナか VM の中だけで使うよう求めている</li><li>ホストのログインシェルでは、自動モードが使える</li></ul></dd>
-<dt>却下した代替案</dt><dd><ul><li>既定で許す方法（OS の利用者による分離で足りるかを、所有者が決めるまで待つ）</li></ul></dd>
-<dt>関連</dt><dd><ul><li>OQ-1</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>設定で許せるようにする方法（managed settings はホストにだけ効くため、コンテナの中だけに許すことはできず、ホストで全員に許すことになる）</li></ul></dd>
+<dt>関連</dt><dd><ul><li>OQ-1、<a href="#residual">residual</a> の R-10</li></ul></dd>
 </dl>
 </section>
 <section id="D-09">
@@ -268,6 +269,16 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dt>理由</dt><dd><ul><li>管理者の通信まで止めると、直す手段がなくなる</li><li>管理者は全員のホームを読めるため、人数を少なくする</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>開発者に sudo を渡す方法</li></ul></dd>
 <dt>関連</dt><dd><ul><li><a href="#residual">residual</a> の R-4</li></ul></dd>
+</dl>
+</section>
+<section id="D-11">
+<h3>D-11 開発者の公開鍵は、root が持つファイルだけを使う</h3>
+<dl>
+<dt>状態</dt><dd>採用</dd>
+<dt>決定内容</dt><dd><ul><li>鍵を <code>/etc/claude-vps/authorized_keys/&lt;名前&gt;</code> に置き、ホームの <code>~/.ssh/authorized_keys</code> は読まない</li></ul></dd>
+<dt>理由</dt><dd><ul><li>本人の権限で動く処理（だまされた Claude を含む）が、外から入る鍵を足せない</li><li><code>user-add</code> で鍵を置き換えると、前の鍵は残らない</li></ul></dd>
+<dt>却下した代替案</dt><dd><ul><li>ホームの <code>authorized_keys</code>（<code>authorized_keys2</code> に足した鍵が、置き換えの後も残る）</li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="./claude-vps-setup.html#user-admin">claude-vps-setup#user-admin</a></li></ul></dd>
 </dl>
 </section>
 </section>
@@ -306,7 +317,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tr><td>だまされた Claude が、知らないホストへデータを送る</td><td>許可リストのプロキシ、DNS の拒否</td><td><code>check</code> の外向きの項目</td></tr>
 <tr><td>Claude が PR をマージする、<code>main</code> へ push する</td><td>マージのツールの拒否、<code>/ship</code> の無効化、<code>repo-setup</code> によるガードのフック</td><td><code>/status</code> と <code>/permissions</code> の表示</td></tr>
 <tr><td>配布元のすり替え</td><td>apt の署名の鍵の指紋の照合</td><td><code>host</code> が違いを見つけると止まる</td></tr>
-<tr><td>退職や交代の後も入れる</td><td><code>user-disable</code>（鍵を持っていてもログインできない）</td><td><code>user-list</code> の状態</td></tr>
+<tr><td>退職や交代の後も入れる</td><td>開発者は <code>user-disable</code>、管理者は <code>ADMIN_USERS</code> から外す（どちらも、鍵を持っていてもログインできない）</td><td><code>user-list</code> の状態、<code>check</code> の SSH の項目</td></tr>
 </tbody>
 </table>
 </section>
@@ -324,6 +335,9 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tr><td>R-7</td><td>カーネルの不具合があると、OS の利用者とコンテナの分離は破れる</td><td>セキュリティ更新を自動で入れ、再起動の要否を <code>check</code> で見る</td></tr>
 <tr><td>R-8</td><td>OS のサービス（snapd など）が開発者の頼みで行う通信は、開発者の UID の規則に当たらない</td><td>使わないサービスを足さない（DNS の抜け道は塞いだ）</td></tr>
 <tr><td>R-9</td><td>DNS サーバーの一覧は、セットアップの時の値を <code>/etc/resolv.conf</code> に固定する</td><td>VPS の事業者が DNS サーバーを変えたら、このファイルを直す</td></tr>
+<tr><td>R-10</td><td>開発者が自分のコンテナに入れた claude には、ホストの managed settings（bypassPermissions の禁止、マージのツールの拒否、最低の版）が効かない</td><td>技術では止められないため、使い方の決まりで扱う。資源と外向きの通信の制限は、コンテナの中にも効く</td></tr>
+<tr><td>R-11</td><td>同じ VPS の開発者は、互いのコマンドの引数を <code>ps</code> で読める</td><td>トークンや秘密の内容を、コマンドの引数に書かない</td></tr>
+<tr><td>R-12</td><td>持ち主の分からない接続を拒むため、カーネルが自分で通信する機能（WireGuard、NFS、CIFS）は外へつなげない</td><td>使うときは、<code>claude-vps.sh</code> の nftables の規則に許可を足す</td></tr>
 </tbody>
 </table>
 </section>
@@ -332,7 +346,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <table>
 <thead><tr><th>ID</th><th>決めること</th><th>推奨</th><th>決まるまでの扱い</th></tr></thead>
 <tbody>
-<tr><td>OQ-1</td><td>bypassPermissions を、専用の OS の利用者だけで許してよいか、コンテナか VM の中に限るか</td><td>コンテナの中に限る（公式の文書に合わせる）</td><td><code>ALLOW_BYPASS_PERMISSIONS=no</code></td></tr>
+<tr><td>OQ-1</td><td>開発者が自分のコンテナの中で bypassPermissions を使うことを、認めるか</td><td>認める（公式の文書に合わせる。ホームと認証の情報をコンテナに渡さないことを条件にする）</td><td>使わない（使い方の決まり）</td></tr>
 <tr><td>OQ-2</td><td>大きさ S を残すか</td><td>Claude Code を使う開発者には割り当てない</td><td>警告だけを出す</td></tr>
 <tr><td>OQ-3</td><td>VPS の大きさ（16 GB か 32 GB）</td><td>3 人までなら 16 GB、4 人からは 32 GB</td><td>スクリプトは、どちらでも動く</td></tr>
 <tr><td>OQ-4</td><td>Ubuntu の版</td><td>24.04（2029 年まで標準のサポートがあり、試験をした版である）</td><td>26.04 も受け付けるが、試験をしていない</td></tr>

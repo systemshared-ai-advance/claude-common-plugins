@@ -1,9 +1,9 @@
 schema: docsys/1
 kind: decisions
 title: "開発 VPS の共通セットアップの設計"
-version: "0.1"
+version: "0.2"
 status: "ドラフト"
-date: "2026-12-22"
+date: "2026-12-23"
 sections:
   - id: "scope"
     title: "位置づけ"
@@ -40,6 +40,9 @@ sections:
             - - "開発者の記録"
               - "大きさと状態（有効、停止）"
               - "`/etc/claude-vps/users/<名前>`"
+            - - "開発者の公開鍵"
+              - "SSH で入れる鍵（root だけが書ける）"
+              - "`/etc/claude-vps/authorized_keys/<名前>`"
             - - "nftables"
               - "内向きと、開発者の外向きの制限（自分のテーブルだけを使う）"
               - "`/etc/claude-vps/nftables.nft`、`claude-vps-net.service`"
@@ -123,6 +126,7 @@ sections:
             - "GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない"
             - "公式の文書も、利用者ごとの nftables とプロキシの組を例に示している"
             - "systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる"
+            - "持ち主の分からない新しい接続も拒む（AF_SMC のように、カーネルが中で TCP を使うソケットは、UID の規則に当たらないため）"
           rejected:
             - "IP アドレスの一覧による制限"
             - "TLS を開けて中を見るプロキシ（全員の通信の中身を扱うことになる）"
@@ -159,17 +163,17 @@ sections:
             - "Claude Code の `/ship` と、GitHub MCP のマージのツール"
       - decision:
           id: "D-08"
-          title: "bypassPermissions は、既定では使えなくする"
+          title: "bypassPermissions は、ホストでは使えなくする"
           status: "採用"
           decision:
-            - "`ALLOW_BYPASS_PERMISSIONS=no` を既定にし、`yes` は `EGRESS_MODE=allowlist` のときだけ受け付ける"
+            - "managed settings で常に禁止し、許す設定を持たない"
           reasons:
             - "公式の文書は、コンテナか VM の中だけで使うよう求めている"
             - "ホストのログインシェルでは、自動モードが使える"
           rejected:
-            - "既定で許す方法（OS の利用者による分離で足りるかを、所有者が決めるまで待つ）"
+            - "設定で許せるようにする方法（managed settings はホストにだけ効くため、コンテナの中だけに許すことはできず、ホストで全員に許すことになる）"
           related:
-            - "OQ-1"
+            - "OQ-1、[[residual]] の R-10"
       - decision:
           id: "D-09"
           title: "リポジトリのプラグインは、クローンごとに `repo-setup` で入れる"
@@ -197,6 +201,19 @@ sections:
             - "開発者に sudo を渡す方法"
           related:
             - "[[residual]] の R-4"
+      - decision:
+          id: "D-11"
+          title: "開発者の公開鍵は、root が持つファイルだけを使う"
+          status: "採用"
+          decision:
+            - "鍵を `/etc/claude-vps/authorized_keys/<名前>` に置き、ホームの `~/.ssh/authorized_keys` は読まない"
+          reasons:
+            - "本人の権限で動く処理（だまされた Claude を含む）が、外から入る鍵を足せない"
+            - "`user-add` で鍵を置き換えると、前の鍵は残らない"
+          rejected:
+            - "ホームの `authorized_keys`（`authorized_keys2` に足した鍵が、置き換えの後も残る）"
+          related:
+            - "[[claude-vps-setup#user-admin]]"
   - id: "sizes"
     title: "大きさと収容数"
     blocks:
@@ -275,8 +292,8 @@ sections:
               - "apt の署名の鍵の指紋の照合"
               - "`host` が違いを見つけると止まる"
             - - "退職や交代の後も入れる"
-              - "`user-disable`（鍵を持っていてもログインできない）"
-              - "`user-list` の状態"
+              - "開発者は `user-disable`、管理者は `ADMIN_USERS` から外す（どちらも、鍵を持っていてもログインできない）"
+              - "`user-list` の状態、`check` の SSH の項目"
   - id: "residual"
     title: "残るリスク"
     blocks:
@@ -313,6 +330,15 @@ sections:
             - - "R-9"
               - "DNS サーバーの一覧は、セットアップの時の値を `/etc/resolv.conf` に固定する"
               - "VPS の事業者が DNS サーバーを変えたら、このファイルを直す"
+            - - "R-10"
+              - "開発者が自分のコンテナに入れた claude には、ホストの managed settings（bypassPermissions の禁止、マージのツールの拒否、最低の版）が効かない"
+              - "技術では止められないため、使い方の決まりで扱う。資源と外向きの通信の制限は、コンテナの中にも効く"
+            - - "R-11"
+              - "同じ VPS の開発者は、互いのコマンドの引数を `ps` で読める"
+              - "トークンや秘密の内容を、コマンドの引数に書かない"
+            - - "R-12"
+              - "持ち主の分からない接続を拒むため、カーネルが自分で通信する機能（WireGuard、NFS、CIFS）は外へつなげない"
+              - "使うときは、`claude-vps.sh` の nftables の規則に許可を足す"
   - id: "open"
     title: "所有者が決めること"
     blocks:
@@ -324,9 +350,9 @@ sections:
             - "決まるまでの扱い"
           rows:
             - - "OQ-1"
-              - "bypassPermissions を、専用の OS の利用者だけで許してよいか、コンテナか VM の中に限るか"
-              - "コンテナの中に限る（公式の文書に合わせる）"
-              - "`ALLOW_BYPASS_PERMISSIONS=no`"
+              - "開発者が自分のコンテナの中で bypassPermissions を使うことを、認めるか"
+              - "認める（公式の文書に合わせる。ホームと認証の情報をコンテナに渡さないことを条件にする）"
+              - "使わない（使い方の決まり）"
             - - "OQ-2"
               - "大きさ S を残すか"
               - "Claude Code を使う開発者には割り当てない"

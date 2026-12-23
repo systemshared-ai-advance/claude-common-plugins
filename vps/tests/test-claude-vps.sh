@@ -34,10 +34,10 @@ in_script 'for k in ${CONFIG_KEYS}; do grep -q "^${k}=" '"'${DIR}/config.example
 hasnt "見本がすべてのキーを持つ" "ない"
 in_script 'before="$(for k in ${CONFIG_KEYS}; do echo "${k}=${!k}"; done)"; '"${LOAD}"'; after="$(for k in ${CONFIG_KEYS}; do echo "${k}=${!k}"; done)"; [ "${before}" = "${after}" ] && echo SAME'
 has "見本の値がスクリプトの既定値と同じ" "SAME"
-config 'EGRESS_MODE=guard' '# 注記' '' 'SSH_PORT="2222"'
-in_script "${LOAD}"'; echo "${EGRESS_MODE} ${SSH_PORT}"'; has "引用符のある値とない値" "guard 2222"
-printf 'SSH_PORT="2222"\r\n' > "${TMP}/c.env"
-in_script "${LOAD}"'; echo "[${SSH_PORT}]"'; has "CRLF の設定" "[2222]"
+config 'EGRESS_MODE=guard' '# 注記' '' 'SSH_PORT="222"'
+in_script "${LOAD}"'; echo "${EGRESS_MODE} ${SSH_PORT}"'; has "引用符のある値とない値" "guard 222"
+printf 'SSH_PORT="222"\r\n' > "${TMP}/c.env"
+in_script "${LOAD}"'; echo "[${SSH_PORT}]"'; has "CRLF の設定" "[222]"
 config 'PATH=/tmp'; ng_when "知らないキー" "${LOAD}" "知らないキー"
 config 'export SSH_PORT=22'; ng_when "KEY=VALUE でない行" "${LOAD}" "KEY=VALUE"
 config 'TIMEZONE="$(touch '"${TMP}"'/pwned)"'; ng_when "コマンドの置き換え" "${LOAD}" "使えない文字"
@@ -49,7 +49,8 @@ done <<'CASES'
 ADMIN_USERS=""|ADMIN_USERS
 ADMIN_USERS="root"|ADMIN_USERS
 SSH_PORT="0"|SSH_PORT
-SSH_PORT="70000"|SSH_PORT
+SSH_PORT="1024"|SSH_PORT
+SSH_PORT="880"|SSH_PORT
 SSH_ALLOW_FROM="example.com"|SSH_ALLOW_FROM
 SSH_ALLOW_FROM="999.1.1.1"|SSH_ALLOW_FROM
 SSH_ALLOW_FROM="192.0.2.0/99"|SSH_ALLOW_FROM
@@ -58,7 +59,6 @@ SSH_ALLOW_FROM="192.0.2.1,192.0.2.2"|SSH_ALLOW_FROM
 EGRESS_MODE="open"|EGRESS_MODE
 EXTRA_ALLOWED_DOMAINS="https://example.com"|EXTRA_ALLOWED_DOMAINS
 EXTRA_ALLOWED_DOMAINS="com"|EXTRA_ALLOWED_DOMAINS
-ALLOW_BYPASS_PERMISSIONS="true"|ALLOW_BYPASS_PERMISSIONS
 SANDBOX_MODE="off"|SANDBOX_MODE
 CLAUDE_CHANNEL="beta"|CLAUDE_CHANNEL
 CLAUDE_MIN_VERSION="2.1"|CLAUDE_MIN_VERSION
@@ -69,8 +69,7 @@ SWAP_GB="-1"|SWAP_GB
 RESERVED_MEMORY_MB="4g"|RESERVED_MEMORY_MB
 TIMEZONE="Asia/Nowhere"|TIMEZONE
 CASES
-config 'ALLOW_BYPASS_PERMISSIONS=yes' 'EGRESS_MODE=guard'; ng_when "guard で bypass を許さない" "${LOAD}" "allowlist のときだけ"
-config 'ALLOW_BYPASS_PERMISSIONS=yes' 'EGRESS_MODE=allowlist'; ok_when "allowlist で bypass を許す設定" "${LOAD}"
+config 'ALLOW_BYPASS_PERMISSIONS=yes'; ng_when "ホストで bypassPermissions を許す設定はない" "${LOAD}" "知らないキー"
 
 # ---- 名前と大きさ ----
 for n in taro dev-1 a1; do ok_when "名前 ${n}" "check_user_name ${n}"; done
@@ -96,7 +95,8 @@ IN=in_script
 in_script 'nft_rules'
 has "内向きは既定で拒否" "hook input priority filter; policy drop"
 has "開発者の外向きを制限する" "meta skuid { 20000-29999, 100000-4294967294 } jump dev_egress"
-has "社内のアドレスを足さない allowlist の最後は拒否" 'counter reject with icmpx admin-prohibited'
+has "開発者の規則の最後は拒否" $'log prefix "claude-vps egress: "\n    counter reject with icmpx admin-prohibited\n  }'
+has "持ち主の分からない新しい接続を拒む" $'meta skuid 0-4294967294 accept\n'; has "持ち主の分からない新しい接続を拒む（規則）" 'oif != "lo" meta l4proto { tcp, udp } ct state new counter reject'
 has "allowlist では DNS を止める" "th dport 53 counter reject"
 hasnt "allowlist では 443 を直接許さない" "443"
 in_script 'EGRESS_MODE=guard; nft_rules'
@@ -120,6 +120,7 @@ hasnt "だれでも書ける置き場を既定で入れない" "storage.googleap
 in_script 'DOCKER_MODE=none; allowed_domains'; hasnt "Docker を使わなければ docker.io を入れない" "docker.io"
 in_script 'sshd_conf'
 has "鍵だけ" "PasswordAuthentication no"; has "root を拒否" "PermitRootLogin no"
+has "開発者の鍵は root のファイルだけ" 'AuthorizedKeysFile /etc/claude-vps/authorized_keys/%u'
 has "開発者にプロキシを渡す" '"HTTPS_PROXY=http://10.254.254.1:880"'
 in_script 'EGRESS_MODE=guard; sshd_conf'; hasnt "guard ではプロキシを渡さない" "HTTPS_PROXY"
 
@@ -130,9 +131,31 @@ if jq -e '.permissions.disableBypassPermissionsMode == "disable" and (.permissio
   and .env.HTTPS_PROXY == "http://10.254.254.1:880" and .requiredMinimumVersion == "2.1.352" and .sandbox == null
   and .allowManagedHooksOnly == null and .extraKnownMarketplaces == null and .env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC == null' <<< "${OUT}" >/dev/null 2>&1
 then pass; else fail "managed settings の既定: ${OUT}"; fi
-in_script "${SETTINGS} ALLOW_BYPASS_PERMISSIONS=yes; SANDBOX_MODE=required; EGRESS_MODE=allowlist; step_claude_settings 2>/dev/null | sed 1d"
-if jq -e '.permissions.disableBypassPermissionsMode == null and .sandbox.failIfUnavailable and .sandbox.allowUnsandboxedCommands == false' <<< "${OUT}" >/dev/null 2>&1
-then pass; else fail "managed settings（bypass と sandbox）: ${OUT}"; fi
+in_script "${SETTINGS} SANDBOX_MODE=required; EGRESS_MODE=allowlist; step_claude_settings 2>/dev/null | sed 1d"
+if jq -e '.permissions.disableBypassPermissionsMode == "disable" and .sandbox.failIfUnavailable and .sandbox.allowUnsandboxedCommands == false' <<< "${OUT}" >/dev/null 2>&1
+then pass; else fail "managed settings（sandbox）: ${OUT}"; fi
+
+# ---- コンテナのプロキシ ----
+F='f() { jq -c .proxies.default; };'
+in_script "${F} echo '{}' | docker_proxy_filter | f"; has "空の設定にプロキシを足す" '"httpsProxy":"http://10.254.254.1:880"'
+in_script "echo '{\"currentContext\":\"rootless\",\"proxies\":{\"default\":{\"noProxy\":\"db\",\"httpsProxy\":\"http://old\"}}}' | docker_proxy_filter | jq -c '[.currentContext, .proxies.default.noProxy, .proxies.default.httpsProxy, .proxies.default.httpProxy]'"
+has "本人の設定を残してプロキシだけ替える" '["rootless","db","http://10.254.254.1:880",null]'
+in_script "${F} echo '{}' | docker_proxy_filter | EGRESS_MODE=guard docker_proxy_filter | f"; has "guard では足したプロキシを消す" "{}"
+in_script "${F} echo '{\"proxies\":{\"default\":{\"noProxy\":\"db\"}}}' | docker_proxy_filter | EGRESS_MODE=guard docker_proxy_filter | f"; has "guard でも本人の noProxy は残す" '{"noProxy":"db"}'
+in_script "${F} EGRESS_MODE=guard; echo '{\"proxies\":{\"default\":{\"httpsProxy\":\"http://mine\"}}}' | docker_proxy_filter | f"; has "guard でも本人のプロキシは消さない" "http://mine"
+in_script "echo broken | docker_proxy_filter"; if [ "${RC}" != 0 ]; then pass; else fail "壊れた設定は失敗にする"; fi
+
+# ---- 管理者 ----
+in_script 'admin_list " bob  alice bob "; admin_list "alice,bob"; admin_list ""'; has "管理者の一覧を比べられる形にする" $'alice,bob\nalice,bob'
+
+STUB='run() { echo "RUN $*"; }; write_file() { cat >/dev/null; };'
+in_script "${STUB} getent() { echo 'vps-admins:x:999:alice,bob'; }; ADMIN_USERS=alice; DRY_RUN=1; step_ssh"; has "外した管理者をグループから外す" "RUN gpasswd -M alice vps-admins"
+in_script "${STUB} getent() { echo 'vps-admins:x:999:bob,alice'; }; ADMIN_USERS='alice bob'; DRY_RUN=1; step_ssh"; hasnt "同じなら変えない" "gpasswd"
+in_script "${STUB} git() { :; }; EGRESS_MODE=guard; step_proxy_env"; has "guard では GitHub の URL の書き換えを消す" "RUN git config --system --unset-all url.https://github.com/.insteadOf"
+
+# ---- fstab ----
+FST='WORK_DIR="${TMP}"; findmnt() { case "$*" in *FSTYPE*) echo ext4 ;; *OPTIONS*) echo rw ;; esac; }; modprobe() { :; }; systemctl() { :; }; mount() { return 32; }; cp() { echo "cp $*"; }; awk() { :; }; write_file() { cat >/dev/null; };'
+ng_when "再マウントに失敗したら止まる" "${FST} step_quota" "元に戻した"; has "再マウントに失敗したら fstab を戻す" "/fstab /etc/fstab"
 
 # ---- write_file と反映の印 ----
 in_copy 'f="${TMP}/w"; write() { echo "$1" | write_file 0644 "$f" >/dev/null; }; write a; echo "1:${CHANGED}"; write a; echo "2:${CHANGED}"; chmod 600 "$f"; write a; echo "3:${CHANGED}"; write b; echo "4:${CHANGED}"'
