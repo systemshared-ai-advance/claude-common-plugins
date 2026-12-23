@@ -1,0 +1,345 @@
+schema: docsys/1
+kind: decisions
+title: "開発 VPS の共通セットアップの設計"
+version: "0.1"
+status: "ドラフト"
+date: "2026-12-22"
+sections:
+  - id: "scope"
+    title: "位置づけ"
+    blocks:
+      - deflist:
+          - term: "目的"
+            desc: "数人の開発者が 1 台の VPS で Claude Code を使えるようにする、共通のセットアップの設計を決める"
+          - term: "対象"
+            desc: "開発 VPS（Ubuntu 24.04 と 26.04、さくらの VPS の 16 GB・8 vCPU を基準にする）"
+          - term: "対象外"
+            desc: "VPS の契約と作成、クラウドのスケジュールタスクの実行、顧客の本番のデータと資格情報を置くこと"
+          - term: "成果物"
+            desc: "`vps/claude-vps.sh`（スクリプト）、`vps/config.example.env`（設定の見本）、手順書 [[claude-vps-setup#prepare]]"
+          - term: "決めるもの"
+            desc: "OS の利用者、SSH の鍵、資源の上限、通信の制限、Claude Code の設定"
+  - id: "overview"
+    title: "構成"
+    blocks:
+      - figure:
+          svg: "figures/claude-vps-overview.svg"
+          caption: "開発 VPS の構成（黄色は通信の制限、緑は許可リストのプロキシ）"
+      - table:
+          columns:
+            - "部品"
+            - "役割"
+            - "置き場"
+          rows:
+            - - "`claude-vps`"
+              - "ホストと開発者の設定、状態の検査"
+              - "`/usr/local/sbin/claude-vps`"
+            - - "設定"
+              - "ホストの設定値（秘密値を持たない）"
+              - "`/etc/claude-vps/config.env`"
+            - - "開発者の記録"
+              - "大きさと状態（有効、停止）"
+              - "`/etc/claude-vps/users/<名前>`"
+            - - "nftables"
+              - "内向きと、開発者の外向きの制限（自分のテーブルだけを使う）"
+              - "`/etc/claude-vps/nftables.nft`、`claude-vps-net.service`"
+            - - "squid"
+              - "ホスト名の許可リストによる HTTPS のプロキシ"
+              - "`/etc/squid/squid.conf`、`/etc/claude-vps/allowed-domains.txt`"
+            - - "managed settings"
+              - "全員に効く Claude Code の設定"
+              - "`/etc/claude-code/managed-settings.d/50-claude-vps.json`"
+            - - "systemd の slice"
+              - "開発者ごとの CPU、メモリ、プロセス数の上限"
+              - "`/etc/systemd/system/user-<UID>.slice.d/`"
+  - id: "decisions"
+    title: "決定"
+    blocks:
+      - note: "状態の「採用」は、この設計の案として選んだことを表し、所有者の確認はこの文書の PR で行う。"
+      - decision:
+          id: "D-01"
+          title: "1 人に 1 つの OS の利用者を割り当て、本人の Claude のアカウントでログインする"
+          status: "採用"
+          decision:
+            - "OS の利用者、SSH の鍵、Claude のログイン、GitHub のログインを、すべて本人のものにする"
+          reasons:
+            - "Anthropic の利用規約が、アカウントのログイン情報の共有と、ほかの人にアカウントを使わせることを禁じている"
+            - "だれの操作かを、ログとコミットで区別できる"
+            - "スクリプトは、ログインの情報を受け取らず、写さない"
+          rejected:
+            - "1 つのアカウントを数人で使う方法（規約に反する）"
+            - "全員で 1 つの OS の利用者を使う方法（権限と上限を分けられない）"
+          related:
+            - "Anthropic の利用規約（アカウントの共有の禁止）"
+      - decision:
+          id: "D-02"
+          title: "セットアップは、SSH で入った管理者が実行する 1 つのスクリプトで行う"
+          status: "採用"
+          decision:
+            - "`host` で OS を整え、`user-add` で開発者を足し、`check` で状態を確かめる"
+          reasons:
+            - "何度実行しても同じ状態になり、設定を変えたときも同じコマンドで反映できる"
+            - "さくらの VPS のスタートアップスクリプトは作成と再インストールのときだけ動き、使うとパケットフィルターが無効になる（2019 年の告知）"
+          rejected:
+            - "Ansible などの構成管理の道具（この規模では、道具の準備と学習のほうが大きい）"
+            - "スタートアップスクリプトで全部を行う方法"
+          related:
+            - "[[claude-vps-setup#host]]"
+      - decision:
+          id: "D-03"
+          title: "資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける"
+          status: "採用"
+          decision:
+            - "CPU、メモリ、プロセス数を systemd の slice で、ディスクを ext4 のクォータで制限する"
+          reasons:
+            - "メモリとディスクを使い切ると全員の処理が止まるため、合計が実際の量を超えないようにできる"
+            - "rootless Docker のコンテナも、同じ slice の上限に入る"
+          rejected:
+            - "開発者ごとに VM を作る方法（16 GB では、VM ごとの OS の分だけ使える量が減る）"
+          related:
+            - "R-3"
+      - decision:
+          id: "D-04"
+          title: "Docker は rootless だけを使う"
+          status: "採用"
+          decision:
+            - "開発者ごとに rootless Docker を入れ、root で動く Docker のサービスは止める"
+          reasons:
+            - "`docker` のグループは root と同じ権限を持つ"
+            - "root の Docker が公開したポートは、ファイアウォールの入力の規則を通らない"
+          rejected:
+            - "root の Docker を共有する方法"
+            - "Podman（使っているリポジトリの手順が Docker を前提にしている）"
+          related:
+            - "R-3"
+      - decision:
+          id: "D-05"
+          title: "外向きの通信は、ホスト名の許可リストで制限する"
+          status: "採用"
+          decision:
+            - "開発者の UID からの直接の通信と DNS を nftables で拒否し、squid を通る 443 番だけを許す（systemd-resolved は止める）"
+          reasons:
+            - "Claude Code の設定を本人が変えても、VPS の側の制限は残る"
+            - "GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない"
+            - "公式の文書も、利用者ごとの nftables とプロキシの組を例に示している"
+            - "systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる"
+          rejected:
+            - "IP アドレスの一覧による制限"
+            - "TLS を開けて中を見るプロキシ（全員の通信の中身を扱うことになる）"
+          related:
+            - "`EGRESS_MODE=guard` は、社内のアドレスへの通信だけを止める弱い設定で、bypassPermissions と一緒には使えない"
+      - decision:
+          id: "D-06"
+          title: "Claude Code は、署名つきの apt の配布元から、ホストに 1 つだけ入れる"
+          status: "採用"
+          decision:
+            - "`stable` のチャンネルを使い、本人による更新（`DISABLE_UPDATES`）を止め、最低の版を 2.1.352 にする"
+          reasons:
+            - "全員の版がそろい、更新は unattended-upgrades が行う"
+            - "署名の鍵の指紋をスクリプトに書き、違えば止まる"
+            - "2.1.352 は、権限の規則の抜けの修正を含む stable の版である"
+          rejected:
+            - "開発者ごとに入れて自動更新する方法（版がそろわない）"
+          related:
+            - "Bash のサンドボックスを必須にするときは、2.1.354 の修正が stable に届いてからにする"
+      - decision:
+          id: "D-07"
+          title: "managed settings には、弱められては困るものだけを置く"
+          status: "採用"
+          decision:
+            - "bypassPermissions の禁止、マージのツールの拒否、`/ship` の無効化、プロキシ、最低の版を置く"
+          reasons:
+            - "リポジトリの設定が読まれないセッションでも効く"
+            - "本人とリポジトリの設定を、ほかの点では妨げない"
+          rejected:
+            - "`allowManagedHooksOnly` と `allowManagedPermissionRulesOnly`（リポジトリのガードが止まる）"
+            - "managed settings でのマーケットプレイスの指定（リポジトリごとの版の固定と食い違う）"
+            - "`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`（Remote Control が使えなくなる）"
+          related:
+            - "Claude Code の `/ship` と、GitHub MCP のマージのツール"
+      - decision:
+          id: "D-08"
+          title: "bypassPermissions は、既定では使えなくする"
+          status: "採用"
+          decision:
+            - "`ALLOW_BYPASS_PERMISSIONS=no` を既定にし、`yes` は `EGRESS_MODE=allowlist` のときだけ受け付ける"
+          reasons:
+            - "公式の文書は、コンテナか VM の中だけで使うよう求めている"
+            - "ホストのログインシェルでは、自動モードが使える"
+          rejected:
+            - "既定で許す方法（OS の利用者による分離で足りるかを、所有者が決めるまで待つ）"
+          related:
+            - "OQ-1"
+      - decision:
+          id: "D-09"
+          title: "リポジトリのプラグインは、クローンごとに `repo-setup` で入れる"
+          status: "採用"
+          decision:
+            - "`.claude/settings.json` が宣言する版のプラグインを、`--scope project` で入れる"
+          reasons:
+            - "Claude Code 2.1.349 から、対話のセッションは、宣言しただけのプラグインを読み込まない"
+            - "版の違うリポジトリを、1 人の利用者が同時に使える"
+            - "プラグインは本人の権限で動くフックを持つため、入れる前に一覧を見せて確かめる"
+          rejected:
+            - "利用者の範囲で 1 回だけ入れる方法（リポジトリごとの版の固定と食い違う）"
+          related:
+            - "Claude Code 2.1.349 の変更（プラグインの読み込み）"
+      - decision:
+          id: "D-10"
+          title: "管理者とは別の利用者で開発する"
+          status: "採用"
+          decision:
+            - "`sudo` を持つ管理者（既定は `ubuntu`）には開発者の上限と制限を掛けず、管理の作業だけに使う"
+          reasons:
+            - "管理者の通信まで止めると、直す手段がなくなる"
+            - "管理者は全員のホームを読めるため、人数を少なくする"
+          rejected:
+            - "開発者に sudo を渡す方法"
+          related:
+            - "[[residual]] の R-4"
+  - id: "sizes"
+    title: "大きさと収容数"
+    blocks:
+      - table:
+          columns:
+            - "大きさ"
+            - "vCPU"
+            - "メモリ"
+            - "ディスク"
+            - "Claude Code の使い方の目安"
+          rows:
+            - - "S"
+              - "1"
+              - "2 GB"
+              - "50 GB"
+              - "公式の最低（4 GB）より小さいため、Claude Code には使わない（`user-add` が警告を出す）"
+            - - "M"
+              - "2"
+              - "4 GB"
+              - "100 GB"
+              - "同時に 1 セッション"
+            - - "L"
+              - "4"
+              - "8 GB"
+              - "200 GB"
+              - "同時に 2 セッション"
+            - - "XL"
+              - "6"
+              - "16 GB"
+              - "400 GB"
+              - "16 GB の VPS には収まらない"
+      - table:
+          columns:
+            - "VPS"
+            - "OS の分"
+            - "割り当てられる量"
+            - "例"
+          rows:
+            - - "16 GB、800 GB"
+              - "4 GB、200 GB"
+              - "12 GB、600 GB"
+              - "M を 3 人、または M と L を 1 人ずつ"
+            - - "32 GB、1,600 GB"
+              - "4 GB、200 GB"
+              - "28 GB、1,400 GB"
+              - "M を 7 人、または L を 3 人と M を 1 人"
+      - list:
+          - "`user-add` は、メモリとディスクの空きを超える割り当てを拒む（停止した開発者の分は数えず、OS が使う分のずれとして全体の 5% までは許す）"
+          - "CPU は合計がコア数を超えてよい（上限であり、予約ではない）"
+          - "大きさごとのセッションの数は文書の最低の要件からの目安で、測った値ではない"
+  - id: "threats"
+    title: "守るものと対策"
+    blocks:
+      - table:
+          columns:
+            - "起こりうること"
+            - "対策"
+            - "確かめる方法"
+          rows:
+            - - "外からの不正なログイン"
+              - "鍵だけの認証、root の拒否、接続の回数の制限、送信元の制限（`SSH_ALLOW_FROM`）"
+              - "`check` の SSH の項目"
+            - - "開発用のサーバーのポートが外から見える"
+              - "内向きを既定で拒否（IPv4 と IPv6）"
+              - "`check` のファイアウォールの項目"
+            - - "1 人の処理が、全員の資源を使い切る"
+              - "slice とクォータ"
+              - "`check` の開発者の項目"
+            - - "だまされた Claude が、知らないホストへデータを送る"
+              - "許可リストのプロキシ、DNS の拒否"
+              - "`check` の外向きの項目"
+            - - "Claude が PR をマージする、`main` へ push する"
+              - "マージのツールの拒否、`/ship` の無効化、`repo-setup` によるガードのフック"
+              - "`/status` と `/permissions` の表示"
+            - - "配布元のすり替え"
+              - "apt の署名の鍵の指紋の照合"
+              - "`host` が違いを見つけると止まる"
+            - - "退職や交代の後も入れる"
+              - "`user-disable`（鍵を持っていてもログインできない）"
+              - "`user-list` の状態"
+  - id: "residual"
+    title: "残るリスク"
+    blocks:
+      - table:
+          columns:
+            - "ID"
+            - "内容"
+            - "扱い"
+          rows:
+            - - "R-1"
+              - "許可したホスト（github.com など）は、データの送り先にもなる"
+              - "GitHub の権限を write までにし、顧客の本番のデータを置かない"
+            - - "R-2"
+              - "同じ VPS の開発者は、手元のアドレス（localhost）のポートを互いに使える"
+              - "開発用のサーバーに秘密のデータを入れず、要るときは認証を付ける"
+            - - "R-3"
+              - "コンテナの中の利用者（subuid）のファイルは本人のクォータに入らないため、ディスクの上限は、わざと避けることができる"
+              - "`user-list` のホームの使用量（subuid の分も数える）を週に 1 回見る"
+            - - "R-4"
+              - "管理者は、全員のホームと Claude のログインの情報を読める"
+              - "管理者を少なくする"
+            - - "R-5"
+              - "ホスト名の許可リストは、TLS の中の本当の宛先を確かめない（ドメインフロンティング）"
+              - "偶然と単純な送信を防ぐものとして扱う"
+            - - "R-6"
+              - "開発者は、別の版の claude を自分のホームに置ける"
+              - "最低の版の設定が、古い版の起動を止める"
+            - - "R-7"
+              - "カーネルの不具合があると、OS の利用者とコンテナの分離は破れる"
+              - "セキュリティ更新を自動で入れ、再起動の要否を `check` で見る"
+            - - "R-8"
+              - "OS のサービス（snapd など）が開発者の頼みで行う通信は、開発者の UID の規則に当たらない"
+              - "使わないサービスを足さない（DNS の抜け道は塞いだ）"
+            - - "R-9"
+              - "DNS サーバーの一覧は、セットアップの時の値を `/etc/resolv.conf` に固定する"
+              - "VPS の事業者が DNS サーバーを変えたら、このファイルを直す"
+  - id: "open"
+    title: "所有者が決めること"
+    blocks:
+      - table:
+          columns:
+            - "ID"
+            - "決めること"
+            - "推奨"
+            - "決まるまでの扱い"
+          rows:
+            - - "OQ-1"
+              - "bypassPermissions を、専用の OS の利用者だけで許してよいか、コンテナか VM の中に限るか"
+              - "コンテナの中に限る（公式の文書に合わせる）"
+              - "`ALLOW_BYPASS_PERMISSIONS=no`"
+            - - "OQ-2"
+              - "大きさ S を残すか"
+              - "Claude Code を使う開発者には割り当てない"
+              - "警告だけを出す"
+            - - "OQ-3"
+              - "VPS の大きさ（16 GB か 32 GB）"
+              - "3 人までなら 16 GB、4 人からは 32 GB"
+              - "スクリプトは、どちらでも動く"
+            - - "OQ-4"
+              - "Ubuntu の版"
+              - "24.04（2029 年まで標準のサポートがあり、試験をした版である）"
+              - "26.04 も受け付けるが、試験をしていない"
+            - - "OQ-5"
+              - "ログインを許す組織（`CLAUDE_ORG_UUID`）を設定するか"
+              - "Team か Enterprise の契約があれば設定する"
+              - "限らない"

@@ -1,0 +1,268 @@
+schema: docsys/1
+kind: procedure
+title: "開発 VPS のセットアップと運用の手順"
+version: "0.1"
+status: "ドラフト"
+date: "2026-12-22"
+sections:
+  - id: "scope"
+    title: "この手順の範囲"
+    blocks:
+      - deflist:
+          - term: "目的"
+            desc: "開発 VPS を 1 台、契約から開発者が Claude Code を使い始めるところまで進め、その後の運用を行う"
+          - term: "対象"
+            desc: "VPS の管理者（P-01 から P-08、P-20 以降）と、開発者（P-10 から P-17）"
+          - term: "設計"
+            desc: "なぜこの形にしたかは、設計書 [[claude-vps-design#overview]] にある"
+          - term: "使うもの"
+            desc: "`vps/claude-vps.sh`、`vps/config.example.env`"
+          - term: "守ること"
+            desc: "VPS に、顧客の本番のデータ、本番の資格情報、担当でない顧客のリポジトリを置かない"
+      - note: "コマンドの `<...>` は値に置き換え（`<VPS>` は VPS のアドレス）、チャットと Issue に鍵の中身とトークンを書かない。"
+  - id: "prepare"
+    title: "管理者: VPS を用意する"
+    blocks:
+      - steps:
+          - id: "P-01"
+            title: "さくらの VPS を契約し、Ubuntu 24.04 を標準 OS で入れる"
+            checks:
+              - "プランは、3 人までなら 16 GB（8 vCPU、800 GB）、4 人からは 32 GB を目安にする"
+              - "スタートアップスクリプトを選ばない（選ぶとパケットフィルターが無効になるとの告知がある）"
+              - "管理者の SSH の公開鍵を、作成の画面で登録した"
+              - "パケットフィルターが有効で、開いているポートが 22 番だけである"
+          - id: "P-02"
+            title: "管理者の PC から鍵で入れることを確かめる"
+            commands:
+              - "ssh ubuntu@<VPS>"
+            checks:
+              - "パスワードを聞かれずに入れた"
+              - "`sudo -v` が通る"
+              - "さくらのコントロールパネルのコンソールを開けることも確かめた（SSH で入れなくなったときに使う）"
+          - id: "P-03"
+            title: "スクリプトと設定の見本を VPS に送る"
+            commands:
+              - "cd claude-common-plugins/vps"
+              - "scp claude-vps.sh config.example.env ubuntu@<VPS>:"
+            checks:
+              - "送ったのは、claude-common-plugins の `main` にある版である"
+  - id: "host"
+    title: "管理者: ホストを設定する"
+    blocks:
+      - steps:
+          - id: "P-04"
+            title: "設定ファイルを作る"
+            commands:
+              - "cp config.example.env config.env"
+              - "nano config.env"
+            checks:
+              - "`ADMIN_USERS` に、sudo を持つ管理者の名前を書いた"
+              - "接続元のアドレスが決まっていれば、`SSH_ALLOW_FROM` に書いた"
+              - "社内の開発で要るホスト（kintone の `.cybozu.com` など）を、`EXTRA_ALLOWED_DOMAINS` に書いた"
+              - "`SSH_PORT` を 22 から変えるときは、さくらのパケットフィルターでも先に同じポートを開けた"
+              - "API キーとトークンを書いていない"
+          - id: "P-05"
+            title: "変わる内容を表示する（何も変えない）"
+            commands:
+              - "sudo bash claude-vps.sh host --config config.env --dry-run"
+            checks:
+              - "エラーが出ない"
+              - "書かれるファイルと、実行されるコマンドを読んだ"
+          - id: "P-06"
+            title: "ホストを設定する"
+            commands:
+              - "sudo bash claude-vps.sh host --config config.env"
+            checks:
+              - "「host の設定が終わった」と表示された"
+              - "途中で止まったときは、表示された原因を直して、同じコマンドをもう一度実行する"
+          - id: "P-07"
+            title: "今の接続を切らずに、別の端末から SSH で入れることを確かめる"
+            commands:
+              - "ssh ubuntu@<VPS>"
+            checks:
+              - "新しい接続で入れた"
+              - "入れないときは、残した接続で「困ったとき」の節の「SSH で入れない」を行う"
+          - id: "P-08"
+            title: "再起動してから、状態を検査する"
+            commands:
+              - "sudo reboot"
+              - "sudo claude-vps check"
+            checks:
+              - "「結果: OK」と表示された"
+              - "`WARN` の行を読み、要る対応をした"
+  - id: "user-admin"
+    title: "管理者: 開発者を足す"
+    blocks:
+      - steps:
+          - id: "P-09"
+            title: "開発者の公開鍵を受け取り、開発者を作る"
+            commands:
+              - "sudo claude-vps user-add <名前> --ssh-key-file <公開鍵> --size M"
+              - "sudo claude-vps check"
+            checks:
+              - "受け取ったのは公開鍵（`.pub`）だけで、秘密鍵を受け取っていない"
+              - "大きさは M（同時に 1 セッション）か L（同時に 2 セッション）を選んだ"
+              - "「作った: <名前>」と表示され、`check` が OK である"
+              - "VPS のアドレスと利用者の名前を、開発者に伝えた"
+  - id: "dev"
+    title: "開発者: 使い始める"
+    blocks:
+      - steps:
+          - id: "P-10"
+            title: "SSH で入る"
+            commands:
+              - "ssh <名前>@<VPS>"
+            checks:
+              - "パスワードを聞かれずに入れた"
+          - id: "P-11"
+            title: "本人の Claude のアカウントでログインする"
+            commands:
+              - "claude auth login"
+              - "claude auth status --text"
+            checks:
+              - "表示された URL を、手元のブラウザで開いて許可した"
+              - "本人のアカウントである（ほかの人のアカウントを使わない、利用規約が禁じている）"
+              - "ログインは最長 30 日で切れるため、切れたらこの手順をやり直す"
+          - id: "P-12"
+            title: "本人の GitHub のアカウントでログインし、git を設定する"
+            commands:
+              - "gh auth login --hostname github.com --git-protocol https --web"
+              - "gh auth setup-git"
+              - "git config --global user.name \"<名前>\""
+              - "git config --global user.email \"<コミットに使うアドレス>\""
+            checks:
+              - "`gh auth status` が本人のアカウントを示す"
+              - "git は HTTPS で使う（SSH の URL は自動で HTTPS に置き換わる）"
+          - id: "P-13"
+            title: "リポジトリを取り込み、プラグインを入れる"
+            commands:
+              - "mkdir -p ~/src"
+              - "cd ~/src"
+              - "gh repo clone <所有者>/<リポジトリ>"
+              - "cd <リポジトリ>"
+              - "claude-vps repo-setup"
+            checks:
+              - "表示されたマーケットプレイスとプラグインを読み、信頼できるリポジトリのときだけ `y` と答えた"
+              - "「終わった」と表示された"
+              - "クローンごとに 1 回行い、`plugin_sha` が上がったときも行う"
+          - id: "P-14"
+            title: "tmux の中で Claude Code を起動する"
+            commands:
+              - "tmux new -A -s work"
+              - "claude"
+            checks:
+              - "フォルダを信頼するかの確認に答えた"
+              - "`/status` の Setting sources に、managed settings が出ている"
+              - "`/hooks` に、リポジトリのガードのフックが出ている"
+              - "接続が切れても、入り直して `tmux new -A -s work` を実行すると続きから使える"
+          - id: "P-15"
+            title: "ブラウザやスマートフォンから使うときは、Remote Control を起動する"
+            commands:
+              - "tmux new -A -s remote"
+              - "cd ~/src/<リポジトリ>"
+              - "claude remote-control --spawn worktree --capacity 1"
+            checks:
+              - "初回は、端末の質問に答えてから使う"
+              - "大きさが L のときは `--capacity 2` にしてよい"
+              - "通信が 10 分ほど切れると終わるため、つながらないときは起動し直す"
+              - "内向きのポートを開ける必要はない"
+          - id: "P-16"
+            title: "デスクトップアプリから使うときは、SSH の接続を足す"
+            checks:
+              - "接続先に、`<名前>@<VPS>` と、本人の秘密鍵を指定した"
+              - "アプリは、自分の版の Claude Code（約 1 GB）をホームに置く"
+          - id: "P-17"
+            title: "開発用のサーバーを、手元のブラウザで見る"
+            commands:
+              - "ssh -L 3000:localhost:3000 <名前>@<VPS>"
+            checks:
+              - "手元の `http://localhost:3000` で見える"
+              - "VPS のポートを外へ開けない（開けても届かない）"
+              - "同じ VPS のほかの開発者からは、このポートに届くことを知っている"
+  - id: "rules"
+    title: "開発者: 使い方の決まり"
+    blocks:
+      - list:
+          - "権限のモードは、既定か自動モードを使う（bypassPermissions は、管理者が許したときだけ、コンテナの中で使う）"
+          - "`npm install` などが `403` で失敗したら、要るホストの名前と理由を管理者に伝える"
+          - "`~/.claude/.credentials.json` と `~/.config/gh` を、ほかの人に渡さず、VPS の外へ写さない"
+          - "作業はコミットして push しておく（VPS のバックアップは、この手順に含まれない）"
+  - id: "operate"
+    title: "管理者: 運用する"
+    blocks:
+      - steps:
+          - id: "P-20"
+            title: "週に 1 回、状態を見る"
+            commands:
+              - "sudo claude-vps check"
+              - "sudo claude-vps user-list"
+            checks:
+              - "「結果: OK」である"
+              - "再起動の要否の `WARN` が出たら、開発者に知らせてから再起動する"
+              - "ディスクの使用量が上限に近い開発者に、片付けを頼んだ"
+          - id: "P-21"
+            title: "許可するホストを足す"
+            commands:
+              - "sudo nano /etc/claude-vps/config.env"
+              - "sudo claude-vps host"
+              - "sudo claude-vps check"
+            checks:
+              - "`EXTRA_ALLOWED_DOMAINS` に、要るホストだけを書いた"
+              - "だれでも書き込める置き場（`storage.googleapis.com` など）は、データの送り先になるため、理由があるときだけ足す"
+          - id: "P-22"
+            title: "開発者の大きさを変える"
+            commands:
+              - "sudo claude-vps user-resize <名前> L"
+            checks:
+              - "「変えた」と表示された"
+              - "空きが足りないと表示されたら、ほかの開発者の大きさを見直す"
+          - id: "P-23"
+            title: "開発者を止める（退職、担当の交代）"
+            commands:
+              - "sudo claude-vps user-disable <名前>"
+            checks:
+              - "本人の SSH の接続が切れ、新しく入れない"
+              - "本人が、claude.ai と GitHub の設定から、この VPS のログインを取り消した"
+              - "ホームのデータを消すのは、要るものが残っていないことを本人か上長に確かめた後に、人が行う"
+          - id: "P-24"
+            title: "スクリプトの版を上げる"
+            commands:
+              - "sudo bash claude-vps.sh host --dry-run"
+              - "sudo bash claude-vps.sh host"
+              - "sudo claude-vps check"
+            checks:
+              - "claude-common-plugins の `main` の新しい `claude-vps.sh` を、P-03 と同じ方法で送った"
+              - "`--config` を付けないときは、今の設定をそのまま使う"
+  - id: "trouble"
+    title: "困ったとき"
+    blocks:
+      - table:
+          columns:
+            - "起きたこと"
+            - "見るところ"
+            - "直し方"
+          rows:
+            - - "SSH で入れない"
+              - "さくらのコンソールから入り、`sudo claude-vps check`"
+              - "root で `nft delete table inet claude_vps`、`rm /etc/ssh/sshd_config.d/10-claude-vps.conf`、`systemctl daemon-reload`、`systemctl restart ssh.socket ssh`"
+            - - "上の行で SSH に入れた後"
+              - "22 番で入れる（送信元の制限はない）"
+              - "再起動すると元の制限に戻るため、先に `config.env` を直して `host` を実行する"
+            - - "ファイアウォールを一時的に外したい"
+              - "`sudo nft list table inet claude_vps`"
+              - "`sudo nft delete table inet claude_vps`（`sudo claude-vps host` か再起動で元に戻る）"
+            - - "通信が `403` で止まる"
+              - "`sudo tail /var/log/squid/access.log` の `TCP_DENIED` の行"
+              - "要るホストなら P-21 で足す"
+            - - "名前を解決できない、または通信が `403` ではない形で止まる"
+              - "`sudo journalctl -k -g \"claude-vps (dns|egress)\"`"
+              - "プロキシを使わない道具である（`HTTPS_PROXY` を読む設定にする）"
+            - - "処理が突然終わる"
+              - "`systemctl status user-<UID>.slice` と `journalctl -k -g oom`"
+              - "セッションの数を減らすか、P-22 で大きさを上げる"
+            - - "`Disk quota exceeded`"
+              - "`quota -s`"
+              - "`docker system prune` や、要らない worktree の削除を行う"
+            - - "Claude Code が版の不足で起動しない"
+              - "`claude --version` と `CLAUDE_MIN_VERSION`"
+              - "`sudo apt-get update` と `sudo apt-get install claude-code`"
