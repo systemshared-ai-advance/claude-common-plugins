@@ -248,7 +248,7 @@ check_git_push() {
     fi
   done
   # refspec なし、または HEAD / @ だけのときは現在ブランチを確認する。
-  # --repo を指定しても、git は位置引数があれば pos[0] をリポジトリとして使うため、refspec は pos[1] から見る(#55)。
+  # --repo を指定しても、git は位置引数があれば pos[0] をリポジトリとして使うため、refspec は pos[1] から見る(claude-dev-template#55)。
   local resolve=1
   for ((r = 1; r < ${#pos[@]}; r++)); do
     if [ "${pos[r]}" != "HEAD" ] && [ "${pos[r]}" != "@" ]; then resolve=0; fi
