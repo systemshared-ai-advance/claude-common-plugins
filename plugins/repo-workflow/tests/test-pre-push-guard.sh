@@ -334,7 +334,7 @@ run_case allow 'git push -uo ci.skip origin claude/1-x'
 run_case deny  'git push origin heads/main'
 run_case deny  'git push origin HEAD:heads/develop'
 
-# --- 13. ヒアドキュメント(#36) ---
+# --- 13. ヒアドキュメント(claude-dev-template#36) ---
 # AC-001: 本文の行はファイルへ書く文字列であり、コマンドとして判定しない。
 run_case allow $'cat > ./f.md <<\'EOF\'\ngit push origin main\nEOF'
 run_case allow $'cat > ./f.md <<EOF\ngit push origin main\nEOF'
@@ -439,7 +439,7 @@ run_case deny  $'cat <<EOF\n$(echo \')\' ; git push origin main)\nEOF'
 run_case deny  $'cat <<E\\\nOF\nx\nEOF\ngit push origin main'
 run_case allow $'cat <<E\\\nOF\ngit push origin main\nEOF'
 
-# --- 10. --repo と現在ブランチ(#55) ---
+# --- 10. --repo と現在ブランチ(claude-dev-template#55) ---
 # git は --repo を指定しても、1 番目の位置引数があればそれをリポジトリとして使う(git push --help:
 # "If both are specified, the command-line argument takes precedence")。git push --repo main x は
 # リモート x へ現在ブランチを push するため、現在ブランチが main / develop なら拒否する。
