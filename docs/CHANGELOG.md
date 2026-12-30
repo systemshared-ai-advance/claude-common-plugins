@@ -4,6 +4,43 @@
 
 <!-- 新しいエントリはこの行の直下に追加 -->
 
+## [0.1.35] - 2026-12-30
+
+スクリプトの整理と、文書の全面的な見直しである。スキルの名前、スクリプトのパス、引数、出力の形、終了コードは変えていない。
+
+### 変更
+- repo-workflow プラグイン: `merge-pr.sh` と `pre-push-guard.sh` の重複した処理を関数にまとめた。判定、出力、GitHub への呼び出しは変えていない（repo-workflow 0.2.11）
+- docs プラグイン: docsys（`docgen.py`、`schemacheck.py`、`svgembed.py`、図の部品の `diagsvg.py` と `pkgplan.py`）の重複した処理をまとめた。生成する HTML と SVG は変わらない。Windows でだけ、パッケージ図の仕様の文字列に CRLF があるとき、改行を 2 つではなく 1 つと数える（docs 0.2.7）
+- core-dev プラグイン: `run-tests.sh` と `check-sync.sh` を整理した。`run-tests.sh --selftest` は、自分が作ったログを終わりに消す（core-dev 0.2.13）
+- 開発 VPS（`vps/`）: `claude-vps.sh` の重複を関数と定数にまとめた。動作は変えておらず、スクリプトの版は 0.2.0 のままである。設定済みの VPS でやり直す作業はない
+
+### 追加
+- `core-dev` のスクリプトの試験（`plugins/core-dev/tests/`）を足し、`merge-pr.sh`、2 つのガード、docsys、`claude-vps.sh` の試験を増やした
+- README: リポジトリの構成、試験の一覧と所要時間、consumer が `plugin_sha` を上げる手順の節を足した
+
+### 修正
+- README、MIGRATION.md: 今の状態と違う記述を直した（validate のコマンドと検査の範囲、クラウドセッションでのプラグインの導入、ガードの写しの扱い、版とタグの運用、config-sync の拠点の数など）
+- repo-workflow プラグイン: スキルの記述を、ワーカープールによる API 起動、フェーズごとの条件、CI を導入したリポジトリの扱いを定めた consumer の規則に合わせた
+- core-dev プラグイン: orchestration-core のモデルと effort の決まり方、Agent Teams の動作を今の Claude Code に合わせた。code-review は、不具合でない HIGH が残るときも `VERDICT: REQUEST_CHANGES` とすることを明記した。git-workflow は、リポジトリの規則が PR の本文の形を定めるときはそれに従うと書いた
+- core-dev プラグイン: api-design の例（`Sunset` ヘッダーの日付、`z.email()`、DRF の `IsAuthenticated` の import）、test-run-discipline の Bash の出力の上限の説明、config-sync の claude-dev-template への反映の手順（Issue と `develop` 宛ての PR）を直した
+- java-dev プラグイン: Spring Boot 4、JUnit 6、Testcontainers 2 に合わせて例を直した。コンパイルできない例と、転送ヘッダーの設定の誤り、git の履歴を検査しない `git secrets` のコマンドを直した（java-dev 0.1.5）
+- dotnet-dev プラグイン: コンパイルできない minimal API の例、EF Core 9 以降で失敗する `WebApplicationFactory` の例を直し、xUnit v3 と .NET 10 の試験の実行の説明を足した。対応していない NUnit の記述を消した（dotnet-dev 0.1.4）
+- python-dev プラグイン: 存在しない `scripts/stack-check.sh` への参照を、検査の断片（`.claude/ext/`）の説明に置き換え、確かめた版を更新した（python-dev 0.1.3）
+- web-dev プラグイン: `wrangler d1 migrations apply` の既定の対象と、`wrangler types` が Secret の型を作ることの記述の誤りを直し、TypeScript、Node.js、Hono の版の条件を足した（web-dev 0.1.3）
+- docs プラグイン: `pack_doc.py` のエラーの番号、docsys のキーと制限、写しを持つリポジトリでの手順、anydoc と officecli の導入の説明を、実装と配布元に合わせた
+- docs プラグイン: frontend-slides の確かめる画面サイズの参照先、markdown-conventions の md のままにする文書、uml-svg の部品と配色と制限の説明、doc-reviewer の `<root>` の決め方を直した
+- `marketplace.json` と `plugin.json`、repo-workflow の `hooks/hooks.json` の `description` を今の内容に合わせた
+- 開発 VPS: 手順書と設計書の抜けと誤りを直した（外向き通信の制限の範囲、ログインの期限、開発者の停止と再開、設定の値の書き方など）
+
+### consumer が `plugin_sha` を上げるとき
+- `.claude/hooks/pre-push-guard.sh` の写しを新しい版と同じ内容にする。忘れても失敗する検査はない。`mcp-branch-guard.sh` と、`hooks/hooks.json` の matcher は変わっていない
+- フックのテストの写し（`.claude/hooks/tests/` の `test-pre-push-guard.sh` と `test-mcp-branch-guard.sh`）にも、新しい版の変更を入れる。`mcp-branch-guard.sh` は変わっていないが、その試験は変わった。写しは、ガードのパスと、`settings.json` の登録と `permissions.deny` を確かめる部分がプラグインの試験と違うため、ファイルごと置き換えない
+- docsys の写し（`.claude/vendor/docsys/`）を作り直す。手順は README の「consumer が `plugin_sha` を上げる手順」
+
+### この文書の補足
+- 0.1.24 は欠番である。ブランチで使った後、マージの前に 0.1.25 と 0.1.26 へ振り直した
+- 次の PR は、項目を足さずにマージし、後の項目にも書いていない: #1（2026-09-25、changelog-commit に、タグを push できない環境で Release のワークフローを `workflow_dispatch` で起動してタグを作る手順を足した、版は上げていない）、#17（2026-11-19、所有者の名前の修正、repo-workflow 0.1.2）、#22（2026-12-02、changelog-commit を使う時期、core-dev 0.2.6）、#24（2026-12-03、作業ブランチの PR の検査を変更した範囲の試験と `validate-repo.sh` にし、証跡の行から `run-checks=PASS` を外した、repo-workflow 0.2.0）、#27（2026-12-04、CI を導入していないリポジトリの扱い、repo-workflow 0.2.1）、#29（2026-12-09、レビューの判定の統一と委譲の指示の見直し、repo-workflow 0.2.2、core-dev 0.2.7、docs 0.1.7、java-dev と dotnet-dev 0.1.3、python-dev と web-dev 0.1.1）、#31（2026-12-09、スキルを規則の PR 本文と検査の記録に合わせる、repo-workflow 0.2.3）、#55（2026-12-22、`merge-pr.sh` の自己保護のパスの試験だけの変更、版は上げていない）
+
 ## [0.1.34] - 2026-12-25
 
 ### 修正
@@ -44,6 +81,8 @@
 
 ### 修正
 - docs プラグイン: cognitive-rhythm-writing の点検手順の番号と、残してよい形の数の誤りを直した。
+
+プラグインの版は、core-dev 0.2.11、docs 0.2.6、java-dev 0.1.4、python-dev 0.1.2、web-dev 0.1.2 である。
 
 ## [0.1.28] - 2026-12-22
 
