@@ -8,13 +8,13 @@
 
 ## effort の指定
 
-`effort` を省略したサブエージェントの effort は、次の順で決まる: 環境変数 `CLAUDE_CODE_EFFORT_LEVEL` → エージェント定義またはスキルの effort → 環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT` → セッションの設定（`/effort` または settings）。ユーザーが明示しない限り `effort` を渡さず、この順に従わせる。
+`effort` を省略したサブエージェントの effort は、次の順で決まる: 環境変数 `CLAUDE_CODE_EFFORT_LEVEL` → エージェント定義の `effort` → 起動元のサブエージェントの `effort`、またはそのターンだけに設定されたレベル（スキルの `effort` など） → 環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT` → セッションの設定（`/effort`、`--effort`、settings）。セッションの設定は、メインと同じモデルで動くサブエージェントにだけ適用される。メインと別のモデルのレベルを決めるには、エージェント定義の `effort` か `CLAUDE_CODE_SUBAGENT_EFFORT` を使う。ユーザーが明示しない限り `effort` を渡さず、この順に従わせる。
 
 - Workflow ツール: `agent(prompt, {model, effort})` の `opts.effort` は省略する。
 - Agent ツール: `effort` パラメータは省略する（スキーマ上も「ユーザーや CLAUDE.md・スキルが明示的に求めた場合のみ設定し、自分の判断では設定しない」とされている）。
 - ユーザーが effort レベルを明示的に指示した場合（例:「xhigh で」）のみ、そのレベルをそのまま渡す。
 - 委譲プロンプト冒頭に思考の深さを英文で明記することは行わない。
-- サブエージェント全体の effort の既定を変える場合は環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT` を使う（model の既定は SKILL.md「1. モデルルーティング」の `model` の項）。
+- サブエージェント全体の effort の既定を変える場合は環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT` を使う。fork、サブエージェントで動くスキル、チームメイトには適用されない（model の既定は SKILL.md「1. モデルルーティング」の `model` の項）。
 
 ## Step 1: 即決表
 

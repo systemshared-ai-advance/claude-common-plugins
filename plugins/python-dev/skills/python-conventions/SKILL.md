@@ -1,6 +1,6 @@
 ---
 name: python-conventions
-description: Python coding conventions for the Python API stack (FastAPI, pytest, uv) covering the Python version floor, uv project and lock file usage, pyproject.toml, the check commands (ruff, mypy, pytest, pip-audit), type hints, pure domain modules, error handling, and package index access in a Claude Code cloud session. Use when writing or editing Python files (*.py), pyproject.toml, uv.lock, .python-version, or scripts/stack-check.sh in a Python project. Not for FastAPI routes and Pydantic models (see fastapi-patterns) or test code (see pytest-testing).
+description: Python coding conventions for the Python API stack (FastAPI, pytest, uv) covering the Python version floor, uv project and lock file usage, pyproject.toml, the check commands (ruff, mypy, pytest, pip-audit), type hints, pure domain modules, error handling, and package index access in a Claude Code cloud session. Use when writing or editing Python files (*.py), pyproject.toml, uv.lock, .python-version, or the check commands in .claude/ext/stack/checks.txt or .claude/ext/repo/checks.txt in a Python project. Not for FastAPI routes and Pydantic models (see fastapi-patterns) or test code (see pytest-testing).
 ---
 
 # Python Coding Conventions
@@ -9,7 +9,7 @@ Language-agnostic rules (naming, file size, immutability, error handling, input 
 
 ## Python Version
 
-- Declare the floor in `pyproject.toml` as `requires-python = ">=3.11"`. FastAPI 0.162.7 and pydantic-settings 2.16.3 (the versions checked for this skill, 2026-11-14) declare `Requires-Python: >=3.11`. pip-audit needs 3.10 or later. When a newer FastAPI raises its floor, raise `requires-python` with it.
+- Declare the floor in `pyproject.toml` as `requires-python = ">=3.11"`. FastAPI 0.170.6 and pydantic-settings 2.16.4 (the versions checked for this skill, 2026-12-30) declare `Requires-Python: >=3.11`. pip-audit needs 3.10 or later. When a newer FastAPI raises its floor, raise `requires-python` with it.
 - The Python minor version installed in a Claude Code cloud session is not documented. Check it with `python3 -V`, and pin the project's version with `uv python pin <version>`, which writes `.python-version`. Commit `.python-version`.
 - This section is the one place that states the version floor. Other skills in this plugin refer to it.
 
@@ -56,15 +56,9 @@ build-backend = "uv_build"
 
 ## Check Commands
 
-The stack check script (`scripts/stack-check.sh` in a repository made from the template) lists the checks once. The template design gives this set for the Python API stack:
+The checks for the Python API stack are these commands, run from the repository root:
 
 ```bash
-#!/bin/bash
-set -euo pipefail
-if [ ! -f pyproject.toml ]; then
-  echo "::warning::pyproject.toml not found; skipping checks"
-  exit 0
-fi
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy .
@@ -72,9 +66,9 @@ uv run --locked pytest
 uv run --locked pip-audit --skip-editable
 ```
 
-The script name comes from the project template. A project without it runs the same commands directly.
+In a repository made from the template, write them one command per line in `.claude/ext/repo/checks.txt` (`.claude/ext/stack/checks.txt` belongs to a stack overlay). `scripts/run-checks.sh` runs each line with `bash -c` from the repository root. A project without the template runs the same commands directly.
 
-- `ruff format --check` and `--locked` are additions to the design's example; `--skip-editable` stops pip-audit from reporting the project itself, which uv installs as an editable package and which is not on PyPI (checked with pip-audit 2.10.1).
+- `--skip-editable` makes pip-audit skip the project itself, which uv installs as an editable package. Without it, pip-audit reports that it could not find the project on PyPI (checked with pip-audit 2.10.1).
 - With no arguments, `pip-audit` audits the environment it runs in, so `uv run pip-audit` audits the project's `.venv/`. It exits with code 1 when it finds a known vulnerability.
 - How to run tests and report results is in `core-dev:test-run-discipline`.
 
@@ -165,4 +159,4 @@ These are suggestions to wire up as PostToolUse/Stop hooks in your own settings,
 
 ## Origin
 
-Written for this plugin without a prior Python rule set. Rules come from the template stack design and the technology stack research for the Python API stack (S2: Python, FastAPI, pytest, uv; the stack check example, the cloud session's allowlist and installed tools, the pip-audit requirements) and from the official documentation of uv (projects, locking and syncing), Ruff (configuration and settings), mypy, and pip-audit, checked on 2026-11-14 with uv 0.11, Ruff 0.17, mypy 2.4, and pip-audit 2.10.1. The section layout follows `web-dev:typescript-conventions`.
+Written for this plugin without a prior Python rule set. Rules come from the template stack design and the technology stack research for the Python API stack (S2: Python, FastAPI, pytest, uv; the check commands, the cloud session's allowlist and installed tools, the pip-audit requirements) and from the official documentation of uv (projects, locking and syncing), Ruff (configuration and settings), mypy, and pip-audit, checked on 2026-12-30 with uv 0.11 and 0.14, Ruff 0.17, mypy 2.5, and pip-audit 2.10.1. The section layout follows `web-dev:typescript-conventions`.

@@ -1,5 +1,5 @@
 {
-  "description": "repo-workflow のガード: main / develop / ロックのブランチへの push と、GitHub MCP によるそれらのブランチへの書き込みと PR のマージを拒否する",
+  "description": "repo-workflow のガード: git、jj、gh、GitHub MCP による main / develop / ロックのブランチへの push と書き込み、force push、リモートの ref の削除、PR のマージ、auto-merge の有効化、PR のブランチの更新を拒否する",
   "hooks": {
     "PreToolUse": [
       {

@@ -12,7 +12,7 @@ Language-agnostic rules (naming, file size, immutability, error handling, input 
 - Use npm. Commit `package-lock.json` and install with `npm ci`.
 - Do not use bun in a Claude Code cloud session. The Claude Code documentation reviewed for the stack design lists a known proxy compatibility problem between bun and the session's network proxy; recheck it against the current documentation before relaxing this rule.
 - Set `"type": "module"` in `package.json` and write ES modules only.
-- Declare the Node version in `engines.node`. Vitest needs Node 22.12.0 or later (the requirement recorded in the stack design; a newer Vitest major version can raise it); check with `node -v`.
+- Declare the Node version in `engines.node`. Use the highest floor among the dependencies (`npm view <package> engines`). On 2026-12-30, Vitest 5.1.2 needs Node 22.12.0 or later, wrangler 4.177.0 needs 22.19.0, React Router 8.5.5 needs 22.22.0, and jsdom 31.3.0 needs 22.22.2 on the 22 line, so a project that uses all of them needs 22.22.2 or later. Newer versions can raise the floor. Check the installed version with `node -v`.
 - Put every check command in `package.json` scripts so that local runs and CI call the same commands:
 
 ```json
@@ -147,6 +147,7 @@ Code that runs on a Web-standard runtime (Cloudflare Workers, the browser) must 
 ## Linting and Formatting
 
 - ESLint uses the flat config `eslint.config.js` with `js.configs.recommended` and `tseslint.configs.recommended` (`typescript-eslint`), and ignores build output (`dist/`) and generated directories.
+- Pin TypeScript to a version that `typescript-eslint` supports. typescript-eslint 8.79.0 (checked on 2026-12-30) accepts TypeScript `>=4.8.4 <6.1.0`, so use TypeScript 6.0.x; installing it with TypeScript 7 fails with `ERESOLVE`.
 - Prettier formats all files. Keep the configuration in `.prettierrc.json` (the reference project uses `{ "printWidth": 100 }`). Do not hand-format against Prettier.
 
 ## Anti-Patterns to Avoid

@@ -90,12 +90,7 @@ Use the density limits and mandatory CSS block in `STYLE_PRESETS.md`.
 
 ### 6. Validate
 
-Check the finished deck at these sizes:
-- 1920x1080
-- 1280x720
-- 768x1024
-- 375x667
-- 667x375
+Check the finished deck at every size listed under "Validation Sizes" in `STYLE_PRESETS.md`.
 
 If browser automation is available, use it to verify no slide overflows and that keyboard navigation works.
 

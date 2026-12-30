@@ -5,32 +5,28 @@ description: Officeファイル（xlsx/docx/pptx/pdf/ods等）をMarkdownに変�
 
 # anydoc — Office→Markdown変換CLI
 
-Firecrawl製のRust製ドキュメント変換CLI。Officeファイルを単体のMarkdownに変換する。xlsxはシートごとに見出し＋Markdown表として出力されるため、**ブック同士のテキスト差分比較（diff）やLLMへの入力に適する**。
+Firecrawl製のドキュメント変換CLI。Officeファイルを単体のMarkdownに変換する。変換の本体はRustのライブラリで、CLIはnpmパッケージ `@firecrawl/anydoc` に入っている。xlsxはシートごとのMarkdown表として出力され、表示されるシートが2つ以上あれば表の前に `## シート名` の見出しが付くため、**ブック同士のテキスト差分比較（diff）やLLMへの入力に適する**。
 
 - リポジトリ: <https://github.com/firecrawl/anydoc>（crates.io のクレート名は `anydoc`）
-- 対応入力: `doc, docx, odt, pdf, ppt, pptx, rtf, epub, xlsx, ods, odp, csv`
-- 形式判定はファイル内容ベース（拡張子はフォールバック）
+- 対応入力: `doc, docx, odt, pdf, ppt, pptx, rtf, epub, xlsx, ods, odp, csv`（`xls`、`xlsm`、`xlsb`、`docm`、`pptm`、`ppsx` などの拡張子も、対応する形式として読む）
+- 形式判定はファイル内容ベース（拡張子は、内容で判定できないCSVのときに使う。stdinのCSVには `--format csv` が必要）
 
 ## インストール
 
-推奨は npm 経由（初回実行時にプラットフォーム別のprebuiltバイナリを取得する。実体はRustバイナリでNode依存は配布のみ）。
+npm で導入する。Node.js 20 以上が必要（CLIはNode.jsで動き、npmが一緒にインストールするプラットフォーム別のRustのprebuiltバイナリを呼び出す）。
 
 ```powershell
 npm install -g @firecrawl/anydoc   # 恒久インストール（anydoc コマンドが使えるようになる）
-anydoc --version                    # 動作確認（例: 0.1.8）
+anydoc --version                    # 動作確認（例: 0.2.5）
 ```
 
-インストールせず単発利用する場合:
+インストールせず単発利用する場合（パッケージとバイナリは初回実行時に取得される）:
 
 ```powershell
 npx @firecrawl/anydoc report.docx
 ```
 
-Rustツールチェーンがある環境なら cargo でも導入できる:
-
-```powershell
-cargo install anydoc
-```
+crates.io の `anydoc` はライブラリだけで、コマンドを含まない（`cargo install anydoc` では導入できない）。Rustのプログラムから使うときは `cargo add anydoc` で依存に加える。
 
 ## 基本使用方法
 
@@ -41,6 +37,10 @@ anydoc - --format csv < data.csv     # stdinから読み、--formatで形式指�
 anydoc input.bin --format docx -o out.md   # 拡張子が無い/偽装されている場合の明示指定
 anydoc --help                        # 全オプション
 ```
+
+終了コードは、0=成功、1=読み込みか変換の失敗（出力の書き込みの失敗を含む）、2=使い方の誤り、3=PDFにOCRが必要なページがある、の4つ。
+
+スキャンや画像だけのページを持つPDFは、手元では変換できない（終了コード3）。`--ocr hosted` を付けると文書をFirecrawlの外部サービスへ送って変換するので、外部に出してよい文書にだけ使う。
 
 ## バッチ変換（ディレクトリ一括）
 
@@ -72,7 +72,7 @@ Get-ChildItem $src -Recurse -Include *.xlsx,*.docx,*.pptx | ForEach-Object {
 
 - 出力mdのファイル名は「元ファイル名 + `.md`」とし（拡張子を置換しない）、元の拡張子情報を保持すると突合が楽になる。
 - 変換元ファイルは読み取りのみ。**出力先を変換元フォルダ内にしない**こと。
-- xlsxのふりがな（PHONETIC）データは出力に混入することがある。diff目的では両側とも同条件で変換すれば実害はない。
+- xlsxの非表示のシート・行・列は出力されない。diffでは、非表示の部分の違いは現れない。ふりがな（PHONETIC）のデータも出力されない。
 - ファイル名に末尾スペースや日本語が含まれていてもCLIは処理できるが、シェルのクォートを厳密に行うこと（`while IFS= read -r` パターン推奨）。
 - 図形・画像内テキストや複雑な結合セルのレイアウトは失われることがある。差分の「有無」の検出には十分だが、レイアウト再現には使わない。
 - 失敗ファイルは `_errors.log` 等に記録し、変換後に件数を元ファイル数と突合して欠落を検出する。

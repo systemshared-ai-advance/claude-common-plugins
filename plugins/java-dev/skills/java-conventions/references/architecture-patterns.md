@@ -78,14 +78,16 @@ public class SearchCriteria {
 ## Sealed Types for Domain Results
 
 ```java
-public sealed interface PaymentResult permits PaymentSuccess, PaymentFailure {
+// No permits clause needed: the implementations are declared in the same file
+public sealed interface PaymentResult {
     record PaymentSuccess(String transactionId, BigDecimal amount) implements PaymentResult {}
     record PaymentFailure(String errorCode, String message) implements PaymentResult {}
 }
 
+// Pattern matching in switch: Java 21+
 String message = switch (result) {
-    case PaymentSuccess s -> "Paid: " + s.transactionId();
-    case PaymentFailure f -> "Failed: " + f.errorCode();
+    case PaymentResult.PaymentSuccess s -> "Paid: " + s.transactionId();
+    case PaymentResult.PaymentFailure f -> "Failed: " + f.errorCode();
 };
 ```
 

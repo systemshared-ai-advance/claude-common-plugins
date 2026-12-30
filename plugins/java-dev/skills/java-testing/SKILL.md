@@ -1,13 +1,13 @@
 ---
 name: java-testing
-description: Java and Spring Boot testing practices covering JUnit 5, Mockito, AssertJ, MockMvc, Testcontainers, TDD workflow, and JaCoCo coverage. Use when writing or editing test files under src/test/java, or when adding features/bug fixes that need accompanying tests. Not for general coding style (see java-conventions), security (see java-security), or REST/JPA architecture (see springboot-patterns).
+description: Java and Spring Boot testing practices covering JUnit Jupiter (JUnit 5 and 6), Mockito, AssertJ, MockMvc, Testcontainers, TDD workflow, and JaCoCo coverage. Use when writing or editing test files under src/test/java, or when adding features/bug fixes that need accompanying tests. Not for general coding style (see java-conventions), security (see java-security), or REST/JPA architecture (see springboot-patterns).
 ---
 
 # Java Testing
 
 ## Test Framework
 
-- **JUnit 5** (`@Test`, `@ParameterizedTest`, `@Nested`, `@DisplayName`)
+- **JUnit Jupiter** (`@Test`, `@ParameterizedTest`, `@Nested`, `@DisplayName`): JUnit 6 with Spring Boot 4, JUnit 5 with Spring Boot 3
 - **AssertJ** for fluent assertions (`assertThat(result).isEqualTo(expected)`)
 - **Mockito** for mocking dependencies
 - **Testcontainers** for integration tests requiring databases or services
@@ -31,7 +31,7 @@ Mirror the `src/main/java` package structure in `src/test/java`.
 3. Refactor with tests green
 4. Enforce coverage (JaCoCo)
 
-## Unit Test Pattern (JUnit 5 + Mockito)
+## Unit Test Pattern (JUnit Jupiter + Mockito)
 
 ```java
 @ExtendWith(MockitoExtension.class)
@@ -94,7 +94,7 @@ void applyDiscount(BigDecimal price, int pct, BigDecimal expected) {
 @WebMvcTest(OrderController.class)
 class OrderControllerTest {
     @Autowired MockMvc mockMvc;
-    @MockBean OrderService orderService;
+    @MockitoBean OrderService orderService;
 
     @Test
     void returnsOrders() throws Exception {
@@ -115,6 +115,9 @@ class OrderControllerTest {
 }
 ```
 
+`@MockitoBean` (`org.springframework.test.context.bean.override.mockito`) needs Spring Boot 3.4 or later; on 3.3 and earlier use `@MockBean`, which Spring Boot 4 removed.
+Spring Boot 4 has the MVC test annotations in `org.springframework.boot.webmvc.test.autoconfigure` (starter `spring-boot-starter-webmvc-test`); Spring Boot 3 has them in `org.springframework.boot.test.autoconfigure.web.servlet`.
+
 ## Integration Tests (SpringBootTest + Testcontainers)
 
 ```java
@@ -124,7 +127,7 @@ class OrderControllerTest {
 class OrderIntegrationTest {
 
     @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -147,6 +150,9 @@ class OrderIntegrationTest {
 }
 ```
 
+The example is for Testcontainers 2 (`org.testcontainers.postgresql.PostgreSQLContainer`, artifacts `testcontainers-postgresql` and `testcontainers-junit-jupiter`), which Spring Boot 4 manages.
+With Testcontainers 1 (Spring Boot 3), use `org.testcontainers.containers.PostgreSQLContainer<?>` and the artifacts `postgresql` and `junit-jupiter`.
+
 Use reusable Testcontainers instances for Postgres/Redis to mirror production; wire via `@DynamicPropertySource`.
 
 ## Persistence Tests (DataJpaTest)
@@ -166,6 +172,8 @@ class OrderRepositoryTest {
     }
 }
 ```
+
+Spring Boot 4 has `@DataJpaTest` in `org.springframework.boot.data.jpa.test.autoconfigure` (starter `spring-boot-starter-data-jpa-test`) and `@AutoConfigureTestDatabase` in `org.springframework.boot.jdbc.test.autoconfigure`.
 
 ## Test Data Builders
 
@@ -191,7 +199,7 @@ Target 80%+ line coverage. Focus on service and domain logic; skip trivial gette
 <plugin>
   <groupId>org.jacoco</groupId>
   <artifactId>jacoco-maven-plugin</artifactId>
-  <version>0.8.14</version>
+  <version>0.8.16</version>
   <executions>
     <execution>
       <goals><goal>prepare-agent</goal></goals>

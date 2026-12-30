@@ -37,8 +37,8 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 |---|---|
 | `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/diagsvg.py` | 部品ライブラリ。汎用部品とUML部品を収録 |
 | `${CLAUDE_PLUGIN_ROOT}/docsys/diagrams/pkgplan.py` | 構成案パッケージ図の部品。`plan_diagram(spec, path)`（構成案）と `migration_diagram(spec, path)`（集約・移行）。高さ自動、矢印のレーン分け付き |
-| `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/compare.py` | 元画像との4分割比較（再現のときだけ使う）。`python3 "${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/compare.py" out.svg original.png cmp.png` |
-| `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/montage.py` | 複数のSVGを1枚の一覧画像にする。`python3 "${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/montage.py" montage.png out/*.svg` |
+| `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/compare.py` | 元画像との4分割比較（再現のときだけ使う）。`python3 "${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/compare.py" out.svg original.png cmp.png`。`out.svg` の隣に `out.png` を書く（同じ名前のファイルは上書きされる）ので、元画像を別の名前にする |
+| `${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/montage.py` | 複数のSVGを1枚の一覧画像にする。`python3 "${CLAUDE_PLUGIN_ROOT}/skills/uml-svg/scripts/montage.py" montage.png out/*.svg`。各 SVG の隣に同じ名前の PNG も書く |
 | `examples/uml/` | UML図8種の生成コード、レビュー記録、完成見本 |
 | `examples/package-plan/` | 構成案パッケージ図 2 種の生成コード、レビュー記録、完成見本 |
 
@@ -79,7 +79,7 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 | `<style>` | `要素名{表示属性:値;...}` の規則だけ。docsys が表示属性に置き換える |
 | id | 1 つの SVG の中で重複させない。docsys が `f<番号>-` の接頭辞を付ける |
 
-取り込んだ後に `python -X utf8 -I -B "${CLAUDE_PLUGIN_ROOT}/docsys/docgen.py" build <root>` で HTML を生成し、続けて同じ `<root>` に `check` を実行して、どちらも終了コード 0 になることを確かめる。
+取り込んだ後に、`docs:html-design-doc` の手順 4 の `build` で HTML を生成し、続けて手順 5 の `check` を実行して、どちらも終了コード 0 になることを確かめる。使う `docgen.py` と `<root>` も手順 4 に従う。
 
 ## レイアウトの目安（1448×1086、新規作図のとき）
 
@@ -108,7 +108,7 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 
 | 部品 | 用途 |
 |---|---|
-| `Doc(title, subtitle=..., title_fs=72)` | キャンバスとヘッダー |
+| `Doc(title, subtitle=..., title_fs=72)` | キャンバスとヘッダー。`subtitle` を省くと「オンライン書店システム例」（見本の副題）が入るので、必ず渡す |
 | `footer(note)` | 説明帯 |
 | `box(x,y,w,h, label, band=32)` | 上部に水色の帯がある角丸の箱 |
 | `plain(x,y,w,h)` | 帯の無い箱 |
@@ -126,16 +126,20 @@ description: UML 図（配置・コンポーネント・ステートマシン・
 
 ## 配色
 
-部品はすべて次の配色で描かれる。新しい部品を作るときも、この定数を使う。
+部品は、主に `diagsvg.py` の次の定数の色で描かれる。新しい部品を作るときも、この定数を使う。
 
 | 定数 | 色 | 用途 |
 |---|---|---|
-| INK | `#13294b` | 線・文字 |
-| BAND | `#a9d3fb` | 帯 |
-| BODY | `#eef6ff` | 箱の本体 |
-| ACCENT | `#0b6fd8` | ロゴ・番号・強調 |
-| RULE | `#2a8cf0` | 罫線 |
-| FOOT | `#e6f1fd` | フッター |
+| INK | `#13294b` | 線・矢じり・黒丸・アイコン |
+| TEXT | `#1b2a44` | 文字 |
+| BAND | `#a9d3fb` | 見出し帯・タブ・ひし形、立体の側面・上面 |
+| BODY | `#eef6ff` | 箱と楕円の本体 |
+| SOFT | `#dcecfd` | コンポーネントのアイコンの塗り |
+| ACCENT | `#0b6fd8` | ロゴ・タイトルの前半・番号の丸・楕円とひし形の輪郭 |
+| RULE | `#2a8cf0` | ヘッダーの罫線、フッターの電球のアイコン |
+| FOOT | `#e6f1fd` | フッターの背景 |
+
+副題とステレオタイプの文字など、定数にない色を部品の中に直接書いている箇所もある。`pkgplan.py` は、ほかに GREY（`#f1f4f8`。「外す」「参照のみ」の箱）と MUTED（`#5a6a85`。補助文字）を使う。
 
 文字は Noto Sans CJK の太字だと横幅が広い。
 

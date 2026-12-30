@@ -9,6 +9,7 @@ description: Markdownファイル（.md）を作成・編集するときに必�
 
 - mdは人間が読まないメモだけに使う。
 - 例外として、GitHubが表示する `README.md` と `CONTRIBUTING.md` はmdのまま書く。
+- リポジトリの規則がmdのままにすると定める文書（例: `CHANGELOG.md`、`docs/acceptance/*.md`、`tasks/*.md`、`specs/README.md`、`CLAUDE.md` やスキルなどClaudeが読む指示）もmdで書く。
 - 人が読む設計書は `.doc.yaml` に書いてHTMLを生成する（`docs:html-design-doc`）。
 - 人が読む設計書以外の資料はHTMLで作る（`docs:html-handout`）。
 

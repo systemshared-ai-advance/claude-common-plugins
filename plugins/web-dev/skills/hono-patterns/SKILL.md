@@ -5,7 +5,9 @@ description: Hono API patterns for the TypeScript web stack covering the app fac
 
 # Hono Patterns
 
-Hono has no dependencies and uses only Web-standard APIs. The same code runs on Cloudflare Workers, AWS Lambda (through the Lambda adapter), and Node.js (through the Node adapter).
+Hono has no dependencies and uses only Web-standard APIs. The same code runs on Cloudflare Workers, AWS Lambda (through the Lambda adapter), and Node.js (through the Node adapter, `@hono/node-server`).
+
+The examples type-check with Hono 4.13 and Hono 5.0 (checked on 2026-12-30). In Hono 5, the package is ES modules only, and the runtime adapters are separate packages: the Lambda adapter is `@hono/aws-lambda` (in Hono 4, `hono/aws-lambda`).
 
 ## App Factory with Injected Dependencies
 
@@ -39,7 +41,7 @@ export default {
 ```
 
 - Type `Bindings` (environment variables and platform bindings, read with `c.env`) and `Variables` (values set by middleware, read with `c.get`) through the `Hono` generics. Do not read `process.env`.
-- Secrets are not written in `wrangler.jsonc`, so they do not appear in the generated `worker-configuration.d.ts`. Declare their types in a separate type and intersect it into the `Bindings` type.
+- Secret values are not written in `wrangler.jsonc`. `wrangler types` generates the types of secrets from the names in `secrets.required` of `wrangler.jsonc` or, when that is not set, from `.dev.vars` or `.env`. When the project uses none of these, declare the types of the secrets in a separate type and intersect it into the `Bindings` type.
 
 ## Routers and Middleware
 
@@ -63,6 +65,7 @@ export function invalid(field: string, message: string): HTTPException {
 - Return 415 when a JSON endpoint receives a `Content-Type` other than `application/json` (ignore parameters such as `charset`, compare case-insensitively).
 - Return 413 when the body exceeds a fixed byte limit. Read the body as a stream and stop at the limit, so that a request without `Content-Length` cannot make the server read an unlimited body.
 - Parse path parameters strictly (for example, accept only positive integers for IDs) and return 404 or 400 for anything else.
+- Narrow the parsed body with a type guard (see `typescript-conventions`). `c.req.json()` resolves to `unknown` in Hono 5 and to `any` in Hono 4.
 - Define each response body as a named type in the module shared with the client.
 
 ## Error Responses
@@ -90,7 +93,7 @@ app.onError((error, c) => {
 
 ## Cloudflare Workers and D1
 
-- Run D1 migrations locally with `wrangler d1 migrations apply <db> --local`. Without `--local`, the command changes the remote database.
+- Run D1 migrations locally with `wrangler d1 migrations apply <db> --local`. Local is the default in Wrangler 4; with `--remote`, the command changes the remote database.
 - Regenerate binding types with `wrangler types` after changing `wrangler.jsonc`.
 - Do not deploy from a Claude Code cloud session. `wrangler deploy` needs Cloudflare's API hosts, which a cloud session's default network allowlist does not include, and deployment is not an automatic AI action. Deploy after the merge, as a human operation or from an external pipeline, outside the cloud session.
 
@@ -105,7 +108,7 @@ app.onError((error, c) => {
 | Checking input deep inside business logic | Validate at the route and throw `HTTPException` |
 | `await c.req.json()` with no size or content-type check | Check `Content-Type` and read with a byte limit |
 | `import fs from "node:fs"` in Worker code | Web-standard APIs only |
-| `wrangler d1 migrations apply` without `--local` during development | Add `--local` |
+| `wrangler d1 migrations apply --remote` during development | Use `--local` |
 
 ## Origin
 

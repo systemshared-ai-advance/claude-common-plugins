@@ -4,12 +4,16 @@
 Usage:
     python pack_doc.py SOURCE.html [-o OUT.html] [--lint-only] [--allow NAME ...]
 
-Steps: embed local <img> files as data: URIs, lint against 手順C items 1-5 and
-10-12, inline style.css / interactive.css / interactive.js from ../references
-together with the optional <style data-tokens> block, assert the output, write
-<stem>.packed.html next to the source (or -o). The source is never rewritten.
-Exit 0: written (or clean with --lint-only). Exit 1: lint or pack error,
-nothing written. Exit 2: usage or I/O error.
+Steps: embed local <img> files as data: URIs, run the checks that print the
+codes C-1 to C-5 and C-10 to C-12 (the table in SKILL.md, 手順C, says what each
+code means), inline style.css / interactive.css / interactive.js from
+../references together with the optional <style data-tokens> block, assert the
+output, write <stem>.packed.html next to the source (or -o). The source is
+never rewritten. --lint-only stops after the checks.
+Exit 0: written (or no error with --lint-only). Exit 1: a check or the packing
+failed (a file in ../references that cannot be read included), nothing written.
+Exit 2: usage error, or the source cannot be read or the output cannot be
+written.
 """
 import argparse
 import base64

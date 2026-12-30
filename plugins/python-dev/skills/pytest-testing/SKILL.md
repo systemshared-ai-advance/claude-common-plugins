@@ -5,7 +5,7 @@ description: pytest testing patterns for the Python API stack covering test layo
 
 # pytest Testing
 
-The TDD cycle and the coverage target (80%) are in `core-dev:tdd-testing`. How to run tests and report results is in `core-dev:test-run-discipline`. This skill covers how to write the tests with pytest. Versions checked: pytest 9.2.0, FastAPI 0.162.7 with Starlette 1.10.0.
+The TDD cycle and the coverage target (80%) are in `core-dev:tdd-testing`. How to run tests and report results is in `core-dev:test-run-discipline`. This skill covers how to write the tests with pytest. Versions checked: pytest 9.2.0, FastAPI 0.170.6 with Starlette 1.11.2.
 
 ## Test Tool Stack
 
@@ -14,7 +14,7 @@ The TDD cycle and the coverage target (80%) are in `core-dev:tdd-testing`. How t
 | **pytest** | Test runner, fixtures, `parametrize`, `monkeypatch`, `tmp_path`. Python version floor: see `python-conventions` |
 | **FastAPI `TestClient`** | API tests without starting a server |
 | **`app.dependency_overrides`** | Replace the clock, settings, repositories, and clients in API tests |
-| **httpx2** or **httpx** | The HTTP client `TestClient` is built on. FastAPI's testing page says to install `httpx`. Starlette 1.10.0 (installed with FastAPI 0.162.7) prefers `httpx2` and emits `StarletteDeprecationWarning` when only `httpx` is installed. Add the package the installed Starlette asks for (`uv add --dev httpx2`), and check for that warning after upgrading FastAPI |
+| **httpx2** or **httpx** | The HTTP client `TestClient` is built on. FastAPI's testing page says to install `httpx`. Starlette 1.11.2 (installed with FastAPI 0.170.6) prefers `httpx2` and emits `StarletteDeprecationWarning` when only `httpx` is installed. Add the package the installed Starlette asks for (`uv add --dev httpx2`), and check for that warning after upgrading FastAPI |
 
 ## Configuration
 
@@ -188,4 +188,4 @@ Run them through `core-dev:test-run-discipline` (`run-tests.sh uv run pytest`) a
 
 ## Origin
 
-Written for this plugin without a prior Python rule set. Rules come from the template stack design and the technology stack research for the Python API stack (S2: `uv run pytest`, FastAPI `TestClient` without a server, SQLite for tests) and from the documentation of FastAPI (testing, testing dependencies with overrides, settings, async tests) and pytest (configuration, good integration practices), checked on 2026-11-14 with pytest 9.2.0, FastAPI 0.162.7, and Starlette 1.10.0. AC IDs in test names follow the `AC-001` numbering used in Issues. The section layout follows `web-dev:vitest-testing`.
+Written for this plugin without a prior Python rule set. Rules come from the template stack design and the technology stack research for the Python API stack (S2: `uv run pytest`, FastAPI `TestClient` without a server, SQLite for tests) and from the documentation of FastAPI (testing, testing dependencies with overrides, settings, async tests) and pytest (configuration, good integration practices), checked on 2026-12-30 with pytest 9.2.0, FastAPI 0.170.6, and Starlette 1.11.2. AC IDs in test names follow the `AC-001` numbering used in Issues. The section layout follows `web-dev:vitest-testing`.

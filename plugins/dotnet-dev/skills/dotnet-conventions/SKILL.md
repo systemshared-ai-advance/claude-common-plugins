@@ -1,6 +1,6 @@
 ---
 name: dotnet-conventions
-description: C# and .NET coding conventions covering nullable reference types, immutability, async/await, error handling, guard clauses, and formatting. Use when writing or editing C# files (*.cs), *.csproj, *.sln, or any .NET project code. Not for ASP.NET Core/EF Core-specific patterns (see aspnet-patterns), security (see dotnet-security), or test code (see dotnet-testing).
+description: C# and .NET coding conventions covering nullable reference types, immutability, async/await, error handling, guard clauses, and formatting. Use when writing or editing C# files (*.cs), *.csproj, *.sln, *.slnx, or any .NET project code. Not for ASP.NET Core/EF Core-specific patterns (see aspnet-patterns), security (see dotnet-security), or test code (see dotnet-testing).
 ---
 
 # C# Coding Conventions
@@ -110,7 +110,7 @@ public async Task<ProcessResult> ProcessPaymentAsync(
 These are suggestions to wire up as PostToolUse/Stop hooks in your own settings, not something this plugin installs:
 
 - After editing `.cs` files: run `dotnet format` to auto-format and apply analyzer fixes.
-- After editing `.cs`/`.csproj`/`.sln` files: run `dotnet build` to verify the project still compiles.
+- After editing `.cs`/`.csproj`/`.sln`/`.slnx` files: run `dotnet build` to verify the project still compiles.
 - After behavior changes: run `dotnet test --no-build` on the nearest relevant test project.
 - Before ending a session with broad C# changes: run a final `dotnet build`.
 - Warn on modified `appsettings*.json` files so secrets do not get committed.

@@ -16,6 +16,9 @@ description: C# and .NET testing patterns with xUnit, FluentAssertions, mocking,
 | **WebApplicationFactory** | ASP.NET Core integration tests |
 | **Bogus** | Realistic test data generation |
 
+FluentAssertions 8 and later needs a paid licence for commercial use; version 7 stays under Apache 2.0. AwesomeAssertions is a fork under Apache 2.0.
+The examples are written for xUnit v3 (package `xunit.v3`); the xUnit v2 form (package `xunit`) is noted where it differs.
+
 ## Test Organization
 
 - Mirror `src/` structure under `tests/`.
@@ -136,6 +139,8 @@ public sealed class OrderApiTests : IClassFixture<WebApplicationFactory<Program>
         {
             builder.ConfigureServices(services =>
             {
+                // EF Core 9 and later; leave this line out on EF Core 8, which does not have the type
+                services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
                 services.RemoveAll<DbContextOptions<AppDbContext>>();
                 services.AddDbContext<AppDbContext>(options =>
                     options.UseInMemoryDatabase("TestDb"));
@@ -153,6 +158,10 @@ public sealed class OrderApiTests : IClassFixture<WebApplicationFactory<Program>
 }
 ```
 
+`IDbContextOptionsConfiguration<TContext>` is in `Microsoft.EntityFrameworkCore.Infrastructure`. If it stays registered, EF Core throws because two database providers are configured.
+
+Microsoft discourages the EF Core in-memory provider as a test database: it does not support transactions or raw SQL. Use the real database (next section), or SQLite in-memory mode, when the test depends on query behavior.
+
 ## Testing with Testcontainers
 
 Use when integration tests need real infrastructure (e.g. Postgres) rather than an in-memory stand-in.
@@ -160,12 +169,11 @@ Use when integration tests need real infrastructure (e.g. Postgres) rather than 
 ```csharp
 public sealed class PostgresOrderRepositoryTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        .WithImage("postgres:16-alpine")
-        .Build();
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
 
-    public async Task InitializeAsync() => await _postgres.StartAsync();
-    public async Task DisposeAsync() => await _postgres.DisposeAsync();
+    // xUnit v3; in xUnit v2 both methods return Task
+    public async ValueTask InitializeAsync() => await _postgres.StartAsync();
+    public async ValueTask DisposeAsync() => await _postgres.DisposeAsync();
 
     [Fact]
     public async Task AddAsync_PersistsOrder()
@@ -184,6 +192,8 @@ public sealed class PostgresOrderRepositoryTests : IAsyncLifetime
     }
 }
 ```
+
+The builder takes the image in its constructor since Testcontainers for .NET 4.10; earlier versions use `new PostgreSqlBuilder().WithImage("postgres:16-alpine")`.
 
 ## Test Data Builders
 
@@ -228,6 +238,8 @@ dotnet test tests/MyApp.UnitTests/
 dotnet test --filter "FullyQualifiedName~OrderService"
 dotnet watch test --project tests/MyApp.UnitTests/
 ```
+
+On the .NET 10 SDK, `dotnet test` with xUnit v3 4.0 and later needs `{ "test": { "runner": "Microsoft.Testing.Platform" } }` in `global.json`. With this runner, coverage is `dotnet test --coverage` (package `Microsoft.Testing.Extensions.CodeCoverage`); `--collect:"XPlat Code Coverage"` (package `coverlet.collector`) works only in VSTest mode, without this runner. With this runner, also pass a project or its directory with `--project` (`dotnet test --project tests/MyApp.UnitTests/`): the .NET SDK 10.0.1xx and 10.0.2xx reject the path without it. `--filter "FullyQualifiedName~OrderService"` works unchanged with xUnit v3 4.0 and later.
 
 ## Origin
 

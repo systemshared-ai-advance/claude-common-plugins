@@ -1,5 +1,7 @@
 # MIGRATION
 
+> この文書は、最初のリリース（0.1.0、2026-09-03）のときの移行の記録である。2026-12-30 に内容を確かめ、今の状態と違う箇所に今の状態を書き足した。プラグイン、スキル、エージェント、手順の今の状態は [README.md](README.md) を参照する。
+
 `~/.claude` および `C:/git/training-project-skills/claude-share` に散在していた個人設定・規約・スキルを、チーム共有プラグイン（`mori-claude-tools`）へ移行した記録である。何をどこへ移したか、何を意図的に変えたか、何を残したか、そして何が劣化したかを記す。
 
 移行元は次の 4 か所。
@@ -9,7 +11,7 @@
 - `~/.claude/commands/*`
 - `C:/git/training-project-skills/claude-share/skills/*`
 
-`~/.claude/agents` は存在しない。したがって移行されたエージェントは 0 件であり、本リポジトリの 6 エージェントはすべて新規作成である。
+`~/.claude/agents` は存在しない。したがって移行されたエージェントは 0 件であり、最初のリリースの 6 エージェントはすべて新規作成である。
 
 ## Migrated
 
@@ -82,7 +84,7 @@
 - **テスト実装例の重複排除**: `java-dev/skills/springboot-verification/SKILL.md` から `java-testing` と重複するテスト実装例（JUnit 5 / MockMvc / Testcontainers）を削除し `java-dev:java-testing` へのポインタに置換（235 行 → 131 行）。
 - **Markdown 空行ルールの圧縮**: `core-dev/skills/coding-standards/SKILL.md` の Markdown 空行ルールを 1 行に圧縮し `docs:markdown-conventions` を参照。
 - **相対パス参照の置換**: `docs/skills/cognitive-rhythm-writing/SKILL.md` の相対パス参照を `docs:japanese-tech-writing` に変更。
-- **orchestration-core の任意依存の注記**: `core-dev:orchestration-core` の SKILL.md 冒頭に、Codex は任意であり、使えない場合は `core-dev:code-reviewer` 等の別 Claude モデルでレビューする旨の注記を追加した。本文は個人環境固有の記述（個人パス、確認日、研修ドメインの例、環境設定値）を一般化し、`ecc:code-reviewer` のフォールバック先を `core-dev:code-reviewer` に変更した。個人環境のみのツール（`ecc:cost-report`、`context-budget`、`ecc:strategic-compact`、`iterative-retrieval`、`local-vision-analysis`）への参照と、ECC フックの環境変数チューニング節は削除し、`ecc:planner` は `core-dev:planner` に置き換えた。画像検証の雛形を削除したため雛形番号を詰めた（旧雛形6・7 は雛形5・6）。
+- **orchestration-core の任意依存の注記**: `core-dev:orchestration-core` の SKILL.md 冒頭に、Codex は任意であり、使えない場合は `core-dev:code-reviewer` 等の別 Claude モデルでレビューする旨の注記を追加した（今の規則では、レビューは実装したモデルとは別の Claude モデルが行い、Codex はユーザーが明示的に指示したときだけ使う）。本文は個人環境固有の記述（個人パス、確認日、研修ドメインの例、環境設定値）を一般化し、`ecc:code-reviewer` のフォールバック先を `core-dev:code-reviewer` に変更した。個人環境のみのツール（`ecc:cost-report`、`context-budget`、`ecc:strategic-compact`、`iterative-retrieval`、`local-vision-analysis`）への参照と、ECC フックの環境変数チューニング節は削除し、`ecc:planner` は `core-dev:planner` に置き換えた。画像検証の雛形を削除したため雛形番号を詰めた（旧雛形6・7 は雛形5・6）。
 - **テンプレート CLAUDE.md の縮小**: `templates/CLAUDE.md` からモデル階層・委譲規律・エスカレーション・検証の各節とワークフロー・タスク管理・コア原則を削除し、`core-dev:orchestration-core` へのポインタと未導入時のインストール手順に置き換えた。さらに「スキルの利用」節（インストール手順とスキル一覧表）も削除した。スキル一覧は README に記載している。
 - **出典表記の更新**: java-dev / dotnet-dev の `## Origin` 行の "ECC 2.0.0" を出典 URL 付き表記に変更。
 
@@ -95,7 +97,7 @@
 - **`~/.claude/skills` と `training-project-skills` で一致**: `cognitive-rhythm-writing`、`japanese-tech-writing`、`test-run-discipline`、`orchestration-core`
 - **両者で差異あり**: `html-design-doc`（`SKILL.md` と `references/plantuml-conventions.md`）
 
-各スキルの末尾には `Derived from ECC 2.0.0 ...` の形で出典を記載してある（java-dev / dotnet-dev の全 9 スキル）。
+各スキルの末尾の `## Origin` には、`Derived from the open-source ECC plugin (https://github.com/affaan-m/ECC, v2.0.0) ...` の形で出典を記載してある（java-dev / dotnet-dev の全 9 スキル）。
 
 ## Merged
 
@@ -116,11 +118,11 @@
 - `java-dev:springboot-patterns` → `references/resilience-and-middleware.md`（リトライ、レート制限、フィルタ、可観測性）
 - `core-dev/skills/api-design/SKILL.md` の Implementation Patterns（TypeScript/Next.js, Python/DRF, Go の実装例）を `references/implementation-examples.md` に分離（526 行 → 421 行）。
 
-`docs:html-handout`（移行時の名前は `docs:html-design-doc`）は移行前から `references/`（mermaid-conventions、plantuml-conventions、style.css、template.html）を持っており、構成をそのまま維持している。画像の data URI 化は `scripts/pack_doc.py` が行う。
+`docs:html-handout`（移行時の名前は `docs:html-design-doc`）は移行前から `references/`（mermaid-conventions、plantuml-conventions、style.css、template.html）を持っており、移行ではその構成をそのまま維持した。今の `references/` には、これに加えて svg-conventions.md と、手順 D が使う interactive-components.md、interactive-template.html、interactive.css、interactive.js がある。画像の data URI 化は `scripts/pack_doc.py` が行う。
 
 ### docs スキルの分割（#33）
 
-設計書は YAML の正本から docsys で HTML を生成する方針にし、設計書以外の用途を別のスキルに分けた。
+最初のリリースより後（0.1.18、2026-12-10）の変更である。設計書は YAML の正本から docsys で HTML を生成する方針にし、設計書以外の用途を別のスキルに分けた。
 
 | 旧 | 新 |
 | --- | --- |
@@ -132,7 +134,7 @@
 
 ## New
 
-このリポジトリで新規に作成したもの。移行元は存在しない。
+最初のリリースで、このリポジトリで新規に作成したもの。移行元は存在しない。
 
 | Agent | Model |
 | --- | --- |
@@ -143,7 +145,15 @@
 | `dotnet-dev:dotnet-reviewer` | sonnet |
 | `docs:doc-reviewer` | sonnet |
 
-レビュー系 5 エージェントには `disallowedTools: Write, Edit` を指定し、レビュー中にファイルを書き換えないようにしてある。
+レビュー系 5 エージェントには `disallowedTools: Write, Edit` を指定し、レビュー中に Write と Edit のツールを使えないようにしてある（Bash は制限していない）。
+
+最初のリリースより後に、次のものを足した。エージェントは今は 8 つ（うちレビュー系が 7 つ）である。
+
+- `web-dev` プラグイン（スキルと `web-dev:web-reviewer`）と `python-dev` プラグイン（スキルと `python-dev:python-reviewer`）: 新規に作成した。
+- `repo-workflow` プラグイン: claude-dev-template から作ったリポジトリが写しとして持っていたスキル、スクリプト、フックを移した。
+- `core-dev:config-sync`: `~/.claude/skills/config-sync` を移した。
+- `docs:uml-svg`: 別のプロジェクトで作ったスキルを取り込んだ。
+- 設計書の生成器 docsys（`plugins/docs/docsys/`）と、開発 VPS の共通セットアップ（`vps/`）: 新規に作成した。
 
 ## Project-specific
 
@@ -180,13 +190,13 @@
 ### その他の削除候補
 
 - `continuous-learning-v2`、`learned`（空）
-- Cloudflare 系（`cloudflare` 約 2.1MB、`wrangler`、`workers-best-practices`）— ベンダー提供スキルであり 4 プラグインのスコープ外
+- Cloudflare 系（`cloudflare` 約 2.1MB、`wrangler`、`workers-best-practices`）— ベンダー提供スキルであり、最初の 4 プラグイン（`core-dev`、`java-dev`、`dotnet-dev`、`docs`）のスコープ外
 - `settings.json.{bak,orig,pre-sanitize}`、`settings.local.json.pre-sanitize`
-- `rules/{php,python,react,typescript,web}`、`skills/python-patterns`、`skills/python-testing`、`skills/frontend-patterns` — 今回の 4 プラグインのスコープ外。将来の `python-dev` / `web-dev` プラグインの候補として保留する
+- `rules/{php,python,react,typescript,web}`、`skills/python-patterns`、`skills/python-testing`、`skills/frontend-patterns` — 最初の 4 プラグインのスコープ外。`python-dev` と `web-dev` は後から追加したが、これらを移したものではなく、新しく書いた
 
 ### 移行済みオリジナルの扱い
 
-プラグインのインストール完了後、`~/.claude/skills` にある移行済みスキルのオリジナル、および `~/.claude/rules/{java,csharp}` は削除可能になる。ただし Known regressions の 3 点目に記載の依存があるため、削除は別タスクとして扱う。
+プラグインのインストール完了後、`~/.claude/skills` にある移行済みスキルのオリジナル、および `~/.claude/rules/{java,csharp}` は削除可能になる。ただし Known regressions の 2 点目（スキル名の名前空間化）に記載の依存があるため、削除は別タスクとして扱う。
 
 ## Follow-up (training-project-skills)
 
@@ -201,6 +211,8 @@
 - `claude-share/skills/*`
 
 いずれも本リポジトリの `docs` / `core-dev` / `templates/CLAUDE.md` に移行済みで重複している。削除は本作業のスコープ外であり、別タスクとする。
+
+一方、`core-dev:config-sync` の対応表（`plugins/core-dev/skills/config-sync/references/sync-map.tsv`）は、上の一覧の最初の 5 つを `training-project-skills` にも置いて同期する対象にしている。削除するか同期を続けるかは決まっていない。
 
 ## Review
 
@@ -220,16 +232,8 @@
 
 ### 3. スキル description 内の相互参照の表記ゆれ
 
-core-dev のスキルは相互参照を名前空間付き（`core-dev:security-check`）で書いているが、java-dev / dotnet-dev は素の名前（"see dotnet-conventions"）、docs も素の名前（"use anydoc"）で書いている。動作上の実害は確認していないが、表記が統一されていない。skills 配下は今回の変更スコープ外のため、記録のみとし修正はしていない。
+core-dev、repo-workflow のスキルと、docs の `html-design-doc`、`html-handout`、`uml-svg`、`markdown-conventions`、`frontend-slides` は、相互参照を名前空間付き（`core-dev:security-check`）で書いている。java-dev、dotnet-dev、web-dev、python-dev と、docs の `anydoc`、`officecli` は素の名前（"see dotnet-conventions"、"use anydoc"）で書いている。動作上の実害は確認していないが、表記が統一されていない。
 
 ### 4. `run-tests.sh` の実行権限ビット
 
-Windows では `core.filemode=false`（本リポジトリで確認済み）のため、実行権限ビットが Git に記録されない。`run-tests.sh` は POSIX 環境で `bash` 経由の呼び出しを前提としているが、実行ビットを立てて記録しておくのが安全である。
-
-現在ファイルは未追跡なので、追加と同時に実行ビットを立てる。
-
-```
-git add --chmod=+x plugins/core-dev/skills/test-run-discipline/scripts/run-tests.sh
-```
-
-既に追跡済みの場合は、`git add` の後に `git update-index --chmod=+x <path>` を実行する（`update-index` はインデックスを操作するコマンドであり、未追跡ファイルには使えない）。
+Windows では `core.filemode=false`（移行した環境で確認済み）のため、ファイルを追加しただけでは実行権限ビットが Git に記録されない。`run-tests.sh` は実行権限ビットを立てて記録した（`git ls-files -s` で `100755`）ため、対応は済んでいる。スキルは `bash` 経由で呼び出すため、実行権限ビットがなくても動く。

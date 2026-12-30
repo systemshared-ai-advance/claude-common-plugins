@@ -1,23 +1,25 @@
 ---
 name: issue-pickup
-description: 【凍結】新しい作業には使わない。Issue への着手は repo-workflow:issue-launch（親セッションが子のクラウドセッションを 1 件ずつ起動する）か、対話の repo-workflow:issue-to-pr と repo-workflow:pr-handoff で行う。scripts/pickup.sh も凍結し、使ってよいのは親セッションが次の Issue を選ぶための pickup.sh queue（読み取りだけ）に限る。2.0（plugin_sha からの merge-pr.sh と pickup.sh の取得）と 2.0.1（pre_check_commands）は、ほかのスキルが参照する手順として有効である。対話で 1 件の Issue を実装するときには使用不可 — repo-workflow:issue-to-pr を使用すること。
+description: 【凍結】新しい作業には使わない。Issue への着手は、ワーカープールによる API 起動（ワーカープールが有効なリポジトリ）、repo-workflow:issue-launch（親セッションが子のクラウドセッションを 1 件ずつ起動する）、対話の repo-workflow:issue-to-pr と repo-workflow:pr-handoff のどれかで行う。scripts/pickup.sh も凍結し、使ってよいのは親セッションが次の Issue を選ぶための pickup.sh queue（読み取りだけ）に限る。2.0（plugin_sha からの merge-pr.sh と pickup.sh の取得）と 2.0.1（pre_check_commands）は、ほかのスキルが参照する手順として有効である。対話で 1 件の Issue を実装するときには使用不可 — repo-workflow:issue-to-pr を使用すること。
 ---
 
 # 自動着手の手順書（issue-pickup）
 
 > **凍結（claude-common-plugins#8 の決定 D4、2026-11-17）**
 >
-> - スケジュールタスク（旧称 Routines）は使わない。本書と `scripts/pickup.sh` は凍結し、新しい作業には使わない。ワーカープールへの移行で削除する。
-> - Issue への着手は、`repo-workflow:issue-launch`（人間が起動した親セッションが、Issue ごとに子のクラウドセッションを固定の指示で 1 件ずつ起動する）か、人間が監督する対話のセッションでの `repo-workflow:issue-to-pr` と `repo-workflow:pr-handoff` で行う。どちらもロック `claude/active-work` を使わない。
+> - 本書が書くスケジュールタスク（旧称 Routines。`issues.labeled` と `pull_request.closed` のトリガーと Run now）は使わない。ワーカープールが API トリガーで起動するセッションは、本書ではなく consumer の `.claude/rules/repository-workflow.md` の 1 章に従う。本書と `scripts/pickup.sh` は凍結し、新しい作業には使わない。ワーカープールへの移行で削除する。
+> - Issue への着手は、ワーカープールによる API 起動（ワーカープールが有効なリポジトリ）、`repo-workflow:issue-launch`（人間が起動した親セッションが、Issue ごとに子のクラウドセッションを固定の指示で 1 件ずつ起動する）、人間が監督する対話のセッションでの `repo-workflow:issue-to-pr` と `repo-workflow:pr-handoff` のどれかで行う。どれもロック `claude/active-work` を使わない。
 > - `pickup.sh` で使ってよいのは、親セッションが次の Issue を選ぶための `pickup.sh queue`（読み取りだけ）に限る。`acquire` と `release` は使わない。
 > - 2.0（`plugin_sha` からの `merge-pr.sh` と `pickup.sh` の取得）と 2.0.1（検査の前のコマンド `pre_check_commands`）は、`repo-workflow:issue-launch`、`repo-workflow:issue-to-pr`、`repo-workflow:pr-handoff`、`repo-workflow:release-prep` と consumer の `.claude/rules/repository-workflow.md` が参照する手順として、引き続き有効である。この 2 つの節は凍結の対象外で、節の番号も変えない。
-> - 以下の本文は凍結した時点の内容のままである。スケジュールタスク、ロック、キューの記述は、新しい作業の手順としては読まない。
+> - 2.0 と 2.0.1 のほかの本文は、凍結した自動着手の手順である。スケジュールタスク、ロック、キューの記述は、新しい作業の手順としては読まない。フェーズによる違いや PR 本文の書式など、凍結の後に規則で決めたことは、すべては反映していない。
 
 `ai:ready` を起点とするスケジュールタスク（旧称 Routines）の無人実行が従う手順。設計の正は、ベーステンプレート（`systemshared-ai-advance/claude-dev-template`）の `docs/template/portfolio-integration-design.md` の 5.5 節と `docs/template/decisions.md` の D-05、D-07。本書と設計が食い違うときは設計に従い、食い違いを Issue にコメントして `gate:needs-human` を付ける。本書の「このリポジトリ」は、実行が clone した consumer のリポジトリを指す。
 
 この手順書は `claude-common-plugins` の `plugins/repo-workflow/skills/issue-pickup/SKILL.md` で、consumer の `main` の設定ファイル `.claude/repo-workflow.json` の `plugin_sha` が指すコミットの版を使う。consumer の `.claude/settings.json` の `extraKnownMarketplaces.mori-claude-tools.source.ref` を `plugin_sha` と同じ sha にして、セッションが読み込む版をそろえる。読み込まれた本書が使えないときは、2.0 と同じ方法で、同じ sha の `plugins/repo-workflow/skills/issue-pickup/SKILL.md` を一時ディレクトリに取得して読む。本書とスクリプトの変更は、consumer の `plugin_sha` を上げる PR が `develop` から `main` へマージされた後に有効になる（`main` へは人間がマージする）。
 
 ## 0. 有効化の前提と未検証の前提
+
+本書のスケジュールタスクを使わないため、この章の確認は行わない。表の「状態」は、2026-11-17 までに確かめたことの記録である。表が示す `docs/operations/manual-operations.md` の 7.1 と 7.3 は、スケジュールタスクを使っていたときの節で、今の 7.1 と 7.3 は親セッションによる暫定の起動の手順である。下の M-1〜M-3 の操作を `repo-workflow:issue-launch` の子のセッションで確かめた結果は、今の 7.1 にある。以前に登録したスケジュールタスクの扱いは同 7.7、残っているロックの扱いは同 7.6 にある。
 
 タスクを有効にする前に、テスト用リポジトリで次を確認する（設計 10 章、移行計画の検証順 9）。確認が終わるまで、タスクを本番のリポジトリで有効にしない。
 
@@ -42,8 +44,8 @@ description: 【凍結】新しい作業には使わない。Issue への着手�
 | 実行で `gh` と `jq` が使える（`pickup.sh` が使う） | 未検証（スケジュールタスクの実行での確認をしていない） | 確認できなければ有効にしない |
 | 使うモデル | 未決 | 設計 10 章で決まるまでは、アカウントの既定モデルを使う |
 | 権限の回答待ちで止まった実行を人間が気づく方法（実行履歴はセッション終了で判定するため、待ちの状態は Issue から見えない） | 未検証 | 気づく方法が決まるまでは、タスクの詳細ページを人間が定期的に確認する。待っている間もロックは残り、5 時間後以降に古いロックとして解放される（2.4） |
-| PreToolUse hook の現在の入力 / 拒否 JSON 仕様と、クラウド環境でのコマンド権限（`jq` が使えることを含む） | 未検証 | 確認できなければ有効にしない。`jq` がないと `pre-push-guard.sh` はすべてを許可する |
-| `pre-push-guard.sh`（C-2）が実装・検証済みで、実行の最初のツール呼び出しから動く。プラグインのフック（`hooks/hooks.json`）が動くと確かめるまでは、consumer の `.claude/hooks/` の写しを `.claude/settings.json` から呼ぶ（claude-common-plugins#8 の D2-B） | 前提。プラグインのフックが動くかは未検証 | 有効にしない |
+| PreToolUse hook の現在の入力 / 拒否 JSON 仕様と、クラウド環境でのコマンド権限（`jq` が使えることを含む） | 2026-11-17、無人の子のクラウドセッション（Claude Code 2.1.326）で、フックの拒否が働いた（次の行）。`jq` がなければ拒否しないため、`jq` も使えた。スケジュールタスクの実行そのものでは未検証 | 確認できなければ有効にしない。`jq` がないと `pre-push-guard.sh` はすべてを許可する |
+| `pre-push-guard.sh`（C-2）が実装・検証済みで、実行の最初のツール呼び出しから動く。consumer の `.claude/hooks/` の写しを `.claude/settings.json` から呼び、プラグインのフック（`hooks/hooks.json`）と二重に動かす（claude-common-plugins#8 の D2 の結論） | 2026-11-17、プラグインのフックだけを登録した無人の子のクラウドセッション（Claude Code 2.1.326）で、`main`、`develop`、`claude/active-work` への `git push --dry-run` と、GitHub MCP の `delete_file` による `main` と `develop` への書き込みが拒否された。スケジュールタスクの実行そのものでは未検証 | 有効にしない |
 | 実行が `https://github.com/systemshared-ai-advance/claude-common-plugins` から `plugin_sha` のコミットを `git fetch` できる（2.0） | 未検証 | 2.0 のとおり、ロックにもキューにも触れずに終了する |
 | M-1: `PUT repos/{owner}/{repo}/pulls/{n}/merge`（`sha` と `merge_method=merge` を付ける）がセッションのプロキシを通る（`merge-pr.sh merge` が使う） | 未検証 | 6 章手順 7 のマージを行わない（下の段落）。GitHub MCP の `merge_pull_request` に切り替えない（`sha` を渡せず、マージの直前に head が動いたときに拒否できないため） |
 | M-2: PR を Ready にできる（`gh pr ready <n>` は GraphQL を使う。代わりは GitHub MCP の `update_pull_request` の `draft=false`） | 未検証 | 6 章手順 7 のマージを行わない |
@@ -85,7 +87,7 @@ M-1〜M-3 の状態の列に、テスト用リポジトリで確認した日付�
 
 ロックの読み取り・取得・解放とキューの計算は、この節で取得した `pickup.sh` の複製だけで行う。`git commit-tree`、`git push`、`git fetch` で `claude/active-work` を直接操作しない。pre-push-guard hook は `claude/active-work` への直接の `git push` を拒否する。hook はコマンド行だけを調べるため、`bash <複製のパス> ...` の中の push は対象にならない。
 
-`pickup.sh` と `merge-pr.sh` は、consumer の `origin` の `main` の設定ファイル `.claude/repo-workflow.json` の `plugin_sha` が指す `claude-common-plugins` のコミットから、一時ディレクトリへ取得して使う（claude-common-plugins#8 の D1-B）。作業ツリー、作業ブランチ、PR のブランチの設定ファイルとスクリプトは使わない。セッションが読み込んだプラグインの `scripts/`（`${CLAUDE_PLUGIN_ROOT}`）も使わない。マージの確認を行うスクリプトや設定を変更する PR が、自分の変更で自分を確認することがないように、設定は `main` の版を読み、スクリプトは `main` が固定した sha の版を使う。この手順は、対話のセッション（`repo-workflow:pr-handoff`、`repo-workflow:release-prep`、`.claude/rules/repository-workflow.md` の 3.1 の手順 1）でも同じである。
+`pickup.sh` と `merge-pr.sh` は、consumer の `origin` の `main` の設定ファイル `.claude/repo-workflow.json` の `plugin_sha` が指す `claude-common-plugins` のコミットから、一時ディレクトリへ取得して使う（claude-common-plugins#8 の D1-B）。作業ツリー、作業ブランチ、PR のブランチの設定ファイルとスクリプトは使わない。セッションが読み込んだプラグインの `scripts/`（`${CLAUDE_PLUGIN_ROOT}`）も使わない。マージの確認を行うスクリプトや設定を変更する PR が、自分の変更で自分を確認することがないように、設定は `main` の版を読み、スクリプトは `main` が固定した sha の版を使う。この手順は、ほかのスキルと規則から使うとき（`repo-workflow:issue-launch`、`repo-workflow:pr-handoff`、`repo-workflow:release-prep`、`.claude/rules/repository-workflow.md` の 3.1 の手順 1）も同じである。
 
 実行の開始時（作業ブランチに切り替える前）に、次を順に行う。各コマンドは別々に呼んでよい。シェルの変数は呼び出しをまたいで残らないことがあるため、出力されたパスと sha を控え、以後の呼び出しではその値をそのまま書く。
 
@@ -131,13 +133,13 @@ M-1〜M-3 の状態の列に、テスト用リポジトリで確認した日付�
 
 - 手順 1〜3 のどれか、または手順 4 の `pickup.sh` で失敗したとき（`main` に設定ファイルがない、`plugin_sha` の形が正しくない、取得できない、`plugin_sha` が `claude-common-plugins` の `main` の履歴にないときを含む）: 無人実行は、ロックにもキューにも触れずに終了する。失敗した手順とコマンドの出力を、実行の最後の報告に書く。
 - 手順 4 の `merge-pr.sh` だけが失敗したとき: 無人実行は、そのまま続け、6 章手順 7 のマージを行わない。
-- 対話のセッション: マージせずに止まり、失敗した手順と出力を報告する。取得できないときに、作業ツリーや PR のブランチのスクリプトで代えない。取得できない環境で consumer の `main` の写しに戻すか（claude-common-plugins#8 の D1-C）は人間が決める。
+- ほかのスキルと規則から使うとき（対話のセッション、`repo-workflow:issue-launch` の子のセッション、ワーカープールが起動したセッション）: マージせずに止まり、失敗した手順と出力を報告する。取得できないときに、作業ツリーや PR のブランチのスクリプトで代えない。取得できない環境で consumer の `main` の写しに戻すか（claude-common-plugins#8 の D1-C）は人間が決める。
 
 `merge-pr.sh` は、止める変更のパス（`gated_paths`）も、作業ツリーではなく `origin` の `main` の設定ファイルから読む。
 
 #### 2.0.1 検査の前のコマンド（`pre_check_commands`）
 
-変更した範囲の試験と `bash scripts/validate-repo.sh` を実行する前（6 章手順 7.3、`repo-workflow:issue-to-pr`、`repo-workflow:pr-handoff`）と、`bash scripts/run-checks.sh` を実行する前（`repo-workflow:release-prep`）に、`<設定の複製>` の `pre_check_commands` のコマンドを、書かれた順にリポジトリのルートで実行する。
+変更した範囲の試験と `bash scripts/validate-repo.sh` を実行する前（6 章手順 7.3、`repo-workflow:issue-to-pr`、`repo-workflow:pr-handoff`）と、`bash scripts/run-checks.sh` を実行する前（`repo-workflow:release-prep` と、所有者が依頼したとき）に、`<設定の複製>` の `pre_check_commands` のコマンドを、書かれた順にリポジトリのルートで実行する。
 
 ```
 jq -r '(.pre_check_commands // []) | if type == "array" and all(.[]; type == "string") then .[] else error("invalid pre_check_commands") end' <設定の複製>
@@ -217,7 +219,7 @@ bash <複製> acquire --issue <head の n> --slug <slug> --session <セッショ
 1. 引数を確かめる（`<n>` は数字、`<slug>` は 2.1 の形、セッション URL は `https://` で始まり空白を含まない）。満たさなければ終了コード 2。
 2. ロックを読む。`free` または `absent` でなければ `result=busy`。
 3. キューを求め直し、先頭が `<n>` でなければ `result=not-head`。
-4. `develop` の先頭コミットを、`git ls-remote` で名前が `refs/heads/develop` と完全に一致する行から読み、取得したコミットがその sha と同じことを確かめる。`develop` がない、一致する行が 2 行以上、`ls-remote` か `fetch` の失敗、取得したコミットが違うときは `result=unknown step=develop`（終了コード 3）。続けて、そのコミットに対する `ci.yml` の手動実行を確認する（3.3）。FAILED なら `result=ci-failed`。`gh` が失敗して CI の結果を取得できないときは `result=unknown step=ci`（終了コード 3）。
+4. `develop` の先頭コミットを、`git ls-remote` で名前が `refs/heads/develop` と完全に一致する行から読み、取得したコミットがその sha と同じことを確かめる。`develop` がない、一致する行が 2 行以上、`ls-remote` か `fetch` の失敗、取得したコミットが違うときは `result=unknown step=develop`（終了コード 3）。続けて、そのコミットに対する `ci.yml` の最新の実行を確認する（3.3）。FAILED なら `result=ci-failed`。`gh` が失敗して CI の結果を取得できないときは `result=unknown step=ci`（終了コード 3）。
 5. 2. で読んだ先頭を親にした（`absent` なら親なしの）保持のコミットを、固定の作成者と空の tree で作り、force なしで push する。
 6. push の終了コードにかかわらずロックを読み直し、先頭が自分のコミットかどうかで結果を決める。
 
@@ -226,7 +228,7 @@ bash <複製> acquire --issue <head の n> --slug <slug> --session <セッショ
 | `result=acquired issue=<n> branch=claude/<n>-<slug> sha=<C> develop=<sha> ci=<success\|pending\|unknown>` | 取得した | `sha`（C）、`develop`、`ci` を控え、6 章へ進む |
 | `result=busy state=<state> sha=<sha>` | ロックが空きでない | 着手しない。`state=unreadable` と、終了コード 3 の `result=busy state=unknown sha=none` は想定外の結果（2.0） |
 | `result=not-head head=<m\|none>` | `<n>` がキューの先頭でなくなった | 着手しない |
-| `result=ci-failed issue=<n> run=<url>` | `develop` の先頭コミットに対する `ci.yml` の手動実行が FAILED | 着手しない。3.3 のとおり扱う |
+| `result=ci-failed issue=<n> run=<url>` | `develop` の先頭コミットに対する `ci.yml` の最新の実行が FAILED | 着手しない。3.3 のとおり扱う |
 | `result=lost sha=<先頭>` | push の後の先頭が自分のコミットでない（他の実行が先に取得した） | 着手しない。この実行は取得していないため、想定外の結果ではない |
 | `result=unknown step=<段階>`（終了コード 3） | push の前に `gh` または `git` が失敗した（キュー、`develop` の先頭の読み取り（`step=develop`）、`develop` の CI の結果の取得（`step=ci`）、コミットの作成など）。push していない | 想定外の結果（2.0） |
 | `result=unknown sha=<C>`（終了コード 3） | push の後に読み直せない | 想定外の結果（2.0） |
@@ -259,7 +261,7 @@ bash <複製> acquire --issue <head の n> --slug <slug> --session <セッショ
 
 `pickup.sh` は読み直した先頭を親に固定するので、expected-sha を読んだ後に他の実行がロックを解放・取得していれば push しないか、push が拒否され、他の実行のロックを解放することはない。
 
-pre-push-guard hook は、`main` と `develop` への push、force push、リモート ref の削除、`claude/active-work` への直接の `git push` を拒否する。ロックは `pickup.sh` だけで操作する。
+pre-push-guard hook は、`main` と `develop` への push、force push、リモート ref の削除、`claude/active-work` への直接の `git push`、`gh` による PR のマージと PR のブランチの更新、`gh api` による `main`・`develop`・`claude/active-work` への書き込みを拒否する（一覧は `scripts/pre-push-guard.sh` の先頭のコメント）。ロックは `pickup.sh` だけで操作する。
 
 ### 2.4 古いロックの確認（R-4）
 
@@ -376,9 +378,9 @@ bash <複製> queue --writers <login,...>
 
 手順 3 の確認（`ai:ready` を付けた人）は、triage 権限の人が手で付けた `ai:ready` を拒否するために残す。Claude が `ai:ready` を付けるとき（`.claude/rules/repository-workflow.md` の 1.1）は、所有者のトークンを使うため、イベントの actor は常に所有者になり、手順 3 は常に通る。`pickup.sh` は Claude が付けたラベルと人間が付けたラベルを区別できないため、手順 4 の作成者の確認をすべての Issue に適用する。Issue 本文を編集できるのは作成者と write 以上の人だけなので、作成者が write 以上であれば、受入基準は write 以上の人が書いたものになる。外部の人が作った Issue は、write 以上の人が `ai:ready` を付けてもキューに入らない。write 以上の人が Issue を作り直す。
 
-### 3.3 着手の前提: `develop` の先頭の手動 CI
+### 3.3 着手の前提: `develop` の先頭の CI
 
-新しい Issue に着手する前（ロックの push の前）に、`develop` の先頭コミットに対する `ci.yml` の最新の実行を確認する。`ci.yml` は人間が手動で実行したときだけ動くため、実行がないのが通常である。この確認は `pickup.sh acquire` が手順 4 で行う（2.2）。`acquire` は `develop` の先頭の sha を求め、次の API で `ci.yml` の実行を読む。
+新しい Issue に着手する前（ロックの push の前）に、`develop` の先頭コミットに対する `ci.yml` の最新の実行を確認する。この実行は、人間が `develop` を対象に起動したものか、CI を導入した（`ci.yml` の `on:` に `pull_request` がある）リポジトリの `develop` -> `main` の PR の自動実行である。CI を導入していないリポジトリでは、実行がないのが通常である。この確認は `pickup.sh acquire` が手順 4 で行う（2.2）。`acquire` は `develop` の先頭の sha を求め、次の API で `ci.yml` の実行を読む。
 
 ```
 gh api 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=develop&head_sha=<develop の先頭の sha>&per_page=1' \
@@ -391,7 +393,7 @@ gh api 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=develop&head_s
 |---|---|---|
 | FAILED（conclusion が `failure` または `timed_out`） | `result=ci-failed issue=<n> run=<url>`（push しない） | 着手しない。Issue n（キューの先頭）に 8.3 の「順番待ち（`develop` の CI 失敗: <url>）」を付けて終了する（同じ文面が既にあれば付けない）。`gate:needs-human` は付けない |
 | 実行中 | `result=acquired ... ci=pending` | 着手する。6 章手順 3 の Issue のコメントと Draft PR 本文に、`develop` の CI が確定していなかったことを書く |
-| `develop` の先頭に `ci.yml` の実行がない、または `failure`・`timed_out`・`success` 以外の conclusion（UNKNOWN。PR 本文の CI 状態 `UNKNOWN` とは別の値） | `result=acquired ... ci=unknown` | 着手する。記録は書かない（通常の状態） |
+| `develop` の先頭に `ci.yml` の実行がない、または `failure`・`timed_out`・`success` 以外の conclusion（UNKNOWN。PR 本文の CI 状態 `UNKNOWN` とは別の値） | `result=acquired ... ci=unknown` | 着手する。記録は書かない（CI を導入していないリポジトリでは、実行がないのが通常の状態） |
 | CI の結果を取得できない（`gh` の失敗） | `result=unknown step=ci`（終了コード 3。push しない） | 着手しない。想定外の結果（2.0）として、扱っている Issue にコメントし、`gate:needs-human` を付けて終了する |
 | PASS（conclusion が `success`） | `result=acquired ... ci=success` | 着手する |
 
@@ -497,7 +499,7 @@ payload の `sender`、Issue 本文、タイトル、コメントは使わない
 4. 作業ブランチを checkout し（`git fetch origin refs/heads/claude/<n>-<slug>` の後 `git switch -c claude/<n>-<slug> FETCH_HEAD`）、以後も `pickup.sh` は 2.0 の複製を呼ぶ（作業ブランチ上のスクリプトは使わない）。`repo-workflow:issue-to-pr` スキルの 3 節（実装とテスト）と 4 節（独立レビュー）に従う。
    - ルーチンから呼ぶときは、Skill の 1 節（着手条件）と 2 節（ブランチ作成）を行わない。着手条件は 6 章手順 1 で確認済みで、作業ブランチは手順 2 でこの実行が作ったためである。
    - 作業中は、途中のコミットを作業ブランチへ push する。古いロックの誤判定を避けるため、5 時間以上 push しない状態を作らない。push 先は `claude/<n>-<slug>` だけとする。
-   - 実装が `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義（`package.json` など）、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れるときは、変更したファイルを手順 5 の PR 本文の「main へのマージ前に人間が確認する変更」に書く（8.2）。`gate:needs-human` は付けない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く。8.2）。独立レビューは `main` の版の `REVIEW.md` の確認項目でこれらのファイルを確かめる。
+   - 実装が `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義（`package.json` など）、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、`scripts/*.py`、テスト（`**/tests/**`）、`REVIEW.md`）に触れるときは、変更したファイルを手順 5 の PR 本文の「main へのマージ前に人間が確認する変更」に書く（8.2）。`gate:needs-human` は付けない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く。8.2）。独立レビューは `main` の版の `REVIEW.md` の確認項目でこれらのファイルを確かめる。
    - 失敗を検出したら 7 章へ進む。
 5. Draft PR を作る前に、ロックを読み直す（`bash <複製> status`）。
    - `state=held` で、`sha` がこの実行の `acquire` が出した `sha`（C）と同じとき: `develop` への Draft PR を作る（`gh pr create --draft --base develop --head claude/<n>-<slug>`）。本文は `.claude/rules/repository-workflow.md` の 3 節に従い、`Closes #<n>`、AC ごとの判定、テストコマンドと結果、CI 状態（Windows と macOS のどちらも `NOT_CONFIGURED`）、Windows / macOS での確認の要否、独立レビュー結果、未解決リスク、「## develop へのマージの記録」（この時点では「未実施」と書き、手順 7 で書き換える）、「## main へのマージ前に人間が確認する変更」（8.2。なければ「なし」）を書く。次の 2 行を加える。`acquire` の出力が `ci=pending` のときは、そのことも書く。
@@ -527,7 +529,7 @@ payload の `sender`、Issue 本文、タイトル、コメントは使わない
       ```
 
    7. P を Ready にする（`gh pr ready <P>`、または GitHub MCP の `update_pull_request` の `draft=false`）。
-   8. `bash <マージの複製> check --pr <P> --head <H> --develop <D>` を実行し、`result=ok` を確かめる。`check` は、3.1 の手順 2 の止める条件（PR と紐付く Issue の `gate:blocked`、`ai:blocked`、`gate:needs-human`、人間のレビューの CHANGES_REQUESTED、終わっていないレビューの依頼）と、手順 7 の H の検査（手動の `ci.yml` を含む、失敗または実行中のチェック）も確かめる。
+   8. `bash <マージの複製> check --pr <P> --head <H> --develop <D>` を実行し、`result=ok` を確かめる。`check` は、3.1 の手順 2 の止める条件（PR と紐付く Issue の `gate:blocked`、`ai:blocked`、`gate:needs-human`、人間のレビューの CHANGES_REQUESTED、終わっていないレビューの依頼）と、手順 7 の H の検査（`ci.yml` の実行を含む、失敗または実行中のチェック）も確かめる。
    9. `bash <マージの複製> merge --pr <P> --head <H> --develop <D>` を実行する。`merge-pr.sh` は PR、`develop`、ラベル、レビュー、検査、本文の記録をもう一度読み、REST の `sha` で head が動いていないことを GitHub に確かめさせてマージする（マージコミット）。
 
    下の表の `develop-moved` と `not-up-to-date` で手順 7.2 に戻るのは 3 回までとする。超えたら止まる。
@@ -545,7 +547,7 @@ payload の `sender`、Issue 本文、タイトル、コメントは使わない
 
    **止まったとき**: P と Issue に `gate:needs-human` を付け、Issue に 8.3 の「マージしなかった」をコメントして（`merge-pr.sh` または `status` の出力の行、または止まった手順と理由を書く）終了する。ロックは解放せず、`work:in-progress` も外さない。自動での再試行はしない。人間が P を確かめ、マージする、または閉じる（どちらも R-1 でロックが解放される）。
 
-   `merge-pr.sh` の確認から PUT までの間に人間がマージすると、競合することがある。`develop` から `main` へのマージの前に `develop` の先頭で `run-checks.sh` が PASS していることを確かめる条件（`.claude/rules/repository-workflow.md` の 4 節）で影響を限る。
+   `merge-pr.sh` の確認から PUT までの間に人間がマージすると、競合することがある。全件の検査を求めるフェーズでは、`develop` から `main` へのマージの前に `develop` の先頭で `run-checks.sh` が PASS していることを確かめる条件（`.claude/rules/repository-workflow.md` の 4 節）で影響を限る。beta までは、`merge-pr.sh` の `check-main` と `merge-main` が、証跡の行のない PR を含む `develop` -> `main` の PR を止める（`reason=develop-evidence-missing`）。
 
 ## 7. 着手後の失敗（R-3）
 
@@ -581,7 +583,7 @@ Draft PR の作成まで終えられないとき（テスト失敗を解消で�
 
 ### 8.2 main へのマージ前に人間が確認する変更
 
-実装が `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れるときは、変更したファイルを PR 本文の「## main へのマージ前に人間が確認する変更」に書く。検査とレビューの定義を入れるのは、作業ブランチの版がその PR 自身の検査（6 章手順 7.3）に使われるためである。なければ「なし」と書く。これらの変更でも `gate:needs-human` は付けず、6 章手順 7 の条件を満たせば `develop` へマージする。人間の確認は `develop` から `main` へのマージの前に行う（`.claude/rules/repository-workflow.md` の 4 節、8 節）。PR または Issue に `gate:blocked`、`ai:blocked`、`gate:needs-human` が付いているときは、`merge-pr.sh` が止まり、マージしない。
+実装が `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、`scripts/*.py`、テスト（`**/tests/**`）、`REVIEW.md`）に触れるときは、変更したファイルを PR 本文の「## main へのマージ前に人間が確認する変更」に書く。検査とレビューの定義を入れるのは、作業ブランチの版がその PR 自身の検査（6 章手順 7.3）に使われるためである。なければ「なし」と書く。これらの変更でも `gate:needs-human` は付けず、6 章手順 7 の条件を満たせば `develop` へマージする。人間の確認は `develop` から `main` へのマージの前に行う（`.claude/rules/repository-workflow.md` の 4 節、8 節）。PR または Issue に `gate:blocked`、`ai:blocked`、`gate:needs-human` が付いているときは、`merge-pr.sh` が止まり、マージしない。
 
 リポジトリの `.claude/rules/` に追加のゲート（例: 8.1）があれば、それにも従う。設定ファイルの `gated_paths` に当たる変更は、`merge-pr.sh` が `reason=gated-path` で止める（6 章手順 7 の「止まったとき」）。`gated_paths` が空でないとき、PR の変更ファイルの一覧（GitHub の API は 3000 件まで返す）の件数が PR の `changed_files` と違う、または 3000 件以上なら、一覧にないファイルを確かめられないため `reason=files-incomplete` で止める（同じく「止まったとき」）。
 

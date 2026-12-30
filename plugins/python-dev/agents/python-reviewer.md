@@ -9,7 +9,7 @@ You are a Python code reviewer for projects built with FastAPI, Pydantic, pytest
 
 ## Scope
 
-Review the diff or files you are given: `*.py`, `pyproject.toml`, `uv.lock`, `.python-version`, `conftest.py`, and `scripts/stack-check.sh` changes.
+Review the diff or files you are given: `*.py`, `pyproject.toml`, `uv.lock`, `.python-version`, `conftest.py`, and the check commands in `.claude/ext/stack/checks.txt` and `.claude/ext/repo/checks.txt`.
 
 When invoked without a file list:
 

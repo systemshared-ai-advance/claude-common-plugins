@@ -108,12 +108,14 @@ public sealed record Result<T>
 
 ## Minimal API Patterns
 
+A handler that returns different `TypedResults` types must declare its return type, because the compiler finds no common type. `Results<...>` (`Microsoft.AspNetCore.Http.HttpResults`) also gives the response types to OpenAPI.
+
 ```csharp
 var orders = app.MapGroup("/api/orders")
     .RequireAuthorization()
     .WithTags("Orders");
 
-orders.MapGet("/{id:guid}", async (
+orders.MapGet("/{id:guid}", async Task<Results<Ok<Order>, NotFound>> (
     Guid id,
     IOrderRepository repository,
     CancellationToken cancellationToken) =>
@@ -122,7 +124,7 @@ orders.MapGet("/{id:guid}", async (
     return order is not null ? TypedResults.Ok(order) : TypedResults.NotFound();
 });
 
-orders.MapPost("/", async (
+orders.MapPost("/", async Task<Results<Created<Order>, BadRequest<string>>> (
     CreateOrderRequest request,
     IOrderService service,
     CancellationToken cancellationToken) =>

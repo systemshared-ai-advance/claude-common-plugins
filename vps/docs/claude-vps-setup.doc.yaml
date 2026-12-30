@@ -3,7 +3,7 @@ kind: procedure
 title: "開発 VPS のセットアップと運用の手順"
 version: "0.2"
 status: "ドラフト"
-date: "2026-12-23"
+date: "2026-12-30"
 sections:
   - id: "scope"
     title: "この手順の範囲"
@@ -28,9 +28,9 @@ sections:
             title: "さくらの VPS を契約し、Ubuntu 24.04 を標準 OS で入れる"
             checks:
               - "プランは、3 人までなら 16 GB（8 vCPU、800 GB）、4 人からは 32 GB を目安にする"
-              - "スタートアップスクリプトを選ばない（選ぶとパケットフィルターが無効になるとの告知がある）"
+              - "スタートアップスクリプトを選ばない（スクリプトが使うポートによって、パケットフィルターと併用できないことがある）"
               - "管理者の SSH の公開鍵を、作成の画面で登録した"
-              - "パケットフィルターが有効で、開いているポートが 22 番だけである"
+              - "パケットフィルターが有効で、開いているポートが 22 番だけである（IPv4 だけに効き、IPv6 の内向きは P-06 で制限する）"
           - id: "P-02"
             title: "管理者の PC から鍵で入れることを確かめる"
             commands:
@@ -56,10 +56,11 @@ sections:
               - "cp config.example.env config.env"
               - "nano config.env"
             checks:
-              - "`ADMIN_USERS` に、sudo を持つ管理者の名前を書いた"
+              - "`ADMIN_USERS` に、`sudo` のグループにいて、SSH の公開鍵を登録した管理者の名前をすべて書いた（書かない利用者は SSH で入れなくなる）"
               - "接続元のアドレスが決まっていれば、`SSH_ALLOW_FROM` に書いた"
               - "社内の開発で要るホスト（kintone の `.cybozu.com` など）を、`EXTRA_ALLOWED_DOMAINS` に書いた"
-              - "`SSH_PORT` を 22 から変えるときは、1023 までの番号にし、さくらのパケットフィルターでも先に同じポートを開けた"
+              - "`SSH_PORT` を 22 から変えるときは、1023 までの番号（880 を除く）にし、さくらのパケットフィルターでも先に同じポートを開けた"
+              - "`SSH_PORT` を 22 から変えたら、P-07 からの `ssh` には `-p <ポート>`、`scp` には `-P <ポート>` を付ける"
               - "API キーとトークンを書いていない"
           - id: "P-05"
             title: "変わる内容を表示する（何も変えない）"
@@ -74,7 +75,7 @@ sections:
               - "sudo bash claude-vps.sh host --config config.env"
             checks:
               - "「host の設定が終わった」と表示された"
-              - "途中で止まったときは、表示された原因を直して、同じコマンドをもう一度実行する"
+              - "途中で止まったときは、再起動せずに、表示された原因を直して、同じコマンドをもう一度実行する"
           - id: "P-07"
             title: "今の接続を切らずに、別の端末から SSH で入れることを確かめる"
             commands:
@@ -101,10 +102,12 @@ sections:
               - "sudo claude-vps check"
             checks:
               - "受け取ったのは公開鍵（`.pub`）だけで、秘密鍵を受け取っていない"
+              - "名前は、小文字の英字で始まり、小文字の英字、数字、ハイフンだけを使う 2 文字から 31 文字である"
               - "大きさは M（同時に 1 セッション）か L（同時に 2 セッション）を選んだ"
               - "「作った: <名前>」と表示され、`check` が OK である"
               - "VPS のアドレスと利用者の名前を、開発者に伝えた"
-              - "鍵を替えるときも、新しい公開鍵で同じ `user-add` を実行する（前の鍵は使えなくなる。本人が `~/.ssh/authorized_keys` に書いても効かない）"
+              - "鍵を替えるときは、新しい公開鍵で、`--size` を付けずに `user-add` を実行する（大きさは変わらず、前の鍵は使えなくなる）"
+              - "本人が `~/.ssh/authorized_keys` に書いた鍵では入れない"
   - id: "dev"
     title: "開発者: 使い始める"
     blocks:
@@ -123,7 +126,8 @@ sections:
             checks:
               - "表示された URL を、手元のブラウザで開いて許可した"
               - "本人のアカウントである（ほかの人のアカウントを使わない、利用規約が禁じている）"
-              - "ログインは最長 30 日で切れるため、切れたらこの手順をやり直す"
+              - "ログインできるのは、claude.ai のアカウントだけである（Claude Console のアカウントは使えない）"
+              - "ログインには期限があり、使っていても延びないため、`Sign-in ends` の行に出る早いほうの日より前に、この手順をやり直す"
           - id: "P-12"
             title: "本人の GitHub のアカウントでログインし、git を設定する"
             commands:
@@ -133,7 +137,7 @@ sections:
               - "git config --global user.email \"<コミットに使うアドレス>\""
             checks:
               - "`gh auth status` が本人のアカウントを示す"
-              - "git は HTTPS で使う（SSH の URL は自動で HTTPS に置き換わる）"
+              - "git は HTTPS で使う（GitHub の SSH の URL は、`EGRESS_MODE` が `allowlist` のとき、自動で HTTPS に置き換わる）"
           - id: "P-13"
             title: "リポジトリを取り込み、プラグインを入れる"
             commands:
@@ -144,7 +148,7 @@ sections:
               - "claude-vps repo-setup"
             checks:
               - "表示されたマーケットプレイスとプラグインを読み、信頼できるリポジトリのときだけ `y` と答えた"
-              - "「終わった」と表示された"
+              - "「終わった」と表示された（入れるものがないリポジトリでは「入れるプラグインはない」か「宣言されたプラグインはない」）"
               - "クローンごとに 1 回行い、`plugin_sha` が上がったときも行う"
           - id: "P-14"
             title: "tmux の中で Claude Code を起動する"
@@ -171,7 +175,7 @@ sections:
             title: "デスクトップアプリから使うときは、SSH の接続を足す"
             checks:
               - "接続先に、`<名前>@<VPS>` と、本人の秘密鍵を指定した"
-              - "アプリは、自分の版の Claude Code（約 1 GB）をホームに置く"
+              - "アプリは、自分の版の Claude Code と補助のプログラムを `~/.claude/remote/` に置く（ホームに約 1 GB の空きが要る）"
           - id: "P-17"
             title: "開発用のサーバーを、手元のブラウザで見る"
             commands:
@@ -190,6 +194,11 @@ sections:
           - "トークンや秘密の内容を、コマンドの引数に書かない（同じ VPS の開発者が `ps` で読める）"
           - "コンテナと `docker build` には、プロキシの設定が自動で渡る（HTTPS だけを通すため、`http://` の配布元を使う `apt-get` と、`HTTPS_PROXY` を読まない Alpine の `wget` は失敗する）"
           - "作業はコミットして push しておく（VPS のバックアップは、この手順に含まれない）"
+          - "`crontab` と `at` は使えない（ジョブに資源の上限が掛からないため）"
+          - "メモリが大きさの 90% を超えると処理が遅くなり、上限に達すると処理が強制終了される（スワップは大きさの 25% まで）"
+          - "ファイルの数にも上限がある（ディスクの 1 GB あたり 50,000 個、M は 500 万個）"
+          - "SSH の転送は、手元から VPS へのもの（P-17 の `-L` など）だけを使える（鍵の転送、`-R`、X11 の転送は使えない）"
+          - "Claude Code の更新は VPS が行う（`claude update` は使えない）"
   - id: "operate"
     title: "管理者: 運用する"
     blocks:
@@ -211,6 +220,8 @@ sections:
               - "sudo claude-vps check"
             checks:
               - "`EXTRA_ALLOWED_DOMAINS` に、要るホストだけを書いた"
+              - "同じ名前を、先頭の `.` がある形とない形の両方で許していない（既定の名前を含む今の一覧は `/etc/claude-vps/allowed-domains.txt` にある）"
+              - "`.` 付きの名前と、その下の `.` 付きの名前を、両方は許していない（既定の `.github.com` があるときの `.api.github.com` など）"
               - "`EGRESS_MODE` を変えたときは、開発者に知らせてから VPS を再起動した"
               - "だれでも書き込める置き場（`storage.googleapis.com` など）は、データの送り先になるため、理由があるときだけ足す"
           - id: "P-22"
@@ -229,6 +240,8 @@ sections:
               - "本人の SSH の接続が切れ、新しく入れない"
               - "本人が、claude.ai と GitHub の設定から、この VPS のログインを取り消した"
               - "ホームのデータを消すのは、要るものが残っていないことを本人か上長に確かめた後に、人が行う"
+              - "開発者を消すコマンドはなく、記録は `disabled` で残る（OS の利用者を手で消すと、同じ名前の `user-add` と `user-enable` が失敗する）"
+              - "再開するときは `sudo claude-vps user-enable <名前>` を実行する（鍵と大きさは前のままで、空きが足りなければ止まる）"
           - id: "P-24"
             title: "スクリプトの版を上げる"
             commands:
@@ -237,7 +250,11 @@ sections:
               - "sudo claude-vps check"
             checks:
               - "claude-common-plugins の `main` の新しい `claude-vps.sh` を、P-03 と同じ方法で送った"
+              - "`docs/CHANGELOG.md` の `vps/` の項目のうち、前にスクリプトを入れた日（`host` の前に `ls -l /usr/local/sbin/claude-vps` で見る）以後の日付のものを読み、書かれた作業を行った"
+              - "見出しの番号はリポジトリの版で、`claude-vps help` に出るスクリプトの版とは別である（番号で新しさを比べない）"
+              - "「知らないキー」で止まったら、`/etc/claude-vps/config.env` からその行を消して、やり直す（新しいキーは既定の値になる）"
               - "`--config` を付けないときは、今の設定をそのまま使う"
+              - "0.1.0 で設定した VPS では、`ALLOW_BYPASS_PERMISSIONS` の行を消し、`host` の後に、開発者ごとに P-09 の `user-add` をやり直した"
           - id: "P-25"
             title: "管理者を外す（退職、担当の交代）"
             commands:
@@ -266,6 +283,9 @@ sections:
             - - "上の行で SSH に入れた後"
               - "22 番で入れる（送信元の制限はない）"
               - "再起動すると元の制限に戻るため、先に `sudo nano /etc/claude-vps/config.env` で直し、`sudo claude-vps host` を実行する（ホームの `config.env` を直しても、このコマンドは読まない）"
+            - - "`host` が「squid の設定が正しくない」で止まる"
+              - "表示された `ERROR` の行の名前"
+              - "再起動の前に、`/etc/claude-vps/config.env` の `EXTRA_ALLOWED_DOMAINS` を P-21 のとおりに直し、`sudo claude-vps host` を実行する"
             - - "ファイアウォールを一時的に外したい"
               - "`sudo nft list table inet claude_vps`"
               - "`sudo nft delete table inet claude_vps`（`sudo claude-vps host` か再起動で元に戻る）"
@@ -279,8 +299,8 @@ sections:
               - "`systemctl status user-<UID>.slice` と `journalctl -k -g oom`"
               - "セッションの数を減らすか、P-22 で大きさを上げる（本人の設定の値も直す）"
             - - "`Disk quota exceeded`"
-              - "`quota -s`"
-              - "`docker system prune` や、要らない worktree の削除を行う"
+              - "`quota -s`（`space` は容量、`files` はファイルの数）"
+              - "`docker system prune` や、要らない worktree の削除を行う（上限の 95% を超えたまま 7 日が過ぎたときも、書けなくなる）"
             - - "Claude Code が版の不足で起動しない"
               - "`claude --version` と `CLAUDE_MIN_VERSION`"
               - "`sudo apt-get update` と `sudo apt-get install claude-code`"

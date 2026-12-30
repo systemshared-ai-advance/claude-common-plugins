@@ -65,7 +65,7 @@ grep -rn "password\s*=\s*\"" src/ --include="*.java" --include="*.yml" --include
 grep -rn "sk-\|api_key\|secret" src/ --include="*.java" --include="*.yml"
 
 # Secrets (git history)
-git secrets --scan  # if configured
+git secrets --scan-history  # if configured
 ```
 
 ### Common Security Findings
