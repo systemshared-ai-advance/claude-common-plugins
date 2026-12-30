@@ -9,17 +9,21 @@
 0.1.35 の整理で見つけた不具合の修正である。どれも repo-workflow プラグインの変更で、版は repo-workflow 0.2.12 である。スキルの名前、スクリプトのパス、引数、出力の形、終了コードは変えていない。
 
 ### 変更
-- `pre-push-guard.sh`: 現在のブランチで宛先が決まる `git push`（refspec がないもの、`HEAD` や `@` で書いたもの）は、現在のブランチを決められないとき、許可せずに拒否する（#25 の AC-002）。拒否の理由に、`git push origin <ブランチの名前>` の形で書くように示す。ブランチの名前を書いた push の判定は変わらない
+- `pre-push-guard.sh`: 現在のブランチで宛先が決まる `git push`（refspec がないもの、`HEAD` や `@` で書いたもの）は、現在のブランチを決められないとき（存在しないディレクトリ、パスを変数で書いた `cd`、detached HEAD など）、許可せずに拒否する（#25 の AC-002）。`$(git branch --show-current)` と `$(git rev-parse --abbrev-ref HEAD)` で書いた宛先も、`HEAD` と同じに扱う。拒否の理由に、`git push origin <ブランチの名前>` の形で書くように示す。ブランチの名前を書いた push の判定は変わらない
 - `merge-pr.sh`: 自己保護のパスのうち `.claude`（とその下のすべて）と `.mcp.json` を、ルートだけでなく、どの階層でも対象にした。サブディレクトリの設定も Claude Code が読むためである。これに触れる `develop` -> `main` の PR は、beta までのフェーズでも人間がマージする
 
 ### 修正
 - `pre-push-guard.sh`: 次の形の push を判定していなかった問題を直した
   - `git push --branches`（`--all` の別名）
-  - 同じコマンドの中の `cd`、`pushd`、`git checkout`、`git switch` の後の push。移った先のディレクトリと、切り替えた後のブランチで判定する
-  - Windows の形のパス（`C:/...`、`C:\...`）を `git -C` や `cd` に渡した push
-  - `timeout`、`nice`、`ionice`、`stdbuf`、`setsid`、`xargs`、`coproc`、`winpty`、`env -S` を通した push と、`bash -o pipefail -c` のように、`-c` の前にオプションの値がある形
-  - 二重引用符の中のコマンド置換、バッククォート、プロセス置換の中の push と、シェルへ渡すヒアストリング（`<<<`）とプロセス置換
+  - 同じコマンドの中の `cd`、`pushd`、`popd`、`git checkout`、`git switch` の後の push。移った先のディレクトリと、切り替えた後のブランチで判定する
+  - Windows の形のパス（`C:/...`、`C:\...`）を `git -C` や `cd` に渡した push と、`git.exe` のように `.exe` を付けたコマンド
+  - `timeout`、`gtimeout`、`nice`、`ionice`、`stdbuf`、`setsid`、`xargs`、`coproc`、`winpty`、`env -S` を通した push と、`bash -o pipefail -c` のように、`-c` の前にオプションの値がある形
+  - 二重引用符の中のコマンド置換（`$( )` とバッククォート）の中の push と、シェルへ渡すヒアストリング（`<<<`）。`echo` や `printf` の出力をシェルへ渡すものは、以前と同じく判定しない
+  - `\'` を含む `$'...'`、空白や引用符を含む `${...}` の後の push
+  - 先頭、途中、語の直後にリダイレクトがある push（`2>/dev/null git push origin main`、`git push origin main>log` など）と、`VAR+=値`、`git --attr-source <値>` の後の push
+  - 宛先の `*` が `main` か `develop` に一致する refspec（`refs/heads/m*:refs/heads/m*` など）と、入れ子にしたブレース展開
 - `pre-push-guard.sh`: 作業ディレクトリが `main` のチェックアウトで、`cd` で別の worktree に移った後の `git push` を、`main` への push として拒否していた問題を直した（#25 の AC-003）
+- `pre-push-guard.sh`: 長いコマンドの判定に時間がかかりすぎていた問題を直した。短い行が 5,000 行あるヒアドキュメント（49 KB）で 6 秒かかっていたものが 0.2 秒、コマンド置換が 1,000 個あるコマンド（33 KB）で 12 秒を超えていたものが 2 秒ほどになる（bash 5.2 の実測）。コマンド置換が数千個あるコマンドでは、今も数秒以上かかる
 - `issue-to-pr` と `issue-launch`: `description` の「Issue #N」の `#` から後が YAML のコメントになり、説明が途中で切れていた。引用符で囲んだ
 - `issue-to-pr`: 着手条件の確認に、親 Issue（Sub-issues を持つ）でないこと、依存（blocked by）がすべて完了していること、`develop` の CI が失敗していないことを足した。`issue-launch` は以前から確かめている
 
@@ -30,7 +34,7 @@
 - 0.1.35 の同じ節の作業に加えて、次を行う。0.1.35 を飛ばして、この版へまとめて上げてよい
 - ガードの写しは、claude-dev-template の `scripts/vendor-docsys.sh` が docsys の写しと一緒に作り直す。写しの更新を忘れると、`scripts/validate-repo.sh` の検査 18 が失敗する（0.1.35 の節の「忘れても失敗する検査はない」は、検査 18 を持つ版には当たらない）
 - フックのテストの写し（`.claude/hooks/tests/test-pre-push-guard.sh`）に、足した節を移す。作業ディレクトリが、存在しないディレクトリと git リポジトリでないディレクトリのときの `git push` の期待値は、許可から拒否に変わった
-- 規則 `development-phases.md` の 4.2 の自己保護のパスの一覧を、新しい範囲に合わせる（`.claude` と `.mcp.json` を、ルートからどの階層にも移す）
+- 規則 `development-phases.md` の 4.2 の自己保護のパスの一覧を、新しい範囲に合わせる（`.claude` と `.mcp.json` を、ルートだけの対象から、どの階層でも対象にするものへ移す）
 
 ## [0.1.35] - 2026-12-30
 

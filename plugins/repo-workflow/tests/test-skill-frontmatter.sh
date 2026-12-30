@@ -7,7 +7,7 @@
 # 引用符で囲んでいない最上位のキーの値（次の行へ続く部分を含む）に、次のどちらかがあれば失敗にする。
 #   - 空白かタブの直後の #。YAML ではコメントの始まりになり、値の残りが失われる（意図したコメントも書かない）。
 #   - 直後が空白、タブ、行末のどれかである : 。YAML ではキーと値の区切りになり、パーサーが誤りにする。
-# 引用符で始まる値、ブロックの値（| と >）、フローの値（[ と {）、入れ子の値は調べない。
+# 引用符で始まる値、ブロックの値（| と >）、フローの値（[ と {）、入れ子の値（一覧と、キーと値の組）は調べない。
 # YAML の書き誤りの全部を見つけるものではない。
 set -uo pipefail
 # 判定する文字は ASCII だけなので、バイト単位で扱う（空白の扱いをロケールで変えない）。
@@ -15,6 +15,7 @@ export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 RE_KEY=$'^([A-Za-z0-9_-]+):([ \t].*)?$'
+RE_NESTED=$'^[ \t]+(-|[A-Za-z0-9_-]+:)([ \t]|$)'
 PASS=0
 FAIL=0
 
@@ -24,7 +25,7 @@ fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
 # find_problems: 標準入力のファイルの frontmatter を調べ、問題を 1 行に 1 件ずつ出力する。
 # 問題がなければ何も出力しない。
 find_problems() {
-  local line text rest key="" plain=0 n=0
+  local line text rest key="" plain=0 empty=0 n=0
   while IFS= read -r line || [ -n "${line}" ]; do
     n=$((n + 1))
     line="${line%$'\r'}"
@@ -37,11 +38,22 @@ find_problems() {
       # text は : の直後の空白を含む（値が # で始まるときも見つけるため）。
       key="${BASH_REMATCH[1]}" text="${BASH_REMATCH[2]}"
       rest="${text#"${text%%[!$' \t']*}"}"
+      # empty は、値がまだ始まっていない（次の行から始まりうる）ことを表す。
+      empty=0
       case "${rest}" in
-        '' | \"* | \'* | '|'* | '>'* | '['* | '{'*) plain=0 ;;
+        '') plain=0 empty=1 ;;
+        \"* | \'* | '|'* | '>'* | '['* | '{'*) plain=0 ;;
         *) plain=1 ;;
       esac
     else
+      if [ "${empty}" -eq 1 ] && [ -n "${line}" ]; then
+        empty=0
+        case "${line#"${line%%[!$' \t']*}"}" in
+          '#'*) empty=1 ;; # コメントだけの行。値はまだ始まっていない。
+          \"* | \'* | '['* | '{'*) ;;
+          *) [[ "${line}" =~ ${RE_NESTED} ]] || plain=1 ;;
+        esac
+      fi
       case "${line}" in
         '') continue ;;
         $' '* | $'\t'*) text="${line}" ;;
@@ -83,6 +95,12 @@ sample ng '行末の :' $'---\ndescription: 例:\n---'
 sample ok '空白のない a:b' $'---\ndescription: repo-workflow:issue-to-pr と https://example.com/\n---'
 sample ok 'ブロックの値' $'---\ndescription: |\n  Issue #N を実装: する\nname: a\n---'
 sample ok '入れ子の値' $'---\nmetadata:\n  version: 1\nname: a\n---'
+sample ok '入れ子の一覧' $'---\nskills:\n  - a: b #c\nname: a\n---'
+sample ok '入れ子の値の前のコメント' $'---\nmetadata:\n  # note: a\n  version: 1\nname: a\n---'
+sample ok '入れ子の一覧の前のコメント' $'---\nskills:\n  # list\n  - a\nname: a\n---'
+sample ng 'コメントの行の後から始まる値の " #N"' $'---\ndescription:\n  # note\n  Issue #N を実装\n---'
+sample ng '次の行から始まる値の " #N"' $'---\ndescription:\n  Issue #N を実装\n---'
+sample ok '次の行から始まる、引用符で囲んだ値' $'---\ndescription:\n  "Issue #N を実装"\n---'
 sample ok '本文の " #N"' $'---\nname: a\n---\ndescription: Issue #N を実装: する'
 sample ng 'CRLF の改行の " #N"' $'---\r\ndescription: Issue #N\r\n---\r'
 sample ng 'frontmatter がない' $'# 見出し'

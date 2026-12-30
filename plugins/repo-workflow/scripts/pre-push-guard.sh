@@ -25,30 +25,35 @@
 #
 # 判定の概要:
 #   - コマンドを引用符・エスケープを考慮して分割し、各セグメント(; & | 改行 ( ) で区切る)の
-#     先頭コマンドだけを見る。先頭の VAR=val、シェルの語({ } ! if then do else elif while until function)、
-#     ほかのコマンドを実行するコマンド(env / sudo / command / builtin / exec / time / nohup / busybox / timeout / nice /
-#     ionice / stdbuf / setsid / xargs / coproc / winpty)とそのオプションは読み飛ばす。
-#     basename で比較する(/usr/bin/git も git)。
+#     先頭コマンドだけを見る。先頭の VAR=val と VAR+=val、シェルの語({ } ! if then do else elif while until function)、
+#     ほかのコマンドを実行するコマンド(env / sudo / command / builtin / exec / time / nohup / busybox / timeout / gtimeout /
+#     nice / ionice / stdbuf / setsid / xargs / coproc / winpty)とそのオプションは読み飛ばす。
+#     パスと拡張子 .exe を除いた名前で比較する(/usr/bin/git も C:\...\git.exe も git)。
 #   - リダイレクト(2>/dev/null、2>&1、&>log など)は、語の途中と先頭にあるものを含めて、引数から取り除く。
 #   - bash / sh / zsh / dash / ksh の -c の引数、env -S の値、eval の引数は、入れ子として 3 段まで再判定する。
+#   - $'...' は \' と \n などを置き換えた文字列、${...} は対応する } までを 1 つの語の一部として扱う。
+#     (\x61、\141、\u0061 のように文字を番号で書いたものは置き換えない。)
 #   - 置換($( )、` `、<( )、>( ))の中身は、二重引用符の中にあるものを含めて判定する。置換の全体は、それを書いた
 #     コマンドの引数の一部として扱う。
 #   - ヒアドキュメント(<< / <<-)の本文の行は判定しない。終端行の後の行と、開始行の後続のコマンドは判定する。
 #     ただし開始行にシェル(bash <<EOF、cat <<EOF | bash など)があれば本文を判定し、区切り語を引用しない
 #     本文のコマンド置換 $( ) と ` ` の中身は、入れ子として判定する。
 #     シェル(bash / sh / zsh / dash / ksh、busybox 経由を含む)、source、.、eval は本文を実行しうるものとして扱う。
+#     これらに渡すヒアストリング(<<<)も判定する。
 #   - git: グローバルオプション(-C, -c, --git-dir など)を読み飛ばし、サブコマンドが push のときだけ判定する。
 #   - git push の拒否: --force 系 / +refspec / --all(--branches) / --mirror / --prune / main・develop への refspec
-#     (heads/main、refs/heads/main、ブレース展開 {main,x}、引用符分断 ma""in を含む)。
+#     (heads/main、refs/heads/main、ブレース展開 {main,x}、引用符分断 ma""in、宛先の * が一致する refs/heads/m* を含む)。
 #     長いオプションは省略形(--mir、--force-w など)も、短いオプションは結合(-uf、-vd など)も判定する。
 #   - refspec のない push と、refspec に HEAD / @(現在ブランチの名前を出力する $(git branch --show-current) などを含む)が
 #     ある push は、現在ブランチが main / develop / claude/active-work なら拒否する。現在ブランチを決められないとき
 #     (ディレクトリがない、変数などのためにパスが分からない、git リポジトリでない、detached HEAD)も拒否する(claude-common-plugins#25)。
 #     ブランチの名前を書いた push(git push origin <ブランチの名前>)は、現在ブランチによらず名前だけで判定する。
-#   - 現在ブランチを調べるディレクトリは、入力 JSON の cwd(無ければ .)に、同じコマンドのそれより前の cd / pushd と、
-#     git -C の値を順に適用したもの。パスの先頭の ~ と $HOME は置き換え、C:/ や C:\ で始まるパスは絶対パスとして扱う。
-#     サブシェル ( )、置換、パイプの中、& で終わる並び、シェルの -c の中の cd は、その外に及ばない。
-#   - 同じコマンドのそれより前の git checkout / git switch による、ブランチの切り替えと作成を反映する。
+#   - 現在ブランチを調べるディレクトリは、入力 JSON の cwd(無ければ .)に、同じコマンドのそれより前の cd / pushd / popd と、
+#     git -C の値を順に適用したもの。パスの先頭の ~ と $HOME と $(git rev-parse --show-toplevel) は置き換え、C:/ や C:\ で始まるパスは絶対パスとして扱う。
+#     サブシェル ( )、置換、パイプの中、& で終わる並び、シェルの -c の中の cd は、その外に及ばない(複合コマンド
+#     { }、if、for、while、until、select、case をつないだものも同じ)。
+#   - 同じコマンドのそれより前の git checkout / git switch による、ブランチの切り替えと作成を反映する。- と @{-1} は、
+#     直前のブランチに戻るものとして扱う。
 #   - jj: 先頭コマンドが jj のとき、グローバルオプションを読み飛ばし git push だけを判定する。
 #     --all と --tracked、main・develop を指す -b・--bookmark / -r・--revisions、
 #     claude/active-work を指す -b・--bookmark / -r・--revisions / --named を拒否する。
@@ -91,8 +96,10 @@
 #     「決められない」とする。
 #   - パイプと & で同時に動くコマンドも、書いた順に実行するものとして扱う(git push | git checkout main など、
 #     実行の順序で結果が変わるものは判定できない)。
-#   - { } や for などの複合コマンドをパイプか & でつないだときと、関数の定義の中の cd は、その外に及ぶものとして扱う。
-#   - 同じコマンドの中で作るディレクトリ(git worktree add、git clone など)への cd の後は「決められない」になる。
+#   - 関数の定義の中の cd は、その外に及ぶものとして扱う。
+#   - 同じコマンドの中で作るディレクトリ(git worktree add、git clone など)への cd、pushd の前の popd、+N / -N / -n を付けた
+#     pushd と popd、@{-2} より前のブランチへの切り替えの後は「決められない」になる。
+#   - 関数の中の push は、関数を定義した所のディレクトリとブランチで判定する(呼び出す所では判定しない)。
 #   - git branch -m、gh pr checkout、git rebase など、checkout と switch のほかの操作による現在ブランチの変化と、
 #     env -C、sudo -D、--git-dir、GIT_DIR は反映しない。push.default や remote.pushDefault などの git 設定は考慮しない。
 #
@@ -100,14 +107,18 @@
 #   - (true)#x の # は bash ではコメントだが、本スクリプトは語の途中として扱い、後続を判定する(拒否側に倒す)。
 #   - 先頭コマンドの前に読み飛ばすのは「判定の概要」に挙げた語だけである。ほかのコマンドを介した実行(flock、watch、
 #     find -exec など)は判定しない。xargs が標準入力から加える引数は分からない。
+#   - シェルに渡しても、echo や printf が出力する文字列(echo '...' | bash、bash <(echo '...') など)と、trap の引数は判定しない。
+#   - 古い書き方の算術式 $[ ] の中の << は、ヒアドキュメントの始まりとして扱う。
 #   - 対応する ) が見つからない置換があると、それより後の置換は中身を分けずに判定する。二重引用符の中の置換は判定しない。
+#   - ${変数:-値} の値は文字列として扱う。値を展開した結果をシェルに渡すもの(bash -c "... ${v:-a; git push}" など)は判定しない。
 #   - git push と jj git push で判定するのは「判定の概要」に挙げたオプションと refspec だけである。refspec を変数や、
 #     上に挙げたもののほかの置換で書いたものは、値が分からないため許可する。
 #
 # 既知の制限(ヒアドキュメント):
 #   - xargs / ssh などは本文を入力として受け取るが、ローカルでは実行しないため許可する(意図した動作)。
 #   - 上記以外で本文を実行するコマンド(python -c 'exec(input())'、perl など)は検出しない。
-#   - 本文がシェルへ渡るかは開始行のセグメントだけで判定する(exec 0<&3 のような fd の付け替えは追跡しない)。
+#   - 本文がシェルへ渡るかは開始行のセグメントだけで判定する(cat <<EOF | の次の行のシェルと、exec 0<&3 のような
+#     fd の付け替えは追跡しない)。
 #
 # 既知の制限(gh): 次は検出しない。
 #   - gh の別名(gh alias)と、gh 以外の HTTP クライアント(curl など)。
@@ -117,6 +128,8 @@
 #   - xargs など、引数を別のコマンドに渡して gh を実行するもの。
 #   - エンドポイントの大文字(Repos/...)や .. を含むパス、URL エンコードしたパス。
 set -uo pipefail
+# 判定に使う文字は ASCII だけなので、バイト単位で扱う(長いコマンドで、文字を数える時間を減らす)。
+LC_ALL=C
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "pre-push-guard: jq が見つからないため判定をスキップします(fail-open)" >&2
@@ -135,15 +148,29 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)
 COMMAND=${COMMAND//$'\r'/}
 CWD=${CWD//$'\r'/}
 
+# 拒否する操作の語がどれもないコマンドは、判定せずに許可する(長いコマンドに時間をかけないため)。
+# 引用符などで分けて書いた語(pu""sh)も見つけるため、引用符、バックスラッシュ、$、改行を取り除いて調べる。
+WORDS=$(printf '%s' "$COMMAND" | tr -d "\"'\\\\\$\n") || WORDS="$COMMAND"
+case "$WORDS" in
+  *push*|*merge*|*update-branch*|*api*) ;;
+  *) exit 0 ;;
+esac
+
 REASON=""
 GIT_CDIRS=()
-# 判定しているコマンドが実行されるディレクトリと、cd - の行き先。空は「決められない」を表す。
+# 判定しているコマンドが実行されるディレクトリ、cd - の行き先、pushd で積んだディレクトリ(新しい順に、改行で終える)。
+# 空は「決められない」を表す。
 DIR="$CWD"
 PREV_DIR=""
+DIR_STACK=""
 # 同じコマンドの中の git checkout / git switch で変わる現在ブランチ。BRANCH_REPOS は作業ツリーごとの git ディレクトリ、
-# BRANCH_NAMES は切り替えた後のブランチの名前(空は「決められない」を表す)。
+# BRANCH_NAMES と BRANCH_PREVS は切り替えた後と直前のブランチの名前(空は「決められない」を表す)。BRANCH_AT は、
+# それを記録したときの SWITCHES(切り替えの通し番号)の値。
 BRANCH_REPOS=()
 BRANCH_NAMES=()
+BRANCH_PREVS=()
+BRANCH_AT=()
+SWITCHES=0
 # 置換 $( ) などの入れ子の深さと、対応する ) を見つけられなかったために入れ子の追跡をやめたかどうか。
 SUBST_NEST=0
 SUBST_OFF=0
@@ -175,13 +202,15 @@ is_lock() {
 }
 
 # 語そのもの、またはブレース展開 {a,b} の各要素を当てはめた語のどれかが、判定関数 $1 を満たすか。
+# 入れ子と、2 つ以上のブレースは、合わせて 3 つまで展開する($3 は展開した数)。
 any_brace_element() {
-  local pred="$1" tok="$2" re='^(.*)\{([^{}]*,[^{}]*)\}(.*)$' e
+  local pred="$1" tok="$2" count="${3:-0}" re='^(.*)\{([^{}]*,[^{}]*)\}(.*)$' e before after
   local -a els
-  if [[ "$tok" =~ $re ]]; then
+  if [ "$count" -lt 3 ] && [[ "$tok" =~ $re ]]; then
+    before="${BASH_REMATCH[1]}"; after="${BASH_REMATCH[3]}"
     IFS=, read -ra els <<<"${BASH_REMATCH[2]}"
-    for e in "${els[@]}"; do
-      if "$pred" "${BASH_REMATCH[1]}$e${BASH_REMATCH[3]}"; then return 0; fi
+    for e in ${els[@]+"${els[@]}"}; do
+      if any_brace_element "$pred" "$before$e$after" $((count + 1)); then return 0; fi
     done
   fi
   "$pred" "$tok"
@@ -207,13 +236,13 @@ names_lock() {
   is_lock_token "$v" || [[ "$v" =~ $re ]]
 }
 
-# refspec の宛先が * を含み、claude/active-work に一致するか(claude/*、refs/heads/*、* など)。
-lock_glob_dst() {
+# refspec $1 の宛先が * を含み、ブランチ $2 に一致するか(claude/*、refs/heads/*、* など)。
+glob_dst_matches() {
   local dst="${1#+}"
   dst="${dst##*:}"
   [[ "$dst" == *'*'* ]] || return 1
   # shellcheck disable=SC2053
-  [[ "claude/active-work" == $dst || "refs/heads/claude/active-work" == $dst ]]
+  [[ "$2" == $dst || "refs/heads/$2" == $dst ]]
 }
 
 LOCK_REASON="claude/active-work への push は禁止です。ロックは repo-workflow の \`pickup.sh\`(plugin_sha から一時ディレクトリに写したもの)だけで操作する"
@@ -231,15 +260,22 @@ is_absolute() {
   return 1
 }
 
-# ディレクトリの指定 $1 の先頭の ~ と $HOME を、フックの環境の HOME に置き換えて EXPANDED に設定する。
-expand_home() {
-  local h="${HOME:-}"
-  EXPANDED="$1"
+# ディレクトリ $1 にいるときの、ディレクトリの指定 $2 を EXPANDED に設定する。先頭の ~ と $HOME は、フックの環境の HOME に、
+# $(git rev-parse --show-toplevel) は、作業ツリーのルートに置き換える。
+expand_dir() {
+  local h="${HOME:-}" top
+  local re='^(\$\(|`)[[:space:]]*git[[:space:]]+rev-parse[[:space:]]+--show-toplevel[[:space:]]*(2>[[:space:]]*/dev/null[[:space:]]*)?(\)|`)(/.*)?$'
+  EXPANDED="$2"
+  if [ -n "$1" ] && [[ "$2" =~ $re ]]; then
+    top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
+    EXPANDED="$top${BASH_REMATCH[4]}"
+    return 0
+  fi
   [ -n "$h" ] || return 0
   # shellcheck disable=SC2016,SC2088
-  case "$1" in
+  case "$2" in
     '~'|'$HOME'|'${HOME}') EXPANDED="$h" ;;
-    '~/'*|'$HOME/'*|'${HOME}/'*) EXPANDED="$h/${1#*/}" ;;
+    '~/'*|'$HOME/'*|'${HOME}/'*) EXPANDED="$h/${2#*/}" ;;
   esac
 }
 
@@ -249,7 +285,7 @@ git_working_dir() {
   GIT_DIR_NOW="$DIR"
   for x in ${GIT_CDIRS[@]+"${GIT_CDIRS[@]}"}; do
     [ -n "$x" ] || continue
-    expand_home "$x"
+    expand_dir "$GIT_DIR_NOW" "$x"
     if is_absolute "$EXPANDED"; then
       GIT_DIR_NOW="$EXPANDED"
     elif [ -n "$GIT_DIR_NOW" ]; then
@@ -258,17 +294,29 @@ git_working_dir() {
   done
 }
 
-# git のディレクトリ $1 の現在ブランチの名前を BRANCH に設定する。決められなければ空にする
-# (リポジトリでない、パスを解決できない、detached HEAD、同じコマンドの中の切り替えの結果を決められない)。
-current_branch() {
-  local repo k
-  BRANCH=""
-  [ -n "$1" ] || return 0
-  repo=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
-  for ((k = 0; k < ${#BRANCH_REPOS[@]}; k++)); do
-    if [ "${BRANCH_REPOS[k]}" = "$repo" ]; then BRANCH="${BRANCH_NAMES[k]}"; return 0; fi
+# ディレクトリ $1 の作業ツリーの git ディレクトリを REPO に、BRANCH_REPOS の中の位置を REPO_AT に設定する
+# (なければ、次に加える位置)。git リポジトリでなければ 1 を返す。
+find_repo() {
+  [ -n "$1" ] && REPO=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  for ((REPO_AT = 0; REPO_AT < ${#BRANCH_REPOS[@]}; REPO_AT++)); do
+    if [ "${BRANCH_REPOS[REPO_AT]}" = "$REPO" ]; then return 0; fi
   done
-  BRANCH=$(git -C "$1" symbolic-ref -q HEAD 2>/dev/null) || BRANCH=""
+}
+
+# git のディレクトリ $1 の現在ブランチの名前を BRANCH に設定する。$2 が previous なら、その直前のブランチ(@{-1})にする。
+# 決められなければ空にする(リポジトリでない、パスを解決できない、detached HEAD、同じコマンドの中の切り替えの結果を決められない)。
+current_branch() {
+  local which="${2:-}"
+  BRANCH=""
+  find_repo "$1" || return 0
+  if [ "$REPO_AT" -lt "${#BRANCH_REPOS[@]}" ]; then
+    BRANCH="${BRANCH_NAMES[REPO_AT]}"
+    [ -z "$which" ] || BRANCH="${BRANCH_PREVS[REPO_AT]}"
+  elif [ -z "$which" ]; then
+    BRANCH=$(git -C "$1" symbolic-ref -q HEAD 2>/dev/null) || BRANCH=""
+  else
+    BRANCH=$(git -C "$1" rev-parse --symbolic-full-name '@{-1}' 2>/dev/null) || BRANCH=""
+  fi
   BRANCH="${BRANCH#refs/heads/}"
 }
 
@@ -283,19 +331,25 @@ change_dir() {
       *) v="$arg"; given=1; break ;;
     esac
   done
-  if [ "$cmd" = popd ] || { [ "$cmd" = pushd ] && { [ "$given" = 0 ] || [[ "$v" == [-+]* ]]; }; }; then
-    DIR=""
+  if [ "$cmd" != cd ] && [[ "$v" == [-+]* ]]; then
+    # +N、-N、-n は、積んだ順序を変えるか、積んだものを取り除く。
+    DIR=""; DIR_STACK=""
+  elif [ "$cmd" = popd ] || { [ "$cmd" = pushd ] && [ "$given" = 0 ]; }; then
+    # 引数のない pushd は、現在のディレクトリと、最後に積んだものを入れ替える。
+    DIR="${DIR_STACK%%$'\n'*}"; DIR_STACK="${DIR_STACK#*$'\n'}"
+    [ "$cmd" = popd ] || DIR_STACK="$old"$'\n'"$DIR_STACK"
   elif [ "$given" = 1 ] && [ "$v" = "-" ]; then
     DIR="$PREV_DIR"
   else
     [ "$given" = 1 ] || v='~'
-    expand_home "$v"
+    expand_dir "$DIR" "$v"
     v="$EXPANDED"
     if is_absolute "$v"; then
       DIR=$(CDPATH='' cd -- "$v" 2>/dev/null && pwd) || DIR=""
     elif [ -n "$DIR" ]; then
       DIR=$(CDPATH='' cd -- "$DIR" 2>/dev/null && CDPATH='' cd -- "$v" 2>/dev/null && pwd) || DIR=""
     fi
+    [ "$cmd" = cd ] || DIR_STACK="$old"$'\n'"$DIR_STACK"
   fi
   PREV_DIR="$old"
 }
@@ -303,26 +357,40 @@ change_dir() {
 # git checkout / git switch($2)の引数 $3 以降から、$1 で実行した後の現在ブランチを NEW_BRANCH に設定する。
 # 決められなければ空にする。ブランチを変えないコマンド(ファイルの取り出しなど)のときは 1 を返す。
 branch_after_switch() {
-  local dir="$1" cmd="$2" arg g want=0 created=0 detach=0 track=0 rest=0 paths=0 create=bB
+  local dir="$1" cmd="$2" arg g want=0 skip=0 created=0 reset=0 detach=0 track=0 rest=0 paths=0 create=bB
   local -a pos=()
   shift 2
   [ "$cmd" = checkout ] || create=cC
   NEW_BRANCH=""
   for arg in "$@"; do
     if [ "$want" = 1 ]; then NEW_BRANCH="$arg"; created=1; want=0; continue; fi
-    if [ "$rest" = 1 ]; then paths=1; continue; fi
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    if [ "$rest" = 1 ]; then
+      # checkout の -- の後はパス、switch の -- の後はブランチの名前である。
+      if [ "$cmd" = checkout ]; then paths=1; else pos+=("$arg"); fi
+      continue
+    fi
     case "$arg" in
       --) rest=1 ;;
-      --orphan|--create|--force-create) want=1 ;;
-      --orphan=*|--create=*|--force-create=*) NEW_BRANCH="${arg#*=}"; created=1 ;;
-      --detach) detach=1 ;;
-      --track|--track=*) track=1 ;;
       -|[!-]*) pos+=("$arg") ;;
-      --*) ;;
+      --force) ;;
+      --*)
+        g="${arg#--}"; g="${g%%=*}"
+        if abbrev_of "$g" conflict; then
+          [[ "$arg" == *=* ]] || skip=1
+        elif abbrev_of "$g" orphan create force-create; then
+          [[ "$g" != f* ]] || reset=1
+          if [[ "$arg" == *=* ]]; then NEW_BRANCH="${arg#*=}"; created=1; else want=1; fi
+        elif abbrev_of "$g" detach; then
+          detach=1
+        elif abbrev_of "$g" track; then
+          track=1
+        fi ;;
       *)
         # 結合した短いオプション(-qb など)。b / B(switch では c / C)以降はブランチの名前である。
         g="${arg#-}"
         while [ -n "$g" ]; do
+          [[ "$g" != ["${create:1}"]* ]] || reset=1
           case "$g" in
             ["$create"]) want=1 ;;
             ["$create"]?*) NEW_BRANCH="${g:1}"; created=1; break ;;
@@ -333,7 +401,11 @@ branch_after_switch() {
         done ;;
     esac
   done
-  [ "$created" = 0 ] || return 0
+  if [ "$created" = 1 ]; then
+    # -B、-C は、既にあるブランチ(main など)にも切り替える。名前を変数や置換で書いたものは決められない。
+    if [ "$reset" = 1 ] && [[ "$NEW_BRANCH" == *['$`']* ]]; then NEW_BRANCH=""; fi
+    return 0
+  fi
   [ "$paths" = 0 ] || return 1
   [ "$detach" = 0 ] || return 0
   # ブランチ名のない checkout / switch と、<ツリー> <パス>... の形はブランチを変えない。
@@ -341,7 +413,8 @@ branch_after_switch() {
   arg="${pos[0]}"
   case "$arg" in
     HEAD|@) return 1 ;;
-    -|@\{*|*'$'*|*'`'*) return 0 ;;
+    -|'@{-1}') current_branch "$dir" previous; NEW_BRANCH="$BRANCH"; return 0 ;;
+    @\{*|*'$'*|*'`'*) return 0 ;;
   esac
   if [ "$track" = 1 ]; then
     arg="${arg#refs/}"; arg="${arg#remotes/}"
@@ -356,24 +429,33 @@ branch_after_switch() {
   NEW_BRANCH="$arg"
 }
 
-# git checkout / git switch の結果を BRANCH_REPOS と BRANCH_NAMES に記録する。
+# git checkout / git switch の結果を BRANCH_REPOS、BRANCH_NAMES、BRANCH_PREVS に記録する。
 track_switch() {
-  local dir repo k
+  local dir
   git_working_dir
   dir="$GIT_DIR_NOW"
-  [ -n "$dir" ] || return 0
-  repo=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  find_repo "$dir" || return 0
   branch_after_switch "$dir" "$@" || return 0
-  # || の後のコマンドは実行されるとは限らないため、ブランチが変わるときは決められないものとする。
-  if [ "$prev_sep" = '||' ]; then
-    current_branch "$dir"
-    [ "$BRANCH" = "$NEW_BRANCH" ] || NEW_BRANCH=""
+  current_branch "$dir"
+  BRANCH_REPOS[REPO_AT]="$REPO"; BRANCH_NAMES[REPO_AT]="$NEW_BRANCH"
+  if [ -n "$BRANCH" ] && [ "$BRANCH" = "$NEW_BRANCH" ]; then
+    # 現在ブランチへの切り替えでは、現在ブランチは変わらない。@{-1} は、実行されれば現在ブランチに変わる。
+    BRANCH_PREVS[REPO_AT]=""
+    BRANCH_AT[REPO_AT]="${BRANCH_AT[REPO_AT]:-0}"
+    return 0
   fi
-  for ((k = 0; k < ${#BRANCH_REPOS[@]}; k++)); do
-    if [ "${BRANCH_REPOS[k]}" = "$repo" ]; then BRANCH_NAMES[k]="$NEW_BRANCH"; return 0; fi
+  SWITCHES=$((SWITCHES + 1))
+  BRANCH_PREVS[REPO_AT]="$BRANCH"; BRANCH_AT[REPO_AT]="$SWITCHES"
+}
+
+# || の後のコマンドは実行されるとは限らないため、その前(SWITCHES が $1、DIR が $2 のとき)から変わったブランチと
+# ディレクトリを「決められない」とする。
+after_or() {
+  local r
+  for ((r = 0; r < ${#BRANCH_REPOS[@]}; r++)); do
+    if [ "${BRANCH_AT[r]}" -gt "$1" ]; then BRANCH_NAMES[r]=""; BRANCH_PREVS[r]=""; fi
   done
-  BRANCH_REPOS+=("$repo")
-  BRANCH_NAMES+=("$NEW_BRANCH")
+  [ "$DIR" = "$2" ] || DIR=""
 }
 
 # refspec $1 が、現在ブランチの名前を出力する git のコマンド置換($(git branch --show-current) など)で書かれているか。
@@ -441,8 +523,11 @@ check_git_push() {
         if is_protected_token "$arg"; then
           deny "main / develop への push は禁止です"; return
         fi
-        if is_lock_token "$arg" || lock_glob_dst "$arg"; then
+        if is_lock_token "$arg" || glob_dst_matches "$arg" claude/active-work; then
           deny "$LOCK_REASON"; return
+        fi
+        if glob_dst_matches "$arg" main || glob_dst_matches "$arg" develop; then
+          deny "main / develop への push は禁止です"; return
         fi ;;
     esac
   done
@@ -513,7 +598,7 @@ parse_git() {
   while [ "$j" -lt "$m" ]; do
     case "${a[j]}" in
       -C) GIT_CDIRS+=("${a[j+1]:-}"); j=$((j + 2)) ;;
-      -c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env) j=$((j + 2)) ;;
+      -c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source) j=$((j + 2)) ;;
       -*) j=$((j + 1)) ;;
       *) break ;;
     esac
@@ -676,9 +761,9 @@ wrapper_option_takes_value() {
 
 # 子のシェルで実行されるコマンドを、関数 $1 で判定する。中の cd の結果は、呼び出し元のディレクトリに及ばない。
 in_subshell() {
-  local d="$DIR" p="$PREV_DIR"
+  local d="$DIR" p="$PREV_DIR" s="$DIR_STACK"
   "$@"
-  DIR="$d"; PREV_DIR="$p"
+  DIR="$d"; PREV_DIR="$p"; DIR_STACK="$s"
 }
 
 # シェル(bash、sh など)の引数から -c のコマンドを探して判定する。コマンドは、すべてのオプションの後の
@@ -726,9 +811,12 @@ check_segment() {
   local -a t=("$@")
   local n=${#t[@]} i=0 w base wrap="" options=0 skip_duration=0 k
   SEG_SHELL=0
-  local assign='^[A-Za-z_][A-Za-z0-9_]*=' split='^(-[iv0]*S|--split-string$|--split-string=)(.*)$'
+  local assign='^[A-Za-z_][A-Za-z0-9_]*\+?=' split='^(-[iv0]*S|--split-string$|--split-string=)(.*)$'
   while [ "$i" -lt "$n" ]; do
-    w="${t[i]}"; base="${w##*/}"
+    w="${t[i]}"
+    # Windows のパス(C:\...\git.exe)と拡張子 .exe も、名前だけにして比べる。
+    base="${w##*[/\\]}"
+    case "$base" in *.[Ee][Xx][Ee]) base="${base%.*}" ;; esac
     if [[ "$w" =~ $assign ]]; then i=$((i + 1)); continue; fi
     case "$w" in
       '{'|'}'|'!'|if|then|do|else|elif|while|until) i=$((i + 1)); continue ;;
@@ -768,7 +856,6 @@ check_segment() {
     break
   done
   [ "$i" -lt "$n" ] || return 0
-  base="${t[i]##*/}"
   local -a rest=("${t[@]:i+1}")
   case "$base" in
     git) parse_git ${rest[@]+"${rest[@]}"} ;;
@@ -809,20 +896,56 @@ flush_tok() {
   cur=""; has=0
 }
 
+# 語の並び tok の先頭から、複合コマンドの始まりと終わりを読む。d、p、s、at は、呼び出し元の end_seg が置いた、
+# 語の並びを実行する前の値である。| か & でつないだ複合コマンドは子のシェルで実行され、|| の後のものは実行されるとは限らない。
+track_compound() {
+  local k
+  for ((k = 0; k < ${#tok[@]}; k++)); do
+    case "${tok[k]}" in
+      '{'|if|while|until|for|select|'case')
+        group_dir[groups]="$d"; group_prev[groups]="$p"; group_stack[groups]="$s"; group_list[groups]="$list_dir"
+        group_at[groups]=""; group_pipe[groups]=0
+        case "$prev_sep" in
+          '||') group_at[groups]="$at" ;;
+          '|') group_pipe[groups]=1 ;;
+        esac
+        groups=$((groups + 1)); list_dir="$d"
+        case "${tok[k]}" in
+          for|select|'case') return 0 ;;
+        esac ;;
+      then|do|else|elif|'!'|time) ;;
+      function) k=$((k + 1)) ;;
+      '}'|fi|done|'esac')
+        [ "$groups" -gt 0 ] || return 0
+        groups=$((groups - 1))
+        list_dir="${group_list[groups]}"
+        if [ "$sep" = '|' ] || [ "${group_pipe[groups]}" = 1 ]; then
+          d="${group_dir[groups]}"; p="${group_prev[groups]}"; s="${group_stack[groups]}"
+          DIR="$d"; PREV_DIR="$p"; DIR_STACK="$s"
+        elif [ -n "${group_at[groups]}" ]; then
+          after_or "${group_at[groups]}" "${group_dir[groups]}"
+        fi
+        return 0 ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
 # 区切り $1(; & | && || 改行 ( ) 、入力の終わりは空)で終わるセグメントを判定する。
 end_seg() {
-  local sep="$1" d="$DIR" p="$PREV_DIR" w
+  local sep="$1" d="$DIR" p="$PREV_DIR" s="$DIR_STACK" at="$SWITCHES" opened w
   flush_tok
   redir=""
   if [ "${#tok[@]}" -gt 0 ]; then
     SEG_SHELL=0
     check_segment "$depth" "${tok[@]}"
-    if [ "$prev_sep" = '|' ] || [ "$sep" = '|' ]; then
+    opened=$groups
+    track_compound
+    if [ "$sep" = '|' ] || { [ "$prev_sep" = '|' ] && [ "$groups" -le "$opened" ]; }; then
       # パイプでつないだコマンドは子のシェルで実行される。
-      DIR="$d"; PREV_DIR="$p"
-    elif [ "$prev_sep" = '||' ] && [ "$DIR" != "$d" ]; then
-      # || の後の cd は実行されるとは限らない。
-      DIR=""
+      DIR="$d"; PREV_DIR="$p"; DIR_STACK="$s"
+    elif [ "$prev_sep" = '||' ] && [ "$groups" -le "$opened" ]; then
+      after_or "$at" "$d"
     fi
     if [ "$SEG_SHELL" = 1 ]; then
       line_shell=1
@@ -839,21 +962,25 @@ end_seg() {
     '&')
       # & で終わる並び(a && b & など)は子のシェルで実行される。
       DIR="$list_dir" ;;
-    ';'|$'\n'|'(') list_dir="$DIR" ;;
+    ';'|$'\n'|'('|')') list_dir="$DIR" ;;
   esac
 }
 
 # (( の次からの文字列 $1 が算術式か。bash と同じく、中の括弧の対応を取った後の最初の ) の直後が ) なら算術式、
 # そうでなければ ( で始まるサブシェルの入れ子とする。
 is_arith() {
-  local s="$1" k open=1 L=${#1}
-  for ((k = 0; k < L; k++)); do
-    case "${s:k:1}" in
-      '(') open=$((open + 1)) ;;
-      ')')
+  local s="$1" before open=1
+  while :; do
+    before="${s%%[()]*}"
+    s="${s:${#before}}"
+    case "$s" in
+      '('*) open=$((open + 1)) ;;
+      ')'*)
         open=$((open - 1))
-        if [ "$open" = 0 ]; then [ "${s:k+1:1}" = ')' ]; return; fi ;;
+        if [ "$open" = 0 ]; then [ "${s:1:1}" = ')' ]; return; fi ;;
+      *) return 0 ;;
     esac
+    s="${s:1}"
   done
 }
 
@@ -868,39 +995,59 @@ judge_subst() {
   [ "$SUBST_LEN" -gt 0 ] || SUBST_OFF=1
 }
 
-# 開きの ` の次からの文字列 $1 から、` ` の中身(\`、\\、\$ のエスケープを外したもの)を BT_INNER に、閉じの ` までの
-# 長さ(その ` を含む)を BT_LEN に設定する。閉じていなければ BT_LEN を 0 にする。$2 が " なら \" も外す。
-read_backtick() {
-  local s="$1" k L=${#1} ch
-  BT_INNER=""; BT_LEN=0
-  for ((k = 0; k < L; k++)); do
-    ch="${s:k:1}"
-    if [ "$ch" = '`' ]; then BT_LEN=$((k + 1)); return 0; fi
-    if [ "$ch" = '\' ]; then
-      case "${s:k+1:1}" in
-        '`'|'\'|'$') k=$((k + 1)); ch="${s:k:1}" ;;
-        '"') if [ "$2" = '"' ]; then k=$((k + 1)); ch='"'; fi ;;
-      esac
-    fi
-    BT_INNER+="$ch"
+# 開きの引用符の次からの文字列 $1 を、閉じの引用符 $2(` か ')まで読む。中身を INNER に、閉じの引用符までの長さ
+# (その引用符を含む)を INNER_LEN に設定する。閉じていなければ INNER_LEN を 0 にし、最後までを中身とする。
+# \ の次の文字が $3 に含まれるときは \ を取り除く。' のとき($'...')は、\n と \t を改行とタブにする。
+read_escaped() {
+  local s="$1" before ch
+  INNER=""; INNER_LEN=0
+  while :; do
+    before="${s%%["$2"\\]*}"
+    INNER+="$before"
+    s="${s:${#before}}"
+    [ -n "$s" ] || return 0
+    if [ "${s:0:1}" = "$2" ]; then INNER_LEN=$((${#1} - ${#s} + 1)); return 0; fi
+    ch="${s:1:1}"
+    s="${s:2}"
+    case "$2$ch" in
+      "'n") INNER+=$'\n' ;;
+      "'t") INNER+=$'\t' ;;
+      *)
+        [[ "$3" == *"$ch"* ]] || INNER+='\'
+        INNER+="$ch" ;;
+    esac
   done
 }
 
-# 呼び出し元の process_line の位置 i が置換の始まりなら、中身を判定し、置換の全体を語 cur に加え、i を置換の最後の文字に
-# 進める。置換でないとき、または閉じていないときは 1 を返し、何も変えない。
+# 呼び出し元の process_line の位置 i が置換か ${ の始まりなら、置換の中身を判定して全体を語 cur に加え、i を置換の最後の文字に
+# 進める。${ のときは、} までを読む状態にする。どちらでもないとき、または閉じていないときは 1 を返し、何も変えない。
 take_subst() {
-  local len
+  local len dq=0 pattern='^[!#]?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(\[[^]]*\])?[#%/^,]'
   case "$c${line:i+1:1}" in
+    '$$')
+      # プロセスの番号。次の文字と合わせて ${ や $( と読まない。
+      cur+='$$'; has=1; i=$((i + 1))
+      return 0 ;;
+    '${')
+      # 二重引用符の中の ${x:-...} では ' は文字のままで、${x#...}、${x%...}、${x/.../} などのパターンでは引用符である。
+      if [ "$q" = '"' ] || { [ "$braces" -gt 0 ] && [ "${brace_dq[braces-1]}" != 0 ]; }; then
+        dq=1
+        if [[ "${line:i+2:200}" =~ $pattern ]]; then dq=2; fi
+      fi
+      brace_q[braces]="$q"; brace_dq[braces]="$dq"
+      braces=$((braces + 1))
+      q=""; cur+='${'; has=1; i=$((i + 1))
+      return 0 ;;
     '$('|'<('|'>(')
       if [ "$c" = '$' ] && [ "${line:i+2:1}" = '(' ] && is_arith "${line:i+3}"; then return 1; fi
       judge_subst "${line:i+2}" "$depth"
       [ "$SUBST_LEN" -gt 0 ] || return 1
       len=$((SUBST_LEN + 2)) ;;
     '`'*)
-      read_backtick "${line:i+1}" "$q"
-      [ "$BT_LEN" -gt 0 ] || return 1
-      len=$((BT_LEN + 1))
-      in_subshell process_line "$BT_INNER" "$depth" ;;
+      read_escaped "${line:i+1}" '`' '`\$'"$q"
+      [ "$INNER_LEN" -gt 0 ] || return 1
+      len=$((INNER_LEN + 1))
+      in_subshell process_line "$INNER" "$depth" ;;
     *) return 1 ;;
   esac
   cur+="${line:i:len}"; has=1
@@ -910,27 +1057,26 @@ take_subst() {
 # 区切り語を引用しないヒアドキュメントの本文 $1 から、コマンド置換 $( ) と ` ` の中身を取り出して判定する
 # (bash は本文を展開するため)。\ の次の文字はエスケープとして読み飛ばす。閉じていなければ本文の終わりまでを中身とする。
 check_heredoc_subst() {
-  local s="$1" d="$2" k=0 L=${#1}
-  while [ "$k" -lt "$L" ]; do
-    [ -z "$REASON" ] || return 0
-    case "${s:k:1}" in
-      '\') k=$((k + 1)) ;;
-      '$')
-        if [ "${s:k+1:1}" = '(' ] && ! { [ "${s:k+2:1}" = '(' ] && is_arith "${s:k+3}"; }; then
-          judge_subst "${s:k+2}" "$d"
-          if [ "$SUBST_LEN" = 0 ]; then
-            in_subshell process_line "${s:k+2}" "$d"
-            return 0
-          fi
-          k=$((k + SUBST_LEN + 1))
-        fi ;;
-      '`')
-        read_backtick "${s:k+1}" ''
-        in_subshell process_line "$BT_INNER" "$d"
-        [ "$BT_LEN" -gt 0 ] || return 0
-        k=$((k + BT_LEN)) ;;
+  local s="$1" d="$2" before
+  while [ -z "$REASON" ]; do
+    before="${s%%[\\\$\`]*}"
+    s="${s:${#before}}"
+    case "$s" in
+      '') return 0 ;;
+      '\'*) s="${s:2}" ;;
+      '$('*)
+        if [ "${s:2:1}" = '(' ] && is_arith "${s:3}"; then s="${s:3}"; continue; fi
+        judge_subst "${s:2}" "$d"
+        if [ "$SUBST_LEN" = 0 ]; then in_subshell process_line "${s:2}" "$d"; return 0; fi
+        s="${s:SUBST_LEN+2}" ;;
+      '$$'*) s="${s:2}" ;;
+      '$'*) s="${s:1}" ;;
+      *)
+        read_escaped "${s:1}" '`' '`\$'
+        in_subshell process_line "$INNER" "$d"
+        [ "$INNER_LEN" -gt 0 ] || return 0
+        s="${s:INNER_LEN+1}" ;;
     esac
-    k=$((k + 1))
   done
 }
 
@@ -952,6 +1098,7 @@ read_heredoc_word() {
     fi
     case "$hc" in
       "'"|'"') hq="$hc"; HD_QUOTED=1 ;;
+      '$') case "${line:p+1:1}" in "'"|'"') ;; *) HD_WORD+="$hc" ;; esac ;;
       '\')
         # バックスラッシュ + 改行は行継続として取り除く(<<E\ + 改行 + OF の区切り語は EOF)。
         p=$((p + 1))
@@ -963,20 +1110,31 @@ read_heredoc_word() {
   HD_END=$p
 }
 
+# skip_heredoc_bodies の位置 p から 1 行を bl に読み、p を次の行の先頭に進める。入力の全体を行ごとに写すと、長い本文で
+# 時間がかかるため、2048 文字ずつ window に切り出して読む。
+read_body_line() {
+  bl="${window:p-window_at}"
+  if [[ "$bl" != *$'\n'* ]]; then
+    window_at=$p; window="${line:p:2048}"; bl="$window"
+    # 2048 文字より長い行。次の行は、window を切り出し直して読む。
+    [[ "$bl" == *$'\n'* ]] || bl="${line:p}"
+  fi
+  bl="${bl%%$'\n'*}"
+  p=$((p + ${#bl} + 1))
+}
+
 # 開始行で記録したヒアドキュメント(呼び出し元の process_line の hd_words、hd_tabs、hd_quoted、hd_dirs)の本文を順に読み飛ばす。
 # 呼び出したときの i は開始行を終える改行の位置で、戻るときは最後の終端行を終える改行の位置に進める
 # (ヒアドキュメントがなければ変えない)。
 # 区切り語を引用しない本文のコマンド置換は判定する。$1 が 1 のときは、本文をシェルが実行するため、本文のコマンドも判定する。
 # それらを拒否したとき(REASON が空でないとき)は i を進めずに戻る。
 skip_heredoc_bodies() {
-  local exec="$1" h p=$((i + 1)) start body bl bs next hd_body word tail d
+  local exec="$1" h p=$((i + 1)) start bl bs joined hd_body word tail d window="" window_at=$((i + 1))
   for ((h = 0; h < ${#hd_words[@]}; h++)); do
     hd_body=""; word="${hd_words[h]}"; tail=0
     while [ "$p" -lt "$n" ]; do
       start=$p
-      body="${line:p}"
-      bl="${body%%$'\n'*}"
-      p=$((p + ${#bl} + 1))
+      read_body_line
       if [ "${hd_tabs[h]}" = 1 ]; then
         while [ "${bl:0:1}" = $'\t' ]; do bl="${bl:1}"; start=$((start + 1)); done
       fi
@@ -992,10 +1150,9 @@ skip_heredoc_bodies() {
           bs="${bl%"${bl##*[!\\]}"}"
           bs="${bl:${#bs}}"
           [ $(( ${#bs} % 2 )) = 1 ] && [ "$p" -lt "$n" ] || break
-          body="${line:p}"
-          next="${body%%$'\n'*}"
-          p=$((p + ${#next} + 1))
-          bl="${bl%\\}$next"
+          joined="${bl%\\}"
+          read_body_line
+          bl="$joined$bl"
         done
       fi
       [ "$bl" != "$word" ] || break
@@ -1049,13 +1206,19 @@ process_line() {
   [ "$depth" -le 3 ] || return 0
   local -a tok=() in_words=() hd_words=() hd_tabs=() hd_quoted=() hd_dirs=()
   # 開いている ( ごとに、閉じた後に戻す値を置く。
-  local -a paren_dir=() paren_prev=() paren_list=() paren_case=()
-  local cur="" has=0 q="" c nx i n=${#line} arith=0 apd=0 gl=0 line_shell=0 body bl
-  local redir="" prev_sep="" list_dir="$DIR" parens=0 case_open=0 case_base=0 fd='^([0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$'
+  local -a paren_dir=() paren_prev=() paren_stack=() paren_list=() paren_case=() paren_at=()
+  # 開いている複合コマンドごとに、その前の値と、|| の後にあるときの SWITCHES、| の後にあるか(1)を置く。
+  local -a group_dir=() group_prev=() group_stack=() group_list=() group_at=() group_pipe=()
+  # 開いている ${ ごとに、閉じた後に戻す引用符の状態と、二重引用符の中にあるか(1 と 2。2 はパターン)を置く。
+  local -a brace_q=() brace_dq=()
+  local cur="" has=0 q="" c nx i n=${#line} window="" window_at=0 window_end=0 braces=0 arith=0 apd=0 gl=0 line_shell=0 body bl
+  local redir="" prev_sep="" list_dir="$DIR" parens=0 groups=0 case_open=0 case_base=0 fd='^([0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$'
   local HD_WORD HD_TABS HD_QUOTED HD_END
   for ((i = 0; i < n; i++)); do
     [ -z "$REASON" ] || return 0
-    c="${line:i:1}"
+    # 長い入力から 1 文字を取り出すと、入力の長さに比例する時間がかかるため、512 文字ずつ window に切り出して読む。
+    if [ "$i" -ge "$window_end" ]; then window="${line:i:512}"; window_at=$i; window_end=$((i + 512)); fi
+    c="${window:i-window_at:1}"
     if [ "$q" = "'" ]; then
       # 単一引用符の中のバックスラッシュ + 改行は、bash では文字のままだが、拒否側に倒すため連結する。
       if [ "$c" = "'" ]; then
@@ -1079,6 +1242,15 @@ process_line() {
         *) cur+="$c" ;;
       esac
     else
+      if [ "$braces" -gt 0 ]; then
+        # ${ } の中では、引用符、エスケープ、置換だけが特別な文字である。
+        case "$c" in
+          '}') braces=$((braces - 1)); q="${brace_q[braces]}"; cur+="$c"; continue ;;
+          "'") if [ "${brace_dq[braces-1]}" = 1 ]; then cur+="$c"; continue; fi ;;
+          '"'|'\'|'$'|'`') ;;
+          *) cur+="$c"; continue ;;
+        esac
+      fi
       case "$c" in
         "'") q="'"; has=1 ;;
         '"') q='"'; has=1 ;;
@@ -1098,7 +1270,17 @@ process_line() {
           else
             cur+="$c"
           fi ;;
-        '$') take_subst || { cur+="$c"; has=1; } ;;
+        '$')
+          nx="${line:i+1:1}"
+          if [ "$nx" = '"' ]; then
+            # $"..." は "..." と同じに扱う。
+            continue
+          elif [ "$nx" = "'" ] && read_escaped "${line:i+2}" "'" "'\"?\\" && [ "$INNER_LEN" -gt 0 ]; then
+            # $'...'。
+            cur+="$INNER"; has=1; i=$((i + INNER_LEN + 1))
+          else
+            take_subst || { cur+="$c"; has=1; }
+          fi ;;
         '`')
           # 閉じていない ` は区切りとして扱う。
           take_subst || end_seg ';' ;;
@@ -1134,8 +1316,11 @@ process_line() {
           elif [ "${line:i+1:1}" = '(' ] && is_arith "${line:i+2}"; then
             arith=1; apd=0; i=$((i + 1)); end_seg ';'
           else
+            paren_at[parens]=""
+            [ "$prev_sep" != '||' ] || paren_at[parens]="$SWITCHES"
             end_seg '('
-            paren_dir[parens]="$DIR"; paren_prev[parens]="$PREV_DIR"; paren_list[parens]="$list_dir"
+            paren_dir[parens]="$DIR"; paren_prev[parens]="$PREV_DIR"; paren_stack[parens]="$DIR_STACK"
+            paren_list[parens]="$list_dir"
             paren_case[parens]="$case_base"; case_base="$case_open"
             parens=$((parens + 1))
           fi ;;
@@ -1155,8 +1340,10 @@ process_line() {
             elif [ "$parens" -gt 0 ]; then
               # サブシェルの中の cd は、その外に及ばない。
               parens=$((parens - 1))
-              DIR="${paren_dir[parens]}"; PREV_DIR="${paren_prev[parens]}"; list_dir="${paren_list[parens]}"
+              DIR="${paren_dir[parens]}"; PREV_DIR="${paren_prev[parens]}"; DIR_STACK="${paren_stack[parens]}"
+              list_dir="${paren_list[parens]}"
               case_base="${paren_case[parens]}"
+              [ -z "${paren_at[parens]}" ] || after_or "${paren_at[parens]}" "$DIR"
             elif [ "$sub" = 1 ]; then
               SUBST_LEN=$((i + 1))
               return 0

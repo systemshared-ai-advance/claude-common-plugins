@@ -349,7 +349,7 @@ consumer は、プラグインのフックに加えて、自分の `.claude/hook
 `pre-push-guard.sh` は、Bash のコマンドのうち次のものを拒否する。全部の一覧、判定のしかた、検出しない形は、スクリプトの先頭のコメントにある。
 
 - `git push` と `jj git push` による `main`・`develop`・`claude/active-work` への push、force push、全ブランチを対象とする push（`--all`、`--branches`、`--mirror`、`--prune`）、リモートの ref の削除（どの ref でも）。
-- 現在のブランチで宛先が決まる `git push`（refspec がないもの、`HEAD`、`@`、`$(git branch --show-current)` などで書いたもの）のうち、現在のブランチが `main`・`develop`・`claude/active-work` であるものと、現在のブランチを決められないもの。同じコマンドの中の `cd`、`git -C`、`git checkout`、`git switch` を反映して決める。決められずに拒否されたときは、`git push origin <ブランチの名前>` の形で書く。
+- 現在のブランチで宛先が決まる `git push`（refspec がないもの、`HEAD`、`@`、`$(git branch --show-current)` などで書いたもの）のうち、現在のブランチが `main`・`develop`・`claude/active-work` であるものと、現在のブランチを決められないもの。同じコマンドの中の `cd`、`pushd`、`popd`、`git -C`、`git checkout`、`git switch` を反映して決める。決められずに拒否されたときは、`git push origin <ブランチの名前>` の形で書く。
 - `gh pr merge`、`gh pr update-branch` と、`gh api` による PR のマージ、auto-merge の有効化、ブランチのマージ（`merges`）、PR のブランチの更新。
 - `gh api` による、ref の作成・更新・削除と、`main`・`develop`・`claude/active-work` へのファイルの書き込み（Contents API。ブランチの指定がないものを含む）。
 
