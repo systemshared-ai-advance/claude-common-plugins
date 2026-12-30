@@ -11,7 +11,7 @@ MAP="$(dirname "$0")/../references/sync-map.tsv"
 [ -f "$MAP" ] || { echo "sync map not found: $MAP" >&2; exit 2; }
 
 fail=0
-hp=(); tp=(); cp=(); dp=()
+home_paths=(); tps_paths=(); ccp_paths=(); cdt_paths=()
 cdt_claude_class=variant
 
 compare() { # $1=src $2=dst $3=class -> prints status, returns 1 if mirror drift
@@ -42,19 +42,20 @@ check() { # $1=label $2=src $3=dst $4=class $5=home_path
   printf '%-4s %-58s %s\n' "$1" "$5" "$st"
 }
 
-while IFS=$'\t' read -r h t c ct cc d cd _note; do
-  case "$h" in ''|'#'*|home) continue;; esac
-  hp+=("$h")
-  if [ "$t" != "-" ] && [ "$ct" != "-" ]; then
-    tp+=("$t"); check TPS "$HOME_ROOT/$h" "$TPS_ROOT/$t" "$ct" "$h"
-  fi
-  if [ "$c" != "-" ] && [ "$cc" != "-" ]; then
-    cp+=("$c"); check CCP "$HOME_ROOT/$h" "$CCP_ROOT/$c" "$cc" "$h"
-  fi
-  [ "$c" = "templates/CLAUDE.md" ] && [ "$d" = "CLAUDE.md" ] && [ "$cd" != "-" ] && cdt_claude_class=$cd
-  if [ "$d" != "-" ] && [ "$cd" != "-" ]; then
-    dp+=("$d"); check CDT "$HOME_ROOT/$h" "$CDT_ROOT/$d" "$cd" "$h"
-  fi
+# Checks one root of a map row. Returns 1 if the row has no counterpart in that root.
+check_counterpart() { # $1=label $2=root $3=path $4=class $5=home_path
+  [ "$3" != "-" ] && [ "$4" != "-" ] || return 1
+  check "$1" "$HOME_ROOT/$5" "$2/$3" "$4" "$5"
+  return 0
+}
+
+while IFS=$'\t' read -r home tps ccp class_tps class_ccp cdt class_cdt _notes; do
+  case "$home" in ''|'#'*|home) continue;; esac
+  home_paths+=("$home")
+  check_counterpart TPS "$TPS_ROOT" "$tps" "$class_tps" "$home" && tps_paths+=("$tps")
+  check_counterpart CCP "$CCP_ROOT" "$ccp" "$class_ccp" "$home" && ccp_paths+=("$ccp")
+  check_counterpart CDT "$CDT_ROOT" "$cdt" "$class_cdt" "$home" && cdt_paths+=("$cdt")
+  [ "$ccp" = "templates/CLAUDE.md" ] && [ "$cdt" = "CLAUDE.md" ] && [ "$class_cdt" != "-" ] && cdt_claude_class=$class_cdt
 done < <(tr -d '\r' < "$MAP")
 
 check CDT "$CCP_ROOT/templates/CLAUDE.md" "$CDT_ROOT/CLAUDE.md" "$cdt_claude_class" "CLAUDE.md (CCP templates -> CDT)"
@@ -66,9 +67,9 @@ show_status() { # $1=label $2=root, remaining args = pathspecs
   [ $# -gt 0 ] && git -C "$root" status --short -- "$@" 2>&1
 }
 
-show_status HOME "$HOME_ROOT" "${hp[@]}"
-show_status TPS "$TPS_ROOT" "${tp[@]}"
-show_status CCP "$CCP_ROOT" "${cp[@]}"
-show_status CDT "$CDT_ROOT" "${dp[@]}"
+show_status HOME "$HOME_ROOT" "${home_paths[@]}"
+show_status TPS "$TPS_ROOT" "${tps_paths[@]}"
+show_status CCP "$CCP_ROOT" "${ccp_paths[@]}"
+show_status CDT "$CDT_ROOT" "${cdt_paths[@]}"
 
 exit $fail
