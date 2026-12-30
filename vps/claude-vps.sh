@@ -26,10 +26,14 @@ readonly DEV_UID_MAX=29999
 readonly SUBUID_MIN=100000
 # 検査で「開発者」として通信を試すときの UID（利用者には割り当てない）
 readonly PROBE_UID=29999
+readonly AS_PROBE=(setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups)
 # プロキシのアドレス。rootless Docker のコンテナからも届くように、127.0.0.1 ではなく lo に足したアドレスを使う。
 readonly PROXY_ADDR="10.254.254.1"
 # squid が止まっている間に開発者がこのポートを使えないように、1024 より小さい番号にする。
 readonly PROXY_PORT="880"
+readonly PROXY_URL="http://${PROXY_ADDR}:${PROXY_PORT}"
+readonly NO_PROXY_HOSTS="localhost,127.0.0.1,::1,${PROXY_ADDR}"
+readonly MANAGED_SETTINGS="/etc/claude-code/managed-settings.d/50-claude-vps.json"
 
 DRY_RUN=0
 CHANGED=0
@@ -59,7 +63,8 @@ warn() { printf '[claude-vps] 警告: %s\n' "$*" >&2; }
 die()  { printf '[claude-vps] エラー: %s\n' "$*" >&2; exit 1; }
 trap 'printf "[claude-vps] エラー: %s 行目のコマンドが失敗した（終了コード %s）\n" "${LINENO}" "$?" >&2' ERR
 
-# 状態を変えるコマンドは必ず run を通す（--dry-run では表示だけにする）
+# host と user-add で状態を変えるコマンドは、run を通すか、DRY_RUN を先に確かめる（--dry-run では表示だけにする）。
+# ほかのコマンドに --dry-run はない
 run() {
   if [ "${DRY_RUN}" = 1 ]; then
     printf '[dry-run]'; printf ' %q' "$@"; printf '\n'
@@ -164,6 +169,9 @@ validate_config() {
 # quotaon -p は、有効なときに 1 を返す
 quota_on() { grep -q 'is on' <<< "$(quotaon -pu / 2>/dev/null || true)"; }
 
+# 利用者のホームディレクトリ。return がないと、失敗の表示（ERR の trap）がこの関数の中でも出て 1 行増える
+user_home() { getent passwd "$1" | cut -d: -f6 || return; }
+
 require_root() { [ "$(id -u)" = 0 ] || die "root で実行する（sudo を付ける）"; }
 
 # 大きさの定義
@@ -176,6 +184,14 @@ size_spec() {
     XL) echo "6 16384 400 16384" ;;
     *)  die "大きさは S、M、L、XL のどれか: $1" ;;
   esac
+}
+
+# 大きさに合わせた Claude Code の設定値
+# 出力: CLAUDE_CODE_TOOL_MEMORY_LIMIT CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS
+claude_limits() { # <大きさ>
+  local spec
+  read -r -a spec <<< "$(size_spec "$1")"
+  echo "$((spec[1] * 3 / 4))M $((spec[0] * 2))"
 }
 
 node_memory_mb() { awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo; }
@@ -198,14 +214,14 @@ preflight() {
   for u in ${ADMIN_USERS}; do
     id "${u}" >/dev/null 2>&1 || die "管理者の利用者がいない: ${u}（先に作る）"
     [[ " $(id -nG "${u}") " == *" sudo "* ]] || die "${u} が sudo グループにいない"
-    home="$(getent passwd "${u}" | cut -d: -f6)"
+    home="$(user_home "${u}")"
     ssh-keygen -l -f "${home}/.ssh/authorized_keys" >/dev/null 2>&1 \
       || die "${u} の ~/.ssh/authorized_keys に有効な公開鍵がない。鍵で入れることを確かめてからやり直す"
   done
 }
 
 fetch_key() { # <url> <path> <指紋（空白区切り）>
-  local url="$1" path="$2" want="$3" tmp got f ok
+  local url="$1" path="$2" want="$3" tmp got f
   if [ "${DRY_RUN}" = 1 ]; then log "[dry-run] 署名鍵を取得して指紋を照合する: ${url}"; return 0; fi
   tmp="$(mktemp)"
   curl -fsSL --retry 3 --max-time 60 "${url}" -o "${tmp}" || die "署名鍵を取得できない: ${url}"
@@ -213,9 +229,7 @@ fetch_key() { # <url> <path> <指紋（空白区切り）>
   got="$(gpg --batch --show-keys --with-colons "${tmp}" 2>/dev/null | awk -F: '$1=="pub"{p=1} $1=="fpr"&&p{print $10; p=0}')"
   [ -n "${got}" ] || die "署名鍵を読めない: ${url}"
   for f in ${got}; do
-    ok=0
-    [[ " ${want} " == *" ${f} "* ]] && ok=1
-    [ "${ok}" = 1 ] || die "署名鍵の指紋が違う: ${url}: ${f}"
+    [[ " ${want} " == *" ${f} "* ]] || die "署名鍵の指紋が違う: ${url}: ${f}"
   done
   install -d -m 0755 /etc/apt/keyrings
   if grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "${tmp}"; then
@@ -595,6 +609,8 @@ CONF
   mark_if_changed systemd; apply_pending systemd systemctl daemon-reload
 }
 
+resolved_masked() { [ "$(systemctl is-enabled systemd-resolved.service 2>/dev/null || true)" = masked ]; }
+
 step_dns() {
   # systemd-resolved は、だれの問い合わせも自分の UID で外へ送る（D-Bus と varlink）。
   # 開発者の DNS を止めても抜け道になるため、allowlist では止めて、上流のサーバーを直接書いた resolv.conf を使う。
@@ -602,7 +618,7 @@ step_dns() {
   if [ "${EGRESS_MODE}" = allowlist ]; then
     # 自分のホスト名も resolved が答えていたため、/etc/hosts に書く（ないと sudo が警告を出す）
     grep -qwF -- "$(hostname)" /etc/hosts || { cat /etc/hosts; echo "127.0.1.1 $(hostname)"; } | write_file 0644 /etc/hosts
-    if [ "$(systemctl is-enabled systemd-resolved.service 2>/dev/null || true)" = masked ] && ! systemctl is-active -q systemd-resolved.service; then return 0; fi
+    if resolved_masked && ! systemctl is-active -q systemd-resolved.service; then return 0; fi
     [ -e /usr/lib/systemd/system/systemd-resolved.service ] || return 0
     log "名前解決（systemd-resolved を止める）"
     servers="$(awk '$1 == "nameserver" && $2 !~ /^127\./ && $2 != "::1" {print $2}' /run/systemd/resolve/resolv.conf 2>/dev/null || true)"
@@ -615,7 +631,7 @@ step_dns() {
     CHANGED=1; mark_if_changed squid
     units="$(systemctl list-unit-files --no-legend 'systemd-resolved*' | awk '{print $1}')"
     for u in ${units}; do run systemctl mask -q --now "${u}"; done
-  elif [ "$(systemctl is-enabled systemd-resolved.service 2>/dev/null || true)" = masked ]; then
+  elif resolved_masked; then
     log "名前解決（systemd-resolved を戻す）"
     units="$(systemctl list-unit-files --no-legend 'systemd-resolved*' | awk '{print $1}')"
     for u in ${units}; do run systemctl unmask -q "${u}"; done
@@ -626,8 +642,8 @@ step_dns() {
 
 proxy_env() { # KEY=VALUE を 1 行ずつ
   [ "${EGRESS_MODE}" = allowlist ] || return 0
-  local url="http://${PROXY_ADDR}:${PROXY_PORT}" no="localhost,127.0.0.1,::1,${PROXY_ADDR}"
-  printf '%s\n' "HTTPS_PROXY=${url}" "https_proxy=${url}" "HTTP_PROXY=${url}" "http_proxy=${url}" "NO_PROXY=${no}" "no_proxy=${no}" \
+  printf '%s\n' "HTTPS_PROXY=${PROXY_URL}" "https_proxy=${PROXY_URL}" "HTTP_PROXY=${PROXY_URL}" "http_proxy=${PROXY_URL}" \
+    "NO_PROXY=${NO_PROXY_HOSTS}" "no_proxy=${NO_PROXY_HOSTS}" \
     "NODE_USE_ENV_PROXY=1" "CLAUDE_CODE_PROXY_RESOLVES_HOSTS=1"
 }
 
@@ -655,7 +671,7 @@ step_proxy_env() {
 # ~/.docker/config.json に足すプロキシの設定（コンテナと docker build の中に渡る）。本人が書いた値は残す。
 # squid は HTTPS だけを通すため、httpProxy は置かない（置くと、コンテナ同士の http:// の通信も squid に向かって止まる）
 docker_proxy_filter() { # 標準入力: 今の config.json
-  jq --arg mode "${EGRESS_MODE}" --arg url "http://${PROXY_ADDR}:${PROXY_PORT}" --arg no "localhost,127.0.0.1,::1,${PROXY_ADDR}" '
+  jq --arg mode "${EGRESS_MODE}" --arg url "${PROXY_URL}" --arg no "${NO_PROXY_HOSTS}" '
     if $mode == "allowlist" then .proxies.default |= ({noProxy: $no} + . + {httpsProxy: $url})
     elif .proxies.default.httpsProxy? == $url then del(.proxies.default.httpsProxy) | if .proxies.default.noProxy == $no then del(.proxies.default.noProxy) else . end
     else . end'
@@ -679,11 +695,11 @@ set_docker_proxy() { # <名前>
 
 # EGRESS_MODE を切り替えたときに、作ってある開発者へ反映する
 step_users() {
-  local f name
+  local name names
   if [ "${DOCKER_MODE}" = rootless ] && [ "${DRY_RUN}" = 0 ]; then
-    for f in "${USERS_DIR}"/*; do
-      name="$(basename "${f}")"
-      if [ -f "${f}" ] && [ "$(user_state "${name}" state)" = active ]; then set_docker_proxy "${name}"; fi
+    mapfile -t names < <(managed_users)
+    for name in "${names[@]}"; do
+      if [ "$(user_state "${name}" state)" = active ]; then set_docker_proxy "${name}"; fi
     done
   fi
   # 動いている利用者の systemd と rootless Docker は、前の環境変数のまま動き続ける。印は再起動で消える
@@ -708,7 +724,7 @@ step_claude_settings() {
     + (if $min != "" then {requiredMinimumVersion: $min} else {} end)
     + {permissions: {deny: $deny, disableBypassPermissionsMode: "disable"}}
     + (if $sandbox == "required" then {sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false}} else {} end)
-  ' | write_file 0644 /etc/claude-code/managed-settings.d/50-claude-vps.json
+  ' | write_file 0644 "${MANAGED_SETTINGS}"
 }
 
 sshd_conf() {
@@ -806,6 +822,14 @@ cmd_host() {
 }
 
 # ---- user-* ----
+# 記録のある開発者の名前を 1 行に 1 つずつ出す。呼び出し側は、改行だけで分けるように mapfile で読む
+managed_users() {
+  local f
+  for f in "${USERS_DIR}"/*; do
+    if [ -f "${f}" ]; then basename "${f}"; fi
+  done
+}
+
 user_state() { # <名前> <キー>
   awk -F= -v k="$2" '$1==k {print $2; exit}' "${USERS_DIR}/$1" 2>/dev/null
 }
@@ -821,10 +845,9 @@ require_managed_user() {
 
 # 有効な割り当ての合計（$1 の利用者を除く）。出力: メモリ(MB) ディスク(GB)
 allocated() {
-  local f mem=0 disk=0 name spec
-  for f in "${USERS_DIR}"/*; do
-    [ -f "${f}" ] || continue
-    name="$(basename "${f}")"
+  local mem=0 disk=0 name names spec
+  mapfile -t names < <(managed_users)
+  for name in "${names[@]}"; do
     [ "${name}" != "$1" ] && [ "$(user_state "${name}" state)" = active ] || continue
     read -r -a spec <<< "$(size_spec "$(user_state "${name}" size)")"
     mem=$((mem + spec[1])); disk=$((disk + spec[2]))
@@ -876,7 +899,7 @@ save_user() { # <名前> <大きさ> <状態>
 as_user() {
   local name="$1" uid; shift
   uid="$(id -u "${name}")"
-  timeout -k 5 120 setsid --wait runuser -u "${name}" -- env -C "$(getent passwd "${name}" | cut -d: -f6)" HOME="$(getent passwd "${name}" | cut -d: -f6)" \
+  timeout -k 5 120 setsid --wait runuser -u "${name}" -- env -C "$(user_home "${name}")" HOME="$(user_home "${name}")" \
     XDG_RUNTIME_DIR="/run/user/${uid}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" PATH=/usr/bin:/usr/sbin:/bin:/sbin "$@"
 }
 
@@ -897,7 +920,7 @@ count_keys() { { ssh-keygen -l -f /dev/stdin 2>/dev/null || true; } | wc -l; }
 
 # 本人の権限で sh のスクリプトを実行する。ホームの中は本人がリンクに置き換えられるため、root では書かない
 sh_as_user() { # <名前> <スクリプト>
-  timeout -k 5 30 setsid --wait runuser -u "$1" -- env HOME="$(getent passwd "$1" | cut -d: -f6)" sh -c "umask 077; $2"
+  timeout -k 5 30 setsid --wait runuser -u "$1" -- env HOME="$(user_home "$1")" sh -c "umask 077; $2"
 }
 
 load_installed_config() {
@@ -907,7 +930,7 @@ load_installed_config() {
 }
 
 cmd_user_add() {
-  local name="" size="" keyfile="" uid home n spec key
+  local name="" size="" keyfile="" uid home n limits key
   while [ $# -gt 0 ]; do
     case "$1" in
       --size) size="${2:?--size に値が要る}"; shift 2 ;;
@@ -940,15 +963,15 @@ cmd_user_add() {
     run useradd --create-home --shell /bin/bash --uid "${uid}" --user-group --groups "${DEV_GROUP}" "${name}"
   fi
   if [ "${DRY_RUN}" = 1 ]; then log "[dry-run] ${name} の鍵、上限、linger、Docker を設定する"; return 0; fi
-  home="$(getent passwd "${name}" | cut -d: -f6)"
+  home="$(user_home "${name}")"
   chmod 0700 "${home}"
   write_file 0644 "${KEYS_DIR}/${name}" <<< "${key}"
   save_user "${name}" "${size}" active
   apply_limits "${name}" "${size}"
   # 大きさに合わせた Claude Code の初期値。本人のファイルなので、ないときだけ置く
-  read -r -a spec <<< "$(size_spec "${size}")"
+  read -r -a limits <<< "$(claude_limits "${size}")"
   # shellcheck disable=SC2016
-  jq -n --arg mem "$((spec[1] * 3 / 4))M" --arg n "$((spec[0] * 2))" \
+  jq -n --arg mem "${limits[0]}" --arg n "${limits[1]}" \
     '{env: {CLAUDE_CODE_TOOL_MEMORY_LIMIT: $mem, CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: $n}}' \
     | sh_as_user "${name}" 'mkdir -p "$HOME/.claude"; [ -e "$HOME/.claude/settings.json" ] || cat > "$HOME/.claude/settings.json"; cat > /dev/null'
   # ログアウトの後も tmux と rootless Docker を動かし続ける
@@ -958,15 +981,15 @@ cmd_user_add() {
 }
 
 cmd_user_resize() {
-  local name="${1:-}" size="${2:-}" spec
+  local name="${1:-}" size="${2:-}" limits
   [ $# = 2 ] || die "使い方: user-resize <名前> <大きさ>"
   require_root; load_installed_config; require_managed_user "${name}"; size_spec "${size}" >/dev/null
   [ "$(user_state "${name}" state)" = active ] || die "${name} は停止している"
   require_capacity "${name}" "${size}"
   save_user "${name}" "${size}" active
   apply_limits "${name}" "${size}"
-  read -r -a spec <<< "$(size_spec "${size}")"
-  log "変えた: ${name}（大きさ ${size}）。本人の ~/.claude/settings.json は変えていないため、CLAUDE_CODE_TOOL_MEMORY_LIMIT を $((spec[1] * 3 / 4))M、CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS を $((spec[0] * 2)) にするよう本人に伝える"
+  read -r -a limits <<< "$(claude_limits "${size}")"
+  log "変えた: ${name}（大きさ ${size}）。本人の ~/.claude/settings.json は変えていないため、CLAUDE_CODE_TOOL_MEMORY_LIMIT を ${limits[0]}、CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS を ${limits[1]} にするよう本人に伝える"
 }
 
 cmd_user_disable() {
@@ -999,15 +1022,15 @@ cmd_user_enable() {
 
 cmd_user_list() {
   require_root; load_installed_config
-  local f name uid used
+  local name names uid memory used
   printf '%-20s %-5s %-9s %-7s %-12s %s\n' NAME SIZE STATE UID MEMORY HOME_USED
-  for f in "${USERS_DIR}"/*; do
-    [ -f "${f}" ] || continue
-    name="$(basename "${f}")"; uid="$(id -u "${name}" 2>/dev/null || echo -)"
-    used="$(systemctl show "user-${uid}.slice" -p MemoryCurrent --value 2>/dev/null || true)"
-    if is_uint "${used%??????}"; then used="$((used / 1048576))MB"; else used="-"; fi
-    printf '%-20s %-5s %-9s %-7s %-12s %s\n' "${name}" "$(user_state "${name}" size)" "$(user_state "${name}" state)" "${uid}" "${used}" \
-      "$(du -sh --one-file-system "$(getent passwd "${name}" | cut -d: -f6)" 2>/dev/null | cut -f1)"
+  mapfile -t names < <(managed_users)
+  for name in "${names[@]}"; do
+    uid="$(id -u "${name}" 2>/dev/null || echo -)"
+    memory="$(systemctl show "user-${uid}.slice" -p MemoryCurrent --value 2>/dev/null || true)"
+    if is_uint "${memory%??????}"; then memory="$((memory / 1048576))MB"; else memory="-"; fi
+    printf '%-20s %-5s %-9s %-7s %-12s %s\n' "${name}" "$(user_state "${name}" size)" "$(user_state "${name}" state)" "${uid}" "${memory}" \
+      "$(du -sh --one-file-system "$(user_home "${name}")" 2>/dev/null | cut -f1)"
   done
   read -r -a used <<< "$(allocated "")"
   printf '割り当ての空き: メモリ %s MB、ディスク %s GB\n' \
@@ -1092,12 +1115,12 @@ expect() { # <説明> <期待する値> <実際の値>
 # 開発者の UID で HTTPS を試し、curl の終了コードと HTTP の状態を返す
 probe() { # <proxy|direct> <URL>
   local ip args=(--silent --output /dev/null --max-time 20 --write-out '%{http_code}/%{http_connect}')
-  if [ "$1" = proxy ]; then args+=(--proxy "http://${PROXY_ADDR}:${PROXY_PORT}"); else
+  if [ "$1" = proxy ]; then args+=(--proxy "${PROXY_URL}"); else
     # 名前解決の失敗と区別するため、root が調べたアドレスへ直接つなぐ
     ip="$(getent ahostsv4 "$(cut -d/ -f3 <<< "$2")" | awk 'NR==1 {print $1}')"
     args+=(--noproxy '*' --resolve "$(cut -d/ -f3 <<< "$2"):443:${ip}")
   fi
-  setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups env -i PATH=/usr/bin:/bin curl "${args[@]}" "$2" 2>/dev/null || true
+  "${AS_PROBE[@]}" env -i PATH=/usr/bin:/bin curl "${args[@]}" "$2" 2>/dev/null || true
 }
 
 # 開発者の UID で、AF_SMC（43）のソケットから直接つなぐ。結果を connected、rejected、unavailable、error で出す
@@ -1105,7 +1128,7 @@ smc_probe() {
   local ip
   ip="$(getent ahostsv4 api.anthropic.com | awk 'NR==1 {print $1}')"
   # Python の socket.connect は AF_SMC のアドレスを扱えないため、libc を直接呼ぶ
-  timeout 20 setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups python3 -I -c '
+  timeout 20 "${AS_PROBE[@]}" python3 -I -c '
 import ctypes, errno, socket, struct, sys
 addr = struct.pack("=H", socket.AF_INET) + struct.pack("!H4s8x", 443, socket.inet_aton(sys.argv[1]))
 libc = ctypes.CDLL(None, use_errno=True)
@@ -1118,11 +1141,8 @@ else:
     print("rejected" if ctypes.get_errno() == errno.EHOSTUNREACH else "error")' "${ip}" 2>/dev/null || echo error
 }
 
-cmd_check() {
-  require_root; load_installed_config
-  # 状態を調べるコマンドの失敗は、止まらずに結果の行で表す
-  trap - ERR; set +e
-  local conf f name uid spec home u r
+check_host() {
+  local conf r
   echo "== ホスト"
   install -d -m 0755 /run/sshd
   conf="$(sshd -T -C user=nobody,host=x,addr=192.0.2.1 2>/dev/null)"
@@ -1138,10 +1158,10 @@ cmd_check() {
   fi
   if quota_on; then ok "ディスクのクォータが有効"; else ng "ディスクのクォータが無効（開発者のディスクの上限が掛からない）"; fi
   if command -v claude >/dev/null; then ok "claude: $(claude --version 2>/dev/null)"; else ng "claude がない"; fi
-  if jq -e . /etc/claude-code/managed-settings.d/50-claude-vps.json >/dev/null 2>&1; then
-    expect "managed settings: bypassPermissions を禁じる設定" "disable" "$(jq -r '.permissions.disableBypassPermissionsMode' /etc/claude-code/managed-settings.d/50-claude-vps.json)"
+  if jq -e . "${MANAGED_SETTINGS}" >/dev/null 2>&1; then
+    expect "managed settings: bypassPermissions を禁じる設定" "disable" "$(jq -r '.permissions.disableBypassPermissionsMode' "${MANAGED_SETTINGS}")"
   else ng "managed settings を読めない"; fi
-  if setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups bwrap --ro-bind / / --unshare-net true 2>/dev/null; then
+  if "${AS_PROBE[@]}" bwrap --ro-bind / / --unshare-net true 2>/dev/null; then
     ok "bubblewrap が一般の利用者で動く（Bash のサンドボックスを使える）"
   else ng "bubblewrap が一般の利用者で動かない"; fi
   if [ "$(sysctl -n vm.overcommit_memory)" = 2 ]; then ng "vm.overcommit_memory が 2（claude が起動できないことがある）"; else ok "vm.overcommit_memory が 2 ではない"; fi
@@ -1150,14 +1170,17 @@ cmd_check() {
     if [ "$(printf '%s\n' "${CLAUDE_MIN_VERSION}" "${r}" | sort -V | head -1)" = "${CLAUDE_MIN_VERSION}" ]; then ok "claude の版が最低の版（${CLAUDE_MIN_VERSION}）以上"; else ng "claude の版 ${r} が最低の版（${CLAUDE_MIN_VERSION}）より古い"; fi
   fi
   if [ -e /run/reboot-required ]; then wn "再起動が要る更新がある（/run/reboot-required）"; fi
+}
 
+check_egress() {
+  local r
   echo "== 外向きの通信（開発者の UID で試す）"
   if [ "${EGRESS_MODE}" = allowlist ]; then
     r="$(probe proxy https://api.anthropic.com/)"
     if [[ "${r}" == */200 ]]; then ok "許可したホスト（api.anthropic.com）にプロキシで届く"; else ng "許可したホスト（api.anthropic.com）に届かない（${r}）"; fi
     expect "許可していないホスト（example.com）をプロキシが拒む" "000/403" "$(probe proxy https://example.com/)"
     expect "プロキシを通らない通信が届かない" "000/000" "$(probe direct https://api.anthropic.com/)"
-    if setpriv --reuid "${PROBE_UID}" --regid 65534 --clear-groups timeout 20 getent ahosts example.com >/dev/null 2>&1; then
+    if "${AS_PROBE[@]}" timeout 20 getent ahosts example.com >/dev/null 2>&1; then
       ng "開発者が外の名前を引ける（DNS で外へ送れる）"
     else ok "開発者が外の名前を引けない"; fi
     case "$(smc_probe)" in
@@ -1171,14 +1194,16 @@ cmd_check() {
     if [[ "${r}" != 000/* ]]; then ok "api.anthropic.com に届く"; else ng "api.anthropic.com に届かない"; fi
     wn "EGRESS_MODE=guard: 外向きの宛先をホスト名で限っていない"
   fi
+}
 
+check_users() {
+  local name names uid spec home u r
   echo "== 開発者"
-  for f in "${USERS_DIR}"/*; do
-    [ -f "${f}" ] || continue
-    name="$(basename "${f}")"
+  mapfile -t names < <(managed_users)
+  for name in "${names[@]}"; do
     if [ "$(user_state "${name}" state)" != active ]; then wn "${name}: 有効ではない（$(user_state "${name}" state)）"; continue; fi
     if ! id "${name}" >/dev/null 2>&1; then ng "${name}: OS の利用者がいない"; continue; fi
-    uid="$(id -u "${name}")"; home="$(getent passwd "${name}" | cut -d: -f6)"
+    uid="$(id -u "${name}")"; home="$(user_home "${name}")"
     read -r -a spec <<< "$(size_spec "$(user_state "${name}" size)")"
     u="$(id -nG "${name}" | tr ' ' '\n' | grep -xE 'sudo|admin|docker|lxd|adm|root|disk' | xargs || true)"
     expect "${name}: 管理の権限を持つグループにいない" "" "${u}"
@@ -1193,6 +1218,15 @@ cmd_check() {
       expect "${name}: ディスクの上限（KB）" "$((spec[2] * 1024 * 1024))" "$(quota -u -p -v --show-mntpoint --hide-device "${name}" 2>/dev/null | awk '$1=="/"{print $4}')"
     fi
   done
+}
+
+cmd_check() {
+  require_root; load_installed_config
+  # 状態を調べるコマンドの失敗は、止まらずに結果の行で表す
+  trap - ERR; set +e
+  check_host
+  check_egress
+  check_users
   echo
   if [ "${NG}" -gt 0 ]; then echo "結果: NG ${NG} 件"; return 1; fi
   echo "結果: OK"

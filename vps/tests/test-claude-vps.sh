@@ -149,8 +149,8 @@ in_script "echo broken | docker_proxy_filter"; if [ "${RC}" != 0 ]; then pass; e
 in_script 'admin_list " bob  alice bob "; admin_list "alice,bob"; admin_list ""'; has "管理者の一覧を比べられる形にする" $'alice,bob\nalice,bob'
 
 STUB='run() { echo "RUN $*"; }; write_file() { cat >/dev/null; };'
-in_script "${STUB} getent() { echo 'vps-admins:x:999:alice,bob'; }; ADMIN_USERS=alice; DRY_RUN=1; step_ssh"; has "外した管理者をグループから外す" "RUN gpasswd -M alice vps-admins"
-in_script "${STUB} getent() { echo 'vps-admins:x:999:bob,alice'; }; ADMIN_USERS='alice bob'; DRY_RUN=1; step_ssh"; hasnt "同じなら変えない" "gpasswd"
+in_script "${STUB} WORK_DIR=\"\${TMP}\"; getent() { echo 'vps-admins:x:999:alice,bob'; }; ADMIN_USERS=alice; DRY_RUN=1; step_ssh"; has "外した管理者をグループから外す" "RUN gpasswd -M alice vps-admins"
+in_script "${STUB} WORK_DIR=\"\${TMP}\"; getent() { echo 'vps-admins:x:999:bob,alice'; }; ADMIN_USERS='alice bob'; DRY_RUN=1; step_ssh"; hasnt "同じなら変えない" "gpasswd"
 in_script "${STUB} git() { :; }; EGRESS_MODE=guard; step_proxy_env"; has "guard では GitHub の URL の書き換えを消す" "RUN git config --system --unset-all url.https://github.com/.insteadOf"
 
 # ---- fstab ----
@@ -171,6 +171,191 @@ in_copy 'DRY_RUN=1; run_quiet apt-get install x'; has "dry-run は捨てる出�
 
 # 何もないホストでも、dry-run が最後まで進む（step_system の例）
 in_copy 'DRY_RUN=1; timedatectl() { echo x; }; swapon() { :; }; step_system; echo END'; has "dry-run の step_system" "END"
+
+# ---- ホストのコマンドを代役にした試験 ----
+# /etc、/run、配布元の systemd の単位も一時ディレクトリに変えた写しと、ホストを調べるコマンドと変えるコマンドの代役を読み込む
+HOST="${TMP}/root"
+sed -e "s|/etc/|${HOST}/etc/|g" -e "s|/run/|${HOST}/run/|g" -e "s|/usr/lib/systemd/system/|${HOST}/units/|g" "${TMP}/copy.sh" > "${TMP}/host.sh"
+mkdir -p "${HOST}/etc/claude-code/managed-settings.d" "${HOST}/run/systemd/resolve" "${HOST}/units" "${TMP}/os"
+echo '/dev/vda1 / ext4 defaults 0 1' > "${HOST}/etc/fstab"
+echo '127.0.0.1 localhost' > "${HOST}/etc/hosts"
+printf 'nameserver 127.0.0.53\nnameserver 192.0.2.53\nnameserver 2001:db8::53\n' > "${HOST}/run/systemd/resolve/resolv.conf"
+echo '{"permissions": {"disableBypassPermissionsMode": "disable"}}' > "${HOST}/etc/claude-code/managed-settings.d/50-claude-vps.json"
+cp "${DIR}/config.example.env" "${TMP}/etc/config.env"
+cat > "${TMP}/stubs.sh" <<'STUBS'
+require_root() { :; }
+preflight() { OS_CODENAME=noble; ARCH=amd64; }
+node_memory_mb() { echo 15990; }
+node_disk_gb() { echo 788; }
+for c in chmod loginctl pkill setquota usermod; do eval "${c}() { echo \"RUN ${c} \$*\"; }"; done
+useradd() { echo "RUN useradd $*"; : > "${TMP}/os/${!#}"; }
+id() { case "$1" in -u) echo 20001 ;; -nG) echo vps-devs ;; *) [ -e "${TMP}/os/$1" ] ;; esac; }
+getent() {
+  case "$1:${2:-}" in
+    passwd:) printf 'root:x:0:0::/root:/bin/sh\nold:x:20004:20004::/home/old:/bin/sh\nprobe:x:29999:29999::/:/bin/sh\n' ;;
+    passwd:*) echo "$2:x:20001:20001::${TMP}/home/$2:/bin/bash" ;;
+    group:*) echo "$2:x:999:ubuntu" ;;
+    ahostsv4:*) echo "192.0.2.10 STREAM $2" ;;
+  esac
+}
+count_keys() { cat >/dev/null; echo 1; }
+sh_as_user() { echo "AS $1"; cat; }
+setup_rootless_docker() { echo "DOCKER $1"; }
+set_docker_proxy() { echo "DOCKER-PROXY $1"; }
+RESOLVED=enabled/active
+systemctl() {
+  case "$*" in
+    "is-enabled systemd-resolved.service") echo "${RESOLVED%/*}" ;;
+    "is-active systemd-resolved.service") echo "${RESOLVED#*/}" ;;
+    "is-active -q systemd-resolved.service") [ "${RESOLVED#*/}" = active ] ;;
+    "list-unit-files --no-legend systemd-resolved*") printf 'systemd-resolved.service x\nsystemd-resolved-varlink.socket x\n' ;;
+    "is-enabled claude-vps-net.service") echo enabled ;;
+    "is-active claude-vps-net.service") echo active ;;
+    "is-active docker.service") echo inactive ;;
+    is-active*) return 3 ;;
+    *MemoryCurrent*) echo 5242880000 ;;
+    *MemoryMax*) echo 4294967296 ;;
+    *CPUQuotaPerSecUSec*) echo 2s ;;
+    *) echo "RUN systemctl $*" ;;
+  esac
+}
+timedatectl() { echo Etc/UTC; }
+swapon() { :; }
+blkid() { :; }
+findmnt() { case "$*" in *FSTYPE*) echo ext4 ;; *OPTIONS*) echo rw ;; esac; }
+modprobe() { :; }
+quotaon() { echo 'user quota on / (/dev/vda1) is on'; }
+sysctl() { echo 1; }
+ss() { echo 'LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=1,fd=3))'; }
+hostname() { echo vps-test; }
+git() { :; }
+nft() { case "$*" in *input*) echo 'policy drop' ;; *output*) echo 'meta skuid { 20000-29999, 100000-4294967294 } jump dev_egress' ;; esac; }
+sshd() { printf '%s\n' 'passwordauthentication no' 'permitrootlogin no' 'allowgroups vps-admins' 'allowgroups vps-devs' "authorizedkeysfile ${KEYS_DIR}/%u"; }
+claude() { echo '2.1.400 (Claude Code)'; }
+sudo() { echo "not allowed"; }
+quota() { echo '/ 1 99614720 104857600'; }
+du() { printf '12M\t/x\n'; }
+STUBS
+in_host() { OUT="$(TMP="${TMP}" bash -c 'source "${TMP}/host.sh"; trap - ERR; source "${TMP}/stubs.sh"; '"$1" 2>&1)"; RC=$?; }
+same() { if [ "$2" = "$3" ]; then pass; else fail "$1: 期待「$2」、実際「$3」"; fi; }
+IN=in_host
+
+# ---- 署名鍵 ----
+# gpg の代役は、鍵のファイルの代わりに colons の行（pub と sub の後に、その指紋の fpr が続く）を返す
+key_colons() { local k; for k in "$@"; do printf '%s:x:\nfpr:::::::::%s:\n' "${k%=*}" "${k#*=}"; done > "${TMP}/colons"; }
+KEY='curl() { echo "${KEY_TEXT:------BEGIN PGP PUBLIC KEY BLOCK-----}" > "${!#}"; }
+gpg() { case "$*" in *--show-keys*) cat "${TMP}/colons" ;; *) printf "%s\n" "-----BEGIN PGP ARMORED FILE-----" "Comment: x" "" AAAA "-----END PGP ARMORED FILE-----" ;; esac; }
+KEYRING="${TMP}/root/etc/apt/keyrings/k.asc"; rm -f "${KEYRING}"; fetch() { fetch_key https://example.com/k "${KEYRING}" "AAAA1111 BBBB2222"; };'
+key_colons pub=BBBB2222 sub=CCCC3333
+ok_when "決めた主鍵と副鍵だけの鍵を置く" "${KEY} fetch; [ -f \"\${KEYRING}\" ]"
+in_host "${KEY} KEY_TEXT=binary; fetch; cat \"\${KEYRING}\""
+same "バイナリの鍵は ASCII の形にして置く" $'RUN chmod 0644 '"${HOST}"$'/etc/apt/keyrings/k.asc\n-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nAAAA\n-----END PGP PUBLIC KEY BLOCK-----' "${OUT}"
+key_colons pub=AAAA1111 pub=CCCC3333
+ng_when "知らない主鍵が混ざっていれば止まる" "${KEY} fetch" "署名鍵の指紋が違う: https://example.com/k: CCCC3333"
+if [ ! -e "${HOST}/etc/apt/keyrings/k.asc" ]; then pass; else fail "指紋が違う鍵を置いた"; fi
+key_colons pub=AAAA; ng_when "指紋の一部だけの一致を認めない" "${KEY} fetch" "署名鍵の指紋が違う"
+: > "${TMP}/colons"; ng_when "主鍵がなければ止まる" "${KEY} fetch" "署名鍵を読めない"
+in_host "curl() { echo CURL; }; DRY_RUN=1; fetch_key https://example.com/k /x AAAA"; same "dry-run は鍵を取得しない" "[claude-vps] [dry-run] 署名鍵を取得して指紋を照合する: https://example.com/k" "${OUT}"
+
+# ---- 名前解決 ----
+DNS='run() { echo "RUN $*"; }; write_file() { echo "WRITE $2"; cat; };'
+in_host "${DNS} step_dns"; same "単位がなければ止めない" $'WRITE '"${HOST}"$'/etc/hosts\n127.0.0.1 localhost\n127.0.1.1 vps-test' "${OUT}"
+: > "${HOST}/units/systemd-resolved.service"
+in_host "${DNS} step_dns; pending squid && echo PENDING"
+has "上流の DNS サーバーだけを resolv.conf に書く" $'直して squid を再起動する。\nnameserver 192.0.2.53\nnameserver 2001:db8::53\nRUN cp'
+has "allowlist では systemd-resolved の単位をすべて止める" $'RUN systemctl mask -q --now systemd-resolved.service\nRUN systemctl mask -q --now systemd-resolved-varlink.socket\nPENDING'
+rm -f "${TMP}/mark.squid"
+in_host "${DNS} RESOLVED=masked/inactive; step_dns"; hasnt "止めた後は何もしない" "RUN"
+in_host "${DNS} RESOLVED=masked/active; step_dns"; has "動いていれば止め直す" "RUN systemctl mask -q --now systemd-resolved.service"
+rm -f "${TMP}/mark.squid"
+in_host "${DNS} EGRESS_MODE=guard; step_dns"; same "guard では動いている systemd-resolved に触れない" "" "${OUT}"
+in_host "${DNS} EGRESS_MODE=guard; RESOLVED=masked/inactive; step_dns"
+has "guard では止めた単位を戻す" $'RUN systemctl unmask -q systemd-resolved.service\nRUN systemctl unmask -q systemd-resolved-varlink.socket\nRUN systemctl enable -q --now systemd-resolved.service\nRUN ln -sf'
+
+# ---- 開発者 ----
+rm -f "${TMP}/etc/users/"*; printf 'size=L\nstate=disabled\n' > "${TMP}/etc/users/ben"; : > "${TMP}/os/ben"
+slice() { cat "${HOST}/etc/systemd/system/user-20001.slice.d/60-claude-vps-size.conf"; }
+in_host 'apply_limits aoi M'
+same "M の上限" $'# aoi: 大きさ M（claude-vps.sh が書いた。手で変えない）\n[Slice]\nCPUQuota=200%\nMemoryHigh=3686M\nMemoryMax=4096M\nMemorySwapMax=1024M\nTasksMax=4096' "$(slice)"
+has "M のディスクの上限" "RUN setquota -u aoi 99614720 104857600 4750000 5000000 /"
+in_host 'quotaon() { :; }; apply_limits aoi S'; has "S は小さいと知らせる" "大きさ S（2 GB）は"; has "クォータが無効なら知らせる" "aoi のディスクの上限を掛けていない"; hasnt "クォータが無効なら掛けない" "setquota"
+
+echo 'ssh-ed25519 AAAA aoi' > "${TMP}/aoi.pub"; ADD='cmd_user_add aoi --ssh-key-file "${TMP}/aoi.pub"'
+in_host "${ADD} --dry-run"; same "user-add の dry-run は終了コード 0" 0 "${RC}"
+has "次の UID を割り当てる（検査用の UID は数えない）" "[dry-run] useradd --create-home --shell /bin/bash --uid 20005 --user-group --groups vps-devs aoi"
+if [ ! -e "${TMP}/etc/users/aoi" ]; then pass; else fail "user-add の dry-run が記録を書いた"; fi
+in_host "${ADD}"; same "user-add の終了コード" 0 "${RC}"; has "user-add の結果" "作った: aoi（大きさ M、UID 20001）"
+has "M の Claude Code の初期値" $'"CLAUDE_CODE_TOOL_MEMORY_LIMIT": "3072M",\n    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "4"'
+has "ホームを本人だけに開く" "RUN chmod 0700 ${TMP}/home/aoi"; has "ログアウトの後も動かす" $'RUN loginctl enable-linger aoi\nDOCKER aoi'
+same "鍵を置く" "$(cat "${TMP}/aoi.pub")" "$(cat "${TMP}/etc/authorized_keys/aoi")"; same "作った記録" $'size=M\nstate=active' "$(cat "${TMP}/etc/users/aoi")"
+in_host "${ADD} --size L; ${ADD}"; same "大きさを書かなければ今の大きさのまま" $'size=L\nstate=active' "$(cat "${TMP}/etc/users/aoi")"
+ng_when "停止した開発者は user-add で戻さない" 'cmd_user_add ben --ssh-key-file "${TMP}/aoi.pub"' "user-enable を使う"
+while read -r size mem agents; do
+  in_host "cmd_user_resize aoi ${size}"; has "user-resize ${size}" "変えた: aoi（大きさ ${size}）"
+  has "${size} の値を知らせる" "CLAUDE_CODE_TOOL_MEMORY_LIMIT を ${mem}、CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS を ${agents} にする"
+done <<'SIZES'
+S 1536M 2
+L 6144M 8
+M 3072M 4
+SIZES
+ng_when "空きを超える大きさにしない" 'cmd_user_resize aoi XL' "メモリの空きが足りない（空き 11894 MB、必要 16384 MB）"
+ng_when "停止した開発者の大きさは変えない" 'cmd_user_resize ben M' "停止している"
+ng_when "記録のない利用者を扱わない" 'cmd_user_disable nobody' "claude-vps で作った利用者ではない"
+mkdir "${TMP}/etc/users/sub"; in_host 'cmd_user_list'; rmdir "${TMP}/etc/users/sub"; hasnt "記録のファイルでないものを一覧に出さない" $'\nsub'
+has "一覧（有効）" $'\naoi                  M     active    20001   5000MB       12M\n'; has "一覧（停止）" $'\nben                  L     disabled  20001   5000MB       12M\n'
+has "一覧の空きは、有効な割り当てだけを引く" "割り当ての空き: メモリ 7798 MB、ディスク 488 GB"
+in_host 'cmd_user_disable aoi'
+has "user-disable のコマンド" $'RUN usermod --expiredate 1 aoi\nRUN loginctl disable-linger aoi\nRUN loginctl terminate-user aoi\nRUN systemctl stop user-20001.slice\nRUN pkill -KILL -U 20001'
+same "停止の記録" $'size=M\nstate=disabled' "$(cat "${TMP}/etc/users/aoi")"
+in_host 'cmd_user_enable aoi'
+has "user-enable のコマンド" $'RUN usermod --expiredate  aoi\nRUN loginctl enable-linger aoi'; has "再開したらコンテナのプロキシを合わせる" $'DOCKER-PROXY aoi\n[claude-vps] 再開した: aoi'
+same "再開の記録" $'size=M\nstate=active' "$(cat "${TMP}/etc/users/aoi")"
+
+# ---- host の dry-run ----
+for mode in allowlist guard; do
+  sed "s/^EGRESS_MODE=.*/EGRESS_MODE=${mode}/" "${DIR}/config.example.env" > "${TMP}/c.env"
+  before="$(find "${HOST}" "${TMP}/etc" | sort)"
+  in_host 'main host --config "${TMP}/c.env" --dry-run'; same "host の dry-run（${mode}）の終了コード: ${OUT}" 0 "${RC}"
+  has "host の dry-run（${mode}）が最後まで進む" "host の設定が終わった"; hasnt "host の dry-run（${mode}）はコマンドを実行しない" "RUN "
+  same "host の dry-run（${mode}）はファイルを置かない" "${before}" "$(find "${HOST}" "${TMP}/etc" | sort)"
+done
+
+# ---- check ----
+# setpriv の代役は、開発者の UID で試すコマンドを記録し、制限が働いているときの結果を返す
+CHECK='setpriv() {
+  echo "$*" >> "${TMP}/setpriv.log"
+  case "$*" in
+    *" bwrap "*) : ;;
+    *" getent "*) return 2 ;;
+    *" python3 "*) echo rejected ;;
+    *"--proxy "*" https://api.anthropic.com/") echo 200/200 ;;
+    *"--proxy "*) echo 000/403 ;;
+    *) echo "${DIRECT:-000/000}" ;;
+  esac
+}
+timeout() { shift; "$@"; }
+stat() { case "$2" in "%U %a") echo "root 644" ;; *) echo 700 ;; esac; }
+sysctl() { echo 0; }; RESOLVED=masked/inactive;'
+headings() { grep -E '^(==|結果|$)' <<< "${OUT}"; }
+in_host "${CHECK} cmd_check"; same "すべて OK なら終了コード 0: ${OUT}" 0 "${RC}"
+same "check の節と結果" $'== ホスト\n== 外向きの通信（開発者の UID で試す）\n== 開発者\n\n結果: OK' "$(headings)"
+hasnt "NG がない" "NG "; has "停止した開発者は WARN" "WARN  ben: 有効ではない（disabled）"
+has "開発者の上限を記録の大きさと比べる" $'OK    aoi: メモリの上限\nOK    aoi: CPU の上限（1 秒あたり）\nOK    aoi: ディスクの上限（KB）'
+AS='--reuid 29999 --regid 65534 --clear-groups'
+same "開発者の UID で試すコマンド" "${AS} bwrap --ro-bind / / --unshare-net true
+${AS} env -i PATH=/usr/bin:/bin curl --silent --output /dev/null --max-time 20 --write-out %{http_code}/%{http_connect} --proxy http://10.254.254.1:880 https://api.anthropic.com/
+${AS} env -i PATH=/usr/bin:/bin curl --silent --output /dev/null --max-time 20 --write-out %{http_code}/%{http_connect} --proxy http://10.254.254.1:880 https://example.com/
+${AS} env -i PATH=/usr/bin:/bin curl --silent --output /dev/null --max-time 20 --write-out %{http_code}/%{http_connect} --noproxy * --resolve api.anthropic.com:443:192.0.2.10 https://api.anthropic.com/
+${AS} timeout 20 getent ahosts example.com
+${AS} python3 -I -c " "$(grep -E "^${AS} " "${TMP}/setpriv.log")"
+in_host "${CHECK} DIRECT=200/000; RESOLVED=enabled/active; quotaon() { :; }; cmd_check"; same "NG があれば終了コード 1" 1 "${RC}"
+same "NG の数" $'== ホスト\n== 外向きの通信（開発者の UID で試す）\n== 開発者\n\n結果: NG 3 件' "$(headings)"
+has "期待した値と実際の値を出す" "NG    systemd-resolved が止まっている（期待: masked/inactive、実際: enabled/active）"
+in_host "${CHECK} sshd() { return 255; }; cmd_check"; has "調べるコマンドが失敗しても最後まで調べる" "結果: NG 4 件"
+has "失敗した項目を NG にする" "NG    SSH: パスワード認証が無効（期待: no、実際: なし）"
+sed -i "s/^EGRESS_MODE=.*/EGRESS_MODE=guard/" "${TMP}/etc/config.env"
+in_host "${CHECK} DIRECT=404/000; cmd_check"; same "guard で OK" 0 "${RC}"; has "guard の節" $'OK    api.anthropic.com に届く\nWARN  EGRESS_MODE=guard'
+IN=in_script
 
 # ---- repo-setup の計画 ----
 cat > "${TMP}/settings.json" <<'JSON'
