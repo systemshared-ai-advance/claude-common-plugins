@@ -1808,7 +1808,8 @@ SP_PATHS=".claude/repo-workflow.json .claude/ext/a/b/repo-workflow.json .claude/
   .claude/rules/x.md .claude/docs-refresh.json .claude/routines/x.sh .github/workflows/x.yml .github/dependabot.yml
   .github/CODEOWNERS scripts/validate-repo.sh scripts/tests/test-validate-repo.sh scripts/new.py CODEOWNERS docs/CODEOWNERS
   REVIEW.md .mcp.json .gitmodules CLAUDE.md sub/dir/CLAUDE.md CLAUDE.local.md sub/CLAUDE.local.md AGENTS.md sub/AGENTS.md
-  .Claude/Settings.json SCRIPTS/a.sh"
+  .Claude/Settings.json SCRIPTS/a.sh packages/x/.claude/settings.json packages/x/.claude/skills/y/SKILL.md sub/.mcp.json
+  Sub/.Claude/Rules/a.md"
 for p in ${SP_PATHS}; do
   for op in add modify delete rename-from type-change; do
     case "${op}" in
@@ -1840,6 +1841,9 @@ main_sp rename-from "mkdir -p other && git mv .claude/hooks/h.sh other/h.sh" .cl
 main_sp chmod "git update-index --chmod=+x scripts/run-checks.sh && chmod +x scripts/run-checks.sh" scripts/run-checks.sh
 main_sp symlink "rm .claude/settings.json && ln -s ../x .claude/settings.json" .claude/settings.json
 main_sp submodule "git init -q .claude/hooks/sub && tgit -C .claude/hooks/sub commit -q --allow-empty -m s" .claude/hooks/sub
+# 下の階層の .claude そのものがサブモジュール（一覧には .claude だけが出る）。
+main_sp nested-claude-submodule "git init -q packages/x/.claude && tgit -C packages/x/.claude commit -q --allow-empty -m s" \
+  packages/x/.claude
 # 作業ツリーの .gitmodules の ignore = all があっても、サブモジュールの変更を見つける。
 new_main_case main-stop-self-protected-submodule-ignored
 main_change "git init -q .claude/hooks/sub && tgit -C .claude/hooks/sub commit -q --allow-empty -m s"
@@ -1855,10 +1859,12 @@ for p in .claude .github scripts; do
   expect_no_put; done_case
 done
 
-# 自己保護のパスと名前が似ているだけのファイルは止めない。
+# 自己保護のパスと名前が似ているだけのファイルと、ルートだけを保護する名前の下の階層のファイルは止めない。
 new_main_case main-check-similar-paths
-main_change "mkdir -p docs/scripts sub/.github && echo x > docs/CLAUDE.txt && echo x > docs/scripts/a.sh \
-  && echo x > sub/.github/a.yml && echo x > sub/REVIEW.md && echo x > MYAGENTS.md && echo x > scripts2 && echo x > .claudeignore"
+main_change "mkdir -p docs/scripts sub/.github sub/my.claude sub/.claude2 && echo x > docs/CLAUDE.txt && echo x > docs/scripts/a.sh \
+  && echo x > sub/.github/a.yml && echo x > sub/REVIEW.md && echo x > MYAGENTS.md && echo x > scripts2 && echo x > .claudeignore \
+  && echo x > sub/.claudeignore && echo x > sub/my.claude/x && echo x > sub/.claude2/x && echo x > sub/x.mcp.json \
+  && echo x > sub/.mcp.json.bak && echo x > sub/CODEOWNERS && echo x > sub/.gitmodules"
 check_main; expect_rc 0; expect_out "result=ok"; done_case
 
 # gated_paths は PR ごとの変更に当てる（後の PR で元に戻しても止める）。

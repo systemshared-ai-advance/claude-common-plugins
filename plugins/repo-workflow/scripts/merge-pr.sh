@@ -184,7 +184,9 @@ PULLS=() INCLUDED_SNAP="" CI_SNAP=""
 readonly RE_FRAGMENT='^\.claude/ext/[^/]+/repo-workflow\.json$'
 readonly RE_FRAGMENT_QUOTED='^"\.claude/ext/[^/]+/repo-workflow\.json"$'
 # 自己保護のパス（小文字にしたパスに当てる）。マージの判定を変えられるファイルを、ディレクトリごとに含む。
-readonly RE_SELF_PROTECTED='^(\.claude|\.github|scripts)(/|$)|(^|/)(claude(\.local)?|agents)\.md$|^(review\.md|(docs/)?codeowners|\.mcp\.json|\.gitmodules)$'
+# どの階層も: .claude とその下のすべて、.mcp.json、CLAUDE.md、CLAUDE.local.md、AGENTS.md（Claude Code などが
+# サブディレクトリのものも読むため）。ほかはルートだけ（CODEOWNERS は docs/ の直下も）。
+readonly RE_SELF_PROTECTED='(^|/)\.claude(/|$)|^(\.github|scripts)(/|$)|(^|/)((claude(\.local)?|agents)\.md|\.mcp\.json)$|^(review\.md|(docs/)?codeowners|\.gitmodules)$'
 
 # jq の出力から CR を除く（pickup.sh と同じ。Windows の jq.exe は改行を CRLF で出力する）。jq の終了コードを返す。
 jq() {
