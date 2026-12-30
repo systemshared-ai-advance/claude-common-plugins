@@ -112,7 +112,9 @@
 #   - 対応する ) が見つからない置換があると、それより後の置換は中身を分けずに判定する。二重引用符の中の置換は判定しない。
 #   - ${変数:-値} の値は文字列として扱う。値を展開した結果をシェルに渡すもの(bash -c "... ${v:-a; git push}" など)は判定しない。
 #   - git push と jj git push で判定するのは「判定の概要」に挙げたオプションと refspec だけである。refspec を変数や、
-#     上に挙げたもののほかの置換で書いたものは、値が分からないため許可する。
+#     上に挙げたもののほかの置換で書いたものは、値が分からないため許可する。git checkout -b "$B" のように変数で書いた名前の
+#     新しいブランチも同じ。
+#   - refspec のない git push --tags はタグだけを push するが、refspec のない push として、現在ブランチで判定する。
 #
 # 既知の制限(ヒアドキュメント):
 #   - xargs / ssh などは本文を入力として受け取るが、ローカルでは実行しないため許可する(意図した動作)。
@@ -285,7 +287,8 @@ git_working_dir() {
   GIT_DIR_NOW="$DIR"
   for x in ${GIT_CDIRS[@]+"${GIT_CDIRS[@]}"}; do
     [ -n "$x" ] || continue
-    expand_dir "$GIT_DIR_NOW" "$x"
+    # 値の中の置換は、前の -C の値によらず、シェルのディレクトリで実行される。
+    expand_dir "$DIR" "$x"
     if is_absolute "$EXPANDED"; then
       GIT_DIR_NOW="$EXPANDED"
     elif [ -n "$GIT_DIR_NOW" ]; then
@@ -402,8 +405,9 @@ branch_after_switch() {
     esac
   done
   if [ "$created" = 1 ]; then
-    # -B、-C は、既にあるブランチ(main など)にも切り替える。名前を変数や置換で書いたものは決められない。
-    if [ "$reset" = 1 ] && [[ "$NEW_BRANCH" == *['$`']* ]]; then NEW_BRANCH=""; fi
+    # -B、-C は、既にあるブランチにも切り替える。変数や置換の前の部分から main か develop になりうる名前は決められない。
+    g="${NEW_BRANCH%%[\$\`]*}"
+    if [ "$reset" = 1 ] && [ "$g" != "$NEW_BRANCH" ] && [[ main == "$g"* || develop == "$g"* ]]; then NEW_BRANCH=""; fi
     return 0
   fi
   [ "$paths" = 0 ] || return 1
@@ -898,17 +902,19 @@ flush_tok() {
 
 # 語の並び tok の先頭から、複合コマンドの始まりと終わりを読む。d、p、s、at は、呼び出し元の end_seg が置いた、
 # 語の並びを実行する前の値である。| か & でつないだ複合コマンドは子のシェルで実行され、|| の後のものは実行されるとは限らない。
+# 始まりが続くとき({ if など)は、| と || の後にあるのは外側だけである。
 track_compound() {
-  local k
+  local k before="$prev_sep"
   for ((k = 0; k < ${#tok[@]}; k++)); do
     case "${tok[k]}" in
       '{'|if|while|until|for|select|'case')
         group_dir[groups]="$d"; group_prev[groups]="$p"; group_stack[groups]="$s"; group_list[groups]="$list_dir"
         group_at[groups]=""; group_pipe[groups]=0
-        case "$prev_sep" in
+        case "$before" in
           '||') group_at[groups]="$at" ;;
           '|') group_pipe[groups]=1 ;;
         esac
+        before=""
         groups=$((groups + 1)); list_dir="$d"
         case "${tok[k]}" in
           for|select|'case') return 0 ;;
@@ -936,7 +942,10 @@ end_seg() {
   local sep="$1" d="$DIR" p="$PREV_DIR" s="$DIR_STACK" at="$SWITCHES" opened w
   flush_tok
   redir=""
-  if [ "${#tok[@]}" -gt 0 ]; then
+  if [ "$sep" = ')' ] && [ "$case_open" -gt "$case_base" ] && [ "${#tok[@]}" = 1 ] && [ "${tok[0]}" != 'esac' ]; then
+    # case のパターン。コマンドではない。
+    prev_sep="$sep"
+  elif [ "${#tok[@]}" -gt 0 ]; then
     SEG_SHELL=0
     check_segment "$depth" "${tok[@]}"
     opened=$groups
@@ -953,8 +962,10 @@ end_seg() {
       for w in ${in_words[@]+"${in_words[@]}"}; do in_subshell process_line_exec "$w" $((depth + 1)); done
     fi
     prev_sep="$sep"
-  elif [ "$sep" != $'\n' ] || [[ "$prev_sep" != '&&' && "$prev_sep" != '|'* ]]; then
+  elif [ "$sep" = $'\n' ] && [[ "$prev_sep" = '&&' || "$prev_sep" = '|'* ]]; then
     # && と || と | の直後の改行は、コマンドの並びを終えない。
+    sep=""
+  else
     prev_sep="$sep"
   fi
   tok=(); in_words=()
@@ -962,7 +973,7 @@ end_seg() {
     '&')
       # & で終わる並び(a && b & など)は子のシェルで実行される。
       DIR="$list_dir" ;;
-    ';'|$'\n'|'('|')') list_dir="$DIR" ;;
+    ';'|$'\n') list_dir="$DIR" ;;
   esac
 }
 
@@ -1114,11 +1125,10 @@ read_heredoc_word() {
 # 時間がかかるため、2048 文字ずつ window に切り出して読む。
 read_body_line() {
   bl="${window:p-window_at}"
-  if [[ "$bl" != *$'\n'* ]]; then
-    window_at=$p; window="${line:p:2048}"; bl="$window"
-    # 2048 文字より長い行。次の行は、window を切り出し直して読む。
-    [[ "$bl" == *$'\n'* ]] || bl="${line:p}"
-  fi
+  while [[ "$bl" != *$'\n'* ]] && [ $((p + ${#bl})) -lt "$n" ]; do
+    window_at=$((p + ${#bl})); window="${line:window_at:2048}"
+    bl+="$window"
+  done
   bl="${bl%%$'\n'*}"
   p=$((p + ${#bl} + 1))
 }
@@ -1146,14 +1156,15 @@ skip_heredoc_bodies() {
       # 区切り語を引用しないときは、行末の奇数個のバックスラッシュ + 改行を次の行と連結する。
       # 連結した行の先頭のタブは <<- でも取り除かない(bash と同じ)。
       if [ "${hd_quoted[h]}" = 0 ]; then
-        while [ "$p" -le "$n" ]; do
+        joined=""
+        while [ "$p" -lt "$n" ]; do
           bs="${bl%"${bl##*[!\\]}"}"
           bs="${bl:${#bs}}"
-          [ $(( ${#bs} % 2 )) = 1 ] && [ "$p" -lt "$n" ] || break
-          joined="${bl%\\}"
+          [ $(( ${#bs} % 2 )) = 1 ] || break
+          joined+="${bl%\\}"
           read_body_line
-          bl="$joined$bl"
         done
+        bl="$joined$bl"
       fi
       [ "$bl" != "$word" ] || break
       hd_body+="$bl"$'\n'
@@ -1309,18 +1320,18 @@ process_line() {
             fi
           fi ;;
         '(')
-          # 算術式 (( )) の中では括弧の数(apd)を数え、対応する )) で算術式を閉じる。
+          # 算術式 (( )) の中では括弧の数(apd)を数え、対応する )) で算術式を閉じる。算術式はコマンドの並びを終えない。
           gl=0
           if [ "$arith" = 1 ]; then
-            apd=$((apd + 1)); end_seg ';'
+            apd=$((apd + 1)); end_seg '(('
           elif [ "${line:i+1:1}" = '(' ] && is_arith "${line:i+2}"; then
-            arith=1; apd=0; i=$((i + 1)); end_seg ';'
+            arith=1; apd=0; i=$((i + 1)); end_seg '(('
           else
             paren_at[parens]=""
             [ "$prev_sep" != '||' ] || paren_at[parens]="$SWITCHES"
             end_seg '('
             paren_dir[parens]="$DIR"; paren_prev[parens]="$PREV_DIR"; paren_stack[parens]="$DIR_STACK"
-            paren_list[parens]="$list_dir"
+            paren_list[parens]="$list_dir"; list_dir="$DIR"
             paren_case[parens]="$case_base"; case_base="$case_open"
             parens=$((parens + 1))
           fi ;;
@@ -1331,7 +1342,7 @@ process_line() {
             elif [ "${line:i+1:1}" = ')' ]; then
               arith=0; i=$((i + 1))
             fi
-            end_seg ';'
+            end_seg '(('
           else
             end_seg ')'
             if [ "$case_open" -gt "$case_base" ]; then
