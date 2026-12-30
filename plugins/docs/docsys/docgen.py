@@ -41,6 +41,8 @@ KIND_BLOCKS = {
     "open-issues": ("issues",),
     "procedure": ("steps",),
 }
+# Blocks whose records have an id: 'decision' holds one record, the others a list of records.
+RECORD_BLOCKS = {block for blocks in KIND_BLOCKS.values() for block in blocks}
 BLOCKS = {("docsys/1", kind, block): ("generic.schema.json", block)
           for kind in KIND_BLOCKS for block in COMMON_BLOCKS}
 BLOCKS.update({("docsys/1", kind, block): (kind + ".schema.json", block)
@@ -120,7 +122,7 @@ def discover(root):
         for e in entries:
             try:
                 is_link = stat.S_ISLNK(e.stat(follow_symlinks=False).st_mode)
-                # A link is followed only when its name is a document name, so it is reported as before.
+                # Follow a link only when it has a document name: such a link to a directory is then skipped, not listed.
                 is_dir = e.is_dir(follow_symlinks=e.name.endswith((SUFFIX, ".html")))
             except OSError as err:
                 errors.append(f"{rel(e.path, root)}: cannot read the entry ({err.strerror})")
@@ -136,6 +138,13 @@ def discover(root):
                 htmls.append(e.path)
         stack.extend(reversed(subdirs))
     return yamls, htmls, errors
+
+
+def section_blocks(si, sec):
+    """Yield (type, value, path) for each block of section number si of a validated document."""
+    for bi, block in enumerate(sec["blocks"]):
+        (btype, value), = block.items()
+        yield btype, value, ("sections", si, "blocks", bi, btype)
 
 
 class Doc:
@@ -155,63 +164,80 @@ class Doc:
         self.errors.append(f"{self.rel}:{self.lines.get(p, 1)}: {where + ': ' if where else ''}{msg}")
 
     def load(self):
+        """Read and validate the document. Set data and ids, or add the errors of the first phase that has any."""
+        data = self.read()
+        if data is None:
+            return
+        errs = []
+        frame = schema(FRAME[data["schema"]])
+        data = schemacheck.validate(frame, frame, data, (), errs)
+        self.validate_blocks(data, errs)
+        if errs:
+            first = min(phase for phase, _, _ in errs)
+            for path, msg in dict.fromkeys((path, msg) for phase, path, msg in errs if phase == first):
+                self.error(path, msg)
+            return
+        self.data = data
+        self.collect_ids()
+
+    def read(self):
+        """Return the parsed YAML, a mapping with a known 'schema'; add an error and return None when there is none."""
         if not NAME.fullmatch(self.name):
             self.errors.append(f"{self.rel}:1: document file names must match [A-Za-z0-9][A-Za-z0-9._-]{0,99}.doc.yaml")
-            return
+            return None
         if not no_links(self.path, self.root) or not no_links(self.html, self.root):
             self.errors.append(f"{self.rel}:1: the document or its HTML is a link or goes through a link")
-            return
+            return None
         try:
             with open(self.path, "rb") as f:
                 text = f.read().decode("utf-8")
         except UnicodeDecodeError as e:
             self.errors.append(f"{self.rel}:1: not UTF-8 ({e.reason})")
-            return
+            return None
         try:
             data, self.lines = yamlsub.parse(text)
         except yamlsub.YamlError as e:
             self.errors.append(f"{self.rel}:{e.line}: {e.msg}")
-            return
+            return None
         if not isinstance(data, dict) or not isinstance(data.get("schema"), str) or data["schema"] not in FRAME:
             self.error((), f"'schema' must be one of {sorted(FRAME)}")
+            return None
+        return data
+
+    def validate_blocks(self, data, errs):
+        """Validate each block with the schema for its kind and type, and store the converted value.
+
+        The frame may have errors, so every level is checked before it is used."""
+        kind, sections = data.get("kind"), data.get("sections")
+        if not isinstance(kind, str) or kind not in KIND_BLOCKS or not isinstance(sections, list):
             return
-        errs = []
-        frame = schema(FRAME[data["schema"]])
-        data = schemacheck.validate(frame, frame, data, (), errs)
-        sections = data.get("sections") if isinstance(data.get("kind"), str) and data["kind"] in KIND_BLOCKS else None
-        for si, sec in enumerate(sections if isinstance(sections, list) else []):
-            for bi, block in enumerate(sec.get("blocks", []) if isinstance(sec, dict) and isinstance(sec.get("blocks"), list) else []):
+        for si, sec in enumerate(sections):
+            blocks = sec.get("blocks") if isinstance(sec, dict) else None
+            for bi, block in enumerate(blocks if isinstance(blocks, list) else []):
                 at = ("sections", si, "blocks", bi)
                 if not isinstance(block, dict) or len(block) != 1:
-                    errs.append((3, at, "a block is a mapping with exactly one key"))
+                    errs.append((schemacheck.TYPE, at, "a block is a mapping with exactly one key"))
                     continue
                 (btype, value), = block.items()
-                entry = BLOCKS.get((data["schema"], data.get("kind"), btype))
+                entry = BLOCKS.get((data["schema"], kind, btype))
                 if not entry:
-                    errs.append((3, at + (btype,), f"block '{btype}' is not allowed in kind '{data.get('kind')}'"))
+                    errs.append((schemacheck.TYPE, at + (btype,), f"block '{btype}' is not allowed in kind '{kind}'"))
                     continue
                 block[btype] = schemacheck.validate(schema(entry[0]), {"$ref": "#/$defs/" + entry[1]},
                                                     value, at + (btype,), errs)
-        if errs:
-            first = min(e[0] for e in errs)
-            for path, msg in dict.fromkeys((p, m) for ph, p, m in errs if ph == first):
-                self.error(path, msg)
-            return
-        self.data = data
-        self.collect_ids()
 
     def collect_ids(self):
         found = []
         for si, sec in enumerate(self.data["sections"]):
             if "id" in sec:
                 found.append((sec["id"], ("sections", si, "id")))
-            for bi, block in enumerate(sec["blocks"]):
-                (btype, value), = block.items()
-                at = ("sections", si, "blocks", bi, btype)
-                if btype in ("decision",):
-                    found.append((value["id"], at + ("id",)))
-                elif btype in sum(KIND_BLOCKS.values(), ()):
-                    found.extend((r["id"], at + (ri, "id")) for ri, r in enumerate(value))
+            for btype, value, path in section_blocks(si, sec):
+                if btype not in RECORD_BLOCKS:
+                    continue
+                if isinstance(value, dict):
+                    found.append((value["id"], path + ("id",)))
+                else:
+                    found.extend((record["id"], path + (ri, "id")) for ri, record in enumerate(value))
         for ident, path in found:
             if RESERVED_IDS.match(ident):
                 self.error(path, f"id '{ident}' is reserved by the generator")
@@ -229,6 +255,11 @@ def code_only(text):
     """Escape text and render `code` spans; [[ID]] stays plain text."""
     parts = re.split(r"`([^`]+)`", text)
     return "".join(f"<code>{esc(p)}</code>" if i % 2 else esc(p) for i, p in enumerate(parts))
+
+
+def html_table(head, rows):
+    """Return a table; head holds the <th> cells, rows holds one <tr> line per row."""
+    return f"<table>\n<thead><tr>{head}</tr></thead>\n<tbody>\n{''.join(rows)}</tbody>\n</table>\n"
 
 
 class Renderer:
@@ -269,51 +300,36 @@ class Renderer:
             pos = m.end()
         return "".join(out) + esc(text[pos:])
 
+    def bullets(self, values, path):
+        return "<ul>" + "".join(f"<li>{self.inline(v, path + (i,))}</li>" for i, v in enumerate(values)) + "</ul>"
+
     def field(self, key, value, path):
         if key in CODE_FIELDS:
             return "".join(f"<pre><code>{esc(v)}</code></pre>" for v in value)
         if isinstance(value, list):
-            return "<ul>" + "".join(f"<li>{self.inline(v, path + (i,))}</li>" for i, v in enumerate(value)) + "</ul>"
+            return self.bullets(value, path)
         return self.inline(value, path)
 
     def block(self, btype, value, path):
-        if btype == "table":
-            cols = value["columns"]
-            head = "".join(f"<th>{self.inline(c, path + ('columns', i))}</th>" for i, c in enumerate(cols))
-            body = []
-            for ri, row in enumerate(value["rows"]):
-                if len(row) != len(cols):
-                    self.doc.error(path + ("rows", ri), f"row has {len(row)} cells; expected {len(cols)}")
-                body.append("<tr>" + "".join(f"<td>{self.inline(c, path + ('rows', ri, ci))}</td>"
-                                             for ci, c in enumerate(row)) + "</tr>\n")
-            return f"<table>\n<thead><tr>{head}</tr></thead>\n<tbody>\n{''.join(body)}</tbody>\n</table>\n"
-        if btype == "list":
-            return "<ul>\n" + "".join(self.item(v, path + (i,)) for i, v in enumerate(value)) + "</ul>\n"
-        if btype == "deflist":
-            return "<dl>\n" + "".join(f"<dt>{self.inline(d['term'], path + (i, 'term'))}</dt>"
-                                      f"<dd>{self.inline(d['desc'], path + (i, 'desc'))}</dd>\n"
-                                      for i, d in enumerate(value)) + "</dl>\n"
-        if btype == "note":
-            return f'<p class="note">{self.inline(value, path)}</p>\n'
-        if btype == "figure":
-            return self.figure(value, path)
-        if btype == "decision":
-            self.toc.append((value["id"], f"{esc(value['id'])} {code_only(value['title'])}"))
-            fields = "".join(f"<dt>{LABELS[k]}</dt><dd>{self.field(k, v, path + (k,))}</dd>\n"
-                             for k, v in value.items() if k not in ("id", "title"))
-            return (f'<section id="{esc(value["id"])}">\n<h3>{esc(value["id"])} {self.inline(value["title"], path + ("title",))}</h3>\n'
-                    f"<dl>\n{fields}</dl>\n</section>\n")
+        methods = {"table": self.table, "list": self.item_list, "deflist": self.deflist, "note": self.note,
+                   "figure": self.figure, "decision": self.decision}
+        if btype in methods:
+            return methods[btype](value, path)
         return self.records(btype, value, path)
 
-    def records(self, btype, rows, path):
-        root = schema(BLOCKS[(self.doc.data["schema"], self.doc.data["kind"], btype)][0])
-        cols = list(root["$defs"][btype]["items"]["properties"])
-        head = "".join(f"<th>{LABELS[c]}</th>" for c in cols)
+    def table(self, value, path):
+        cols = value["columns"]
+        head = "".join(f"<th>{self.inline(c, path + ('columns', i))}</th>" for i, c in enumerate(cols))
         body = []
-        for ri, r in enumerate(rows):
-            cells = "".join(f"<td>{self.field(c, r[c], path + (ri, c)) if c in r else ''}</td>" for c in cols)
-            body.append(f'<tr id="{esc(r["id"])}">{cells}</tr>\n')
-        return f"<table>\n<thead><tr>{head}</tr></thead>\n<tbody>\n{''.join(body)}</tbody>\n</table>\n"
+        for ri, row in enumerate(value["rows"]):
+            if len(row) != len(cols):
+                self.doc.error(path + ("rows", ri), f"row has {len(row)} cells; expected {len(cols)}")
+            cells = "".join(f"<td>{self.inline(c, path + ('rows', ri, ci))}</td>" for ci, c in enumerate(row))
+            body.append(f"<tr>{cells}</tr>\n")
+        return html_table(head, body)
+
+    def item_list(self, value, path):
+        return "<ul>\n" + "".join(self.item(v, path + (i,)) for i, v in enumerate(value)) + "</ul>\n"
 
     def item(self, v, path):
         if isinstance(v, str):
@@ -323,10 +339,34 @@ class Renderer:
             self.doc.error(path + ("text",), "an item with 'link' cannot contain [[ID]]")
         if "link" in v:
             text = f'<a href="{esc(v["link"])}">{text}</a>'
-        sub = ""
-        if "items" in v:
-            sub = "<ul>" + "".join(f"<li>{self.inline(s, path + ('items', i))}</li>" for i, s in enumerate(v["items"])) + "</ul>"
+        sub = self.bullets(v["items"], path + ("items",)) if "items" in v else ""
         return f"<li>{text}{sub}</li>\n"
+
+    def deflist(self, value, path):
+        return "<dl>\n" + "".join(f"<dt>{self.inline(d['term'], path + (i, 'term'))}</dt>"
+                                  f"<dd>{self.inline(d['desc'], path + (i, 'desc'))}</dd>\n"
+                                  for i, d in enumerate(value)) + "</dl>\n"
+
+    def note(self, value, path):
+        return f'<p class="note">{self.inline(value, path)}</p>\n'
+
+    def decision(self, value, path):
+        ident = esc(value["id"])
+        self.toc.append((value["id"], f"{ident} {code_only(value['title'])}"))
+        fields = "".join(f"<dt>{LABELS[k]}</dt><dd>{self.field(k, v, path + (k,))}</dd>\n"
+                         for k, v in value.items() if k not in ("id", "title"))
+        title = self.inline(value["title"], path + ("title",))
+        return f'<section id="{ident}">\n<h3>{ident} {title}</h3>\n<dl>\n{fields}</dl>\n</section>\n'
+
+    def records(self, btype, rows, path):
+        root = schema(BLOCKS[(self.doc.data["schema"], self.doc.data["kind"], btype)][0])
+        cols = list(root["$defs"][btype]["items"]["properties"])
+        head = "".join(f"<th>{LABELS[c]}</th>" for c in cols)
+        body = []
+        for ri, r in enumerate(rows):
+            cells = "".join(f"<td>{self.field(c, r[c], path + (ri, c)) if c in r else ''}</td>" for c in cols)
+            body.append(f'<tr id="{esc(r["id"])}">{cells}</tr>\n')
+        return html_table(head, body)
 
     def figure(self, value, path):
         self.figures += 1
@@ -345,8 +385,7 @@ class Renderer:
         for si, sec in enumerate(d["sections"]):
             sid = sec.get("id", f"sec-{si + 1}")
             start = len(self.toc)
-            body = "".join(self.block(t, v, ("sections", si, "blocks", bi, t))
-                           for bi, b in enumerate(sec["blocks"]) for t, v in b.items())
+            body = "".join(self.block(btype, value, path) for btype, value, path in section_blocks(si, sec))
             subs = self.toc[start:]
             del self.toc[start:]
             title = f"{si + 1}. {code_only(sec['title'])}"
@@ -415,9 +454,23 @@ def generated_source(path):
     return m.group(1).decode("ascii") if m else None
 
 
+def expected_source(path):
+    """Return the name of the YAML that maps to the HTML file path."""
+    return os.path.basename(path)[:-len(".html")] + SUFFIX
+
+
 def owned(path):
     """True when path carries the marker naming the YAML that maps to it."""
-    return generated_source(path) == os.path.basename(path)[:-len(".html")] + SUFFIX
+    return generated_source(path) == expected_source(path)
+
+
+def report(cmd, errors, count=0):
+    """Print the result of cmd and return the exit code; count is the number of documents."""
+    if errors:
+        print("\n".join([f"{cmd}: NG"] + errors), file=sys.stderr)
+        return 1
+    print(f"{cmd}: OK ({count} document(s))")
+    return 0
 
 
 def build(root, replace):
@@ -428,8 +481,7 @@ def build(root, replace):
         elif os.path.lexists(path) and not replace and not owned(path):
             errors.append(f"{rel(path, root)}: hand-written HTML exists; rerun with --replace-handwritten to replace it")
     if errors:
-        print("\n".join(["build: NG"] + errors), file=sys.stderr)
-        return 1
+        return report("build", errors)
     # shortcut: a directory swapped between the checks and this write is not detected; docsys runs on trusted local checkouts.
     for path in sorted(outputs):
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".docsys-")
@@ -440,8 +492,7 @@ def build(root, replace):
         except BaseException:
             os.unlink(tmp)
             raise
-    print(f"build: OK ({len(outputs)} document(s))")
-    return 0
+    return report("build", [], len(outputs))
 
 
 def check(root):
@@ -461,15 +512,11 @@ def check(root):
         src = generated_source(path)
         if src is None:
             continue
-        if not owned(path):
+        if src != expected_source(path):
             errors.append(f"{rel(path, root)}: marker names {src}, not the YAML for this file")
         elif os.path.abspath(path) not in sources:
             errors.append(f"{rel(path, root)}: generated HTML without its source {src}")
-    if errors:
-        print("\n".join(["check: NG"] + errors), file=sys.stderr)
-        return 1
-    print(f"check: OK ({len(outputs)} document(s))")
-    return 0
+    return report("check", errors, len(outputs))
 
 
 def main(argv=None):
@@ -486,8 +533,7 @@ def main(argv=None):
     except (FileNotFoundError, NotADirectoryError):
         is_dir = False
     except OSError as e:
-        print(f"{args.cmd}: NG\n{args.root}: cannot read the directory ({e.strerror})", file=sys.stderr)
-        return 1
+        return report(args.cmd, [f"{args.root}: cannot read the directory ({e.strerror})"])
     if not is_dir:
         ap.error(f"{args.root} is not a directory")
     try:
@@ -496,8 +542,7 @@ def main(argv=None):
         return check(args.root)
     except OSError as e:
         where = rel(e.filename, args.root) if e.filename else args.root
-        print(f"{args.cmd}: NG\n{where}: {e.strerror or e}", file=sys.stderr)
-        return 1
+        return report(args.cmd, [f"{where}: {e.strerror or e}"])
 
 
 if __name__ == "__main__":

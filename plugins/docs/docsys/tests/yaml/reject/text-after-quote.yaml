@@ -1,0 +1,2 @@
+# expect: unexpected text after quoted scalar
+a: "x" y

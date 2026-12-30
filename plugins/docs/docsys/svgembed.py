@@ -49,6 +49,23 @@ class SvgError(Exception):
 
 def embed(data, prefix):
     """data: SVG file bytes. Return the <svg> element as a str with ids prefixed."""
+    root = _parse(data)
+    # The steps below rely on this check: every element is in the allowlist or is <style>.
+    for el in root.iter():
+        _check_element(el)
+    _inline_styles(root)
+    for el in root.iter():
+        for key, value in el.attrib.items():
+            _check_attr(_local(el), _attr_name(key), value)
+    ids = _ids(root)
+    for el in root.iter():
+        for key, value in list(el.attrib.items()):
+            el.set(key, _rewrite(_attr_name(key), value, prefix, ids))
+    return _serialize(root)
+
+
+def _parse(data):
+    """Return the root element; reject encodings, declarations and characters that are not allowed."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -67,6 +84,25 @@ def embed(data, prefix):
     for el in root.iter():
         if any("\r" in t for t in (el.text or "", el.tail or "", *el.attrib.values())):
             raise SvgError("carriage returns (&#13;) are not allowed")
+    return root
+
+
+def _check_element(el):
+    """Reject an element outside the allowlist. <style> passes here; _inline_styles checks and removes it."""
+    if not el.tag.startswith(SVG):
+        raise SvgError(f"element {el.tag!r} is not in the SVG namespace")
+    name = _local(el)
+    if name not in ELEMENTS and name != "style":
+        raise SvgError(f"element <{name}> is not allowed")
+
+
+def _local(el):
+    """Name of an element in the SVG namespace, without the namespace."""
+    return el.tag[len(SVG):]
+
+
+def _inline_styles(root):
+    """Apply the rules of every <style> element to root and remove the element."""
     parents = {c: p for p in root.iter() for c in p}
     styles = [el for el in root.iter() if _local(el) == "style"]
     for el in styles:
@@ -74,28 +110,16 @@ def embed(data, prefix):
             raise SvgError("<style> must have no attributes and no child elements")
         _apply_style(root, el.text or "")
         parents[el].remove(el)
-    for el in root.iter():
-        for key, value in el.attrib.items():
-            _check_attr(_local(el), _attr_name(key), value)
+
+
+def _ids(root):
+    """Return the set of ids in root; reject empty and duplicate ids."""
     ids = [el.get("id") for el in root.iter() if el.get("id") is not None]
     if "" in ids:
         raise SvgError("empty id is not allowed")
     if len(ids) != len(set(ids)):
         raise SvgError(f"duplicate id {sorted(i for i in ids if ids.count(i) > 1)[0]!r}")
-    ids = set(ids)
-    for el in root.iter():
-        for key, value in list(el.attrib.items()):
-            el.set(key, _rewrite(_attr_name(key), value, prefix, ids))
-    return _serialize(root)
-
-
-def _local(el):
-    if not el.tag.startswith(SVG):
-        raise SvgError(f"element {el.tag!r} is not in the SVG namespace")
-    name = el.tag[len(SVG):]
-    if name not in ELEMENTS and name != "style":
-        raise SvgError(f"element <{name}> is not allowed")
-    return name
+    return set(ids)
 
 
 def _attr_name(key):
@@ -146,7 +170,7 @@ def _apply_style(root, css):
                     or BAD_STYLE_VALUE.search(decl[1])):
                 raise SvgError(f"<style> declaration {':'.join(decl).strip()!r} is not allowed")
         for el in root.iter():
-            if el.tag[len(SVG):] in names:
+            if _local(el) in names:
                 for prop, value in decls:
                     el.set(prop.strip(), value.strip())
 
@@ -189,7 +213,7 @@ def _esc(s, attr=False):
 
 
 def _serialize(el):
-    name = el.tag[len(SVG):]
+    name = _local(el)
     attrs = "".join(f' {_attr_name(k)}="{_esc(v, True)}"' for k, v in el.attrib.items())
     inner = _esc(el.text or "") + "".join(_serialize(c) + _esc(c.tail or "") for c in el)
     return f"<{name}{attrs}>{inner}</{name}>"

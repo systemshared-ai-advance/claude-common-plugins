@@ -13,6 +13,9 @@ KEYWORDS = {"type", "required", "properties", "additionalProperties", "items", "
 TYPES = {"string", "object", "array", "integer", "boolean"}
 REF = re.compile(r"#/\$defs/([A-Za-z0-9_-]+)")
 
+# Phases 2 to 6 of the module docstring. A caller reports phase 1 itself, from yamlsub.YamlError.
+CONVERSION, TYPE, STRUCTURE, VALUE, UNIFORM = 2, 3, 4, 5, 6
+
 MAX_CHARS = 160
 MAX_PERIODS = 1
 
@@ -50,11 +53,11 @@ def _check(s, defs, refs, where):
         if m.group(1) not in defs:
             raise SchemaError(f"{where}: $ref target {s['$ref']!r} is not defined")
         refs.append(m.group(1))
-    types = s.get("type", [])
-    for t in types if isinstance(types, list) else [types]:
+    types = _types(s)
+    for t in types:
         if t not in TYPES:
             raise SchemaError(f"{where}: unsupported type {t!r}")
-    if "enum" in s and (not types or set(types if isinstance(types, list) else [types]) - {"string", "integer", "boolean"}):
+    if "enum" in s and (not types or set(types) - {"string", "integer", "boolean"}):
         raise SchemaError(f"{where}: enum needs an explicit scalar type")
     if "additionalProperties" in s and s["additionalProperties"] is not False:
         raise SchemaError(f"{where}: additionalProperties must be false")
@@ -74,8 +77,9 @@ def _no_cycle(name, refs, stack, path):
 
 
 def _types(s):
-    t = s.get("type")
-    return t if isinstance(t, list) else ([t] if t else [])
+    """Return the value of 'type' as a list; empty when the schema has no 'type'."""
+    t = s.get("type", [])
+    return t if isinstance(t, list) else [t]
 
 
 def validate(root, s, v, path, errs):
@@ -89,38 +93,38 @@ def validate(root, s, v, path, errs):
         elif "boolean" in types and v in ("true", "false"):
             v = v == "true"
         elif types[0] in ("integer", "boolean"):
-            errs.append((2, path, f"cannot convert {v!r} to {types[0]}"))
+            errs.append((CONVERSION, path, f"cannot convert {v!r} to {types[0]}"))
             return v
     kind = {str: "string", dict: "object", list: "array", int: "integer", bool: "boolean"}[type(v)]
     if types and kind not in types:
-        errs.append((3, path, f"expected {' or '.join(types)}, got {kind}"))
+        errs.append((TYPE, path, f"expected {' or '.join(types)}, got {kind}"))
         return v
     if kind == "object":
         for key in s.get("required", []):
             if key not in v:
-                errs.append((4, path, f"missing required key '{key}'"))
+                errs.append((STRUCTURE, path, f"missing required key '{key}'"))
         for key in v:
-            errs.extend((6, path + (key,), m) for m in uniform(key))
+            errs.extend((UNIFORM, path + (key,), m) for m in uniform(key))
         props = s.get("properties", {})
         if s.get("additionalProperties") is False:
             for key in v:
                 if key not in props:
-                    errs.append((4, path + (key,), f"unknown key '{key}'"))
+                    errs.append((STRUCTURE, path + (key,), f"unknown key '{key}'"))
         return {k: validate(root, props.get(k, {}), x, path + (k,), errs) for k, x in v.items()}
     if kind == "array":
         if len(v) < s.get("minItems", 0):
-            errs.append((4, path, f"needs at least {s['minItems']} item(s)"))
+            errs.append((STRUCTURE, path, f"needs at least {s['minItems']} item(s)"))
         return [validate(root, s.get("items", {}), x, path + (i,), errs) for i, x in enumerate(v)]
     if kind == "string":
         if "enum" in s and v not in s["enum"]:
-            errs.append((5, path, f"{v!r} is not one of {s['enum']}"))
+            errs.append((VALUE, path, f"{v!r} is not one of {s['enum']}"))
         if "pattern" in s and not re.search(s["pattern"], v):
-            errs.append((5, path, f"{v!r} does not match {s['pattern']}"))
+            errs.append((VALUE, path, f"{v!r} does not match {s['pattern']}"))
         if "maxLength" in s and len(v) > s["maxLength"]:
-            errs.append((5, path, f"longer than {s['maxLength']} characters"))
-        errs.extend((6, path, m) for m in uniform(v))
+            errs.append((VALUE, path, f"longer than {s['maxLength']} characters"))
+        errs.extend((UNIFORM, path, m) for m in uniform(v))
     elif "enum" in s and not any(type(x) is type(v) and x == v for x in s["enum"]):
-        errs.append((5, path, f"{v!r} is not one of {s['enum']}"))
+        errs.append((VALUE, path, f"{v!r} is not one of {s['enum']}"))
     return v
 
 

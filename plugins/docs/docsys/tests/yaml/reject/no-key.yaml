@@ -1,0 +1,3 @@
+# expect: expected 'key: value'
+a: 1
+just text

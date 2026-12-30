@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DOCSYS = os.path.dirname(HERE)
 FIXTURES = os.path.join(HERE, "docs")
 HEAD = "schema: docsys/1\nkind: {kind}\ntitle: T\nversion: \"0.1\"\nstatus: ドラフト\ndate: 2026-12-10\nsections:\n"
+ORPHAN = "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"  # first line of a generated x.html
 
 
 def doc(body, kind="generic"):
@@ -25,10 +26,22 @@ def section(*blocks, sid=None):
     return out + "".join(f"      - {b}\n" for b in blocks)
 
 
+def symlink_or_skip(target, link, **kwargs):
+    """Create a symbolic link; skip the test on a machine that does not allow it."""
+    try:
+        os.symlink(target, link, **kwargs)
+    except (OSError, NotImplementedError) as e:
+        raise unittest.SkipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+
+
 class Base(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.root)
+        self.root = self.tempdir()
+
+    def tempdir(self):
+        path = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, path)
+        return path
 
     def write(self, files):
         for name, text in files.items():
@@ -42,12 +55,14 @@ class Base(unittest.TestCase):
             return f.read()
 
     def run_cmd(self, *args):
-        err = io.StringIO()
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        """Return (exit code, stderr); stdout is kept in self.out."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = docgen.main(list(args))
             except SystemExit as e:
                 code = e.code
+        self.out = out.getvalue()
         return code, err.getvalue()
 
     def copy_fixtures(self):
@@ -98,8 +113,7 @@ class Cli(Base):
     def test_build_and_check_from_another_directory(self):
         self.copy_fixtures()
         os.remove(os.path.join(self.root, "overview.html"))
-        other = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, other)
+        other = self.tempdir()
         docgen_py = os.path.join(DOCSYS, "docgen.py")
         self.assertEqual(self.cli(docgen_py, "check", self.root, cwd=other).returncode, 1)
         self.assertEqual(self.cli(docgen_py, "build", self.root, cwd=other).returncode, 0)
@@ -112,8 +126,7 @@ class Cli(Base):
         vendor = os.path.join(repo, ".claude", "vendor", "docsys")
         shutil.copytree(DOCSYS, vendor, ignore=shutil.ignore_patterns("__pycache__"))
         self.write({"docs/a.doc.yaml": doc(section("note: こんにちは"))})
-        other = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, other)
+        other = self.tempdir()
         docgen_py = os.path.join(vendor, "docgen.py")
         self.assertEqual(self.cli(docgen_py, "build", ".", cwd=repo).returncode, 0)
         r = self.cli(docgen_py, "check", repo, cwd=other, bytecode_flag=False)
@@ -123,11 +136,55 @@ class Cli(Base):
         caches = [d for d, _, _ in os.walk(repo) if os.path.basename(d) == "__pycache__"]
         self.assertEqual(caches, [])
 
+    def test_running_docsys_directory_is_skipped_below_root(self):
+        copy = os.path.join(self.root, "tools", "docsys")
+        shutil.copytree(DOCSYS, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        self.write({"a.doc.yaml": doc(section("note: x")), "tools/docsys/broken.doc.yaml": "broken: ["})
+        r = self.cli(os.path.join(copy, "docgen.py"), "build", ".", cwd=self.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"build: OK (1 document(s))" + os.linesep.encode(), b""))
+        r = self.cli(os.path.join(copy, "docgen.py"), "check", copy, cwd=self.root)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(b"broken.doc.yaml:1: flow sequence is not allowed", r.stderr)
+
     def test_usage_errors_exit_2(self):
         docgen_py = os.path.join(DOCSYS, "docgen.py")
-        for args in ([], ["check"], ["lint", "."], ["check", os.path.join(self.root, "missing")]):
+        self.write({"file": ""})
+        for args in ([], ["check"], ["lint", "."], ["check", os.path.join(self.root, "missing")], ["check", "file"]):
             with self.subTest(args):
                 self.assertEqual(self.cli(docgen_py, *args, cwd=self.root).returncode, 2)
+
+
+class Report(Base):
+    def test_ok_goes_to_stdout_with_the_number_of_documents(self):
+        self.write({"a.doc.yaml": doc(section("note: x")), "b.doc.yaml": doc(section("note: y"))})
+        self.assertEqual(self.run_cmd("build", self.root), (0, ""))
+        self.assertEqual(self.out, "build: OK (2 document(s))\n")
+        self.assertEqual(self.run_cmd("check", self.root), (0, ""))
+        self.assertEqual(self.out, "check: OK (2 document(s))\n")
+
+    def test_ng_goes_to_stderr_with_one_error_per_line(self):
+        self.write({"a.doc.yaml": "a: [\n", "b.doc.yaml": "{\n", "c.doc.yaml": doc(section("note: x"))})
+        errors = "a.doc.yaml:1: flow sequence is not allowed\nb.doc.yaml:1: unsupported key form: '{'\n"
+        self.assertEqual(self.run_cmd("build", self.root), (1, "build: NG\n" + errors))
+        self.assertEqual(self.out, "")
+        self.assertEqual(self.run_cmd("check", self.root),
+                         (1, "check: NG\n" + errors + "c.html: HTML is missing; run build\n"))
+        self.assertEqual(self.out, "")
+
+    def test_check_reports_every_kind_of_html_difference(self):
+        self.write({f"{name}.doc.yaml": doc(section("note: x")) for name in "abcd"})
+        self.assertEqual(self.run_cmd("build", self.root)[0], 0)
+        self.write({"a.doc.yaml": doc(section("note: y")), "b.html": "<title>hand</title>\n", "x.html": ORPHAN,
+                    "y.html": ORPHAN, "z.html": "<title>no marker</title>\n"})
+        os.remove(os.path.join(self.root, "c.html"))
+        self.assertEqual(self.run_cmd("check", self.root), (1, "\n".join([
+            "check: NG",
+            "a.html: HTML is stale; run build",
+            "b.html: hand-written HTML; build with --replace-handwritten",
+            "c.html: HTML is missing; run build",
+            "x.html: generated HTML without its source x.doc.yaml",
+            "y.html: marker names x.doc.yaml, not the YAML for this file",
+        ]) + "\n"))
 
 
 class Check(Base):
@@ -183,13 +240,13 @@ class Check(Base):
         self.assertEqual(code, 1)
         self.assertIn("c.html: marker names a.doc.yaml, not the YAML for this file", err)
 
-    def test_dot_directories_and_docsys_are_skipped(self):
+    def test_dot_directories_are_skipped(self):
         self.write({".claude/x.doc.yaml": "broken: [", ".git/y.html": "<!-- docsys:generated version=0 source=y.doc.yaml -->\n"})
         self.assertEqual(self.run_cmd("check", self.root)[0], 0)
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
     def test_unreadable_directory_is_ng(self):
-        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        self.write({"d/x.html": ORPHAN})
         d = os.path.join(self.root, "d")
         os.chmod(d, 0)
         self.addCleanup(os.chmod, d, 0o755)
@@ -202,7 +259,7 @@ class Check(Base):
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
     def test_directory_that_can_be_listed_but_not_searched_is_ng(self):
-        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        self.write({"d/x.html": ORPHAN})
         d = os.path.join(self.root, "d")
         os.chmod(d, 0o444)
         self.addCleanup(os.chmod, d, 0o755)
@@ -236,8 +293,7 @@ class Check(Base):
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "SKIP: needs POSIX permissions and a non-root user")
     def test_unfollowable_link_without_document_extension_is_ignored(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside)
+        outside = self.tempdir()
         os.mkdir(os.path.join(outside, "locked"))
         os.chmod(os.path.join(outside, "locked"), 0)
         self.addCleanup(os.chmod, os.path.join(outside, "locked"), 0o755)
@@ -278,16 +334,12 @@ class Check(Base):
                     self.assertIn(f"{cmd}: NG\na.html: Permission denied", err)
 
     def test_directory_swapped_for_a_link_after_listing_is_skipped(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside)
+        outside = self.tempdir()
         with open(os.path.join(outside, "x.html"), "w", encoding="utf-8") as f:
-            f.write("<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n")
+            f.write(ORPHAN)
         os.mkdir(os.path.join(self.root, "d"))
         d, root, real = os.path.join(self.root, "d"), os.path.abspath(self.root), os.scandir
-        try:
-            os.symlink(outside, os.path.join(outside, "probe"), target_is_directory=True)
-        except OSError as e:
-            raise unittest.SkipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+        symlink_or_skip(outside, os.path.join(outside, "probe"), target_is_directory=True)
 
         @contextlib.contextmanager
         def scandir(path):
@@ -304,8 +356,24 @@ class Check(Base):
             code, err = self.run_cmd("check", self.root)
         self.assertEqual((code, err), (0, ""))
 
+    def test_directory_swapped_for_a_file_after_listing_is_ng(self):
+        d, real = os.path.join(self.root, "d"), os.scandir
+        os.mkdir(d)
+
+        @contextlib.contextmanager
+        def scandir(path):
+            with real(path) as it:
+                entries = list(it)
+            for e in entries:
+                e.stat(follow_symlinks=False)  # DirEntry caches this, so the swap below happens after inspection
+            os.rmdir(d)
+            self.write({"d": ""})
+            yield iter(entries)
+        with mock.patch.object(docgen.os, "scandir", scandir):
+            self.assertEqual(self.run_cmd("check", self.root), (1, "check: NG\nd: no longer a directory\n"))
+
     def test_entry_that_cannot_be_inspected_is_ng(self):
-        self.write({"d/x.html": "<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n"})
+        self.write({"d/x.html": ORPHAN})
         real = os.scandir
 
         class Broken:
@@ -379,9 +447,13 @@ def link_dir(target, link):
 
 
 class Links(Base):
+    def test_a_path_outside_root_is_not_accepted(self):
+        inside = os.path.join(self.root, "d")
+        self.assertTrue(docgen.no_links(os.path.join(inside, "a.html"), self.root))
+        self.assertFalse(docgen.no_links(os.path.join(self.root, "a.html"), inside))
+
     def test_document_through_a_linked_directory(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside)
+        outside = self.tempdir()
         with open(os.path.join(outside, "a.doc.yaml"), "w", encoding="utf-8") as f:
             f.write(doc(section("note: x")))
         link_dir(outside, os.path.join(self.root, "j"))
@@ -393,8 +465,7 @@ class Links(Base):
             self.assertFalse(os.path.exists(os.path.join(outside, "a.html")))
 
     def test_svg_through_a_linked_directory(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside)
+        outside = self.tempdir()
         shutil.copy(os.path.join(FIXTURES, "figures", "activity.svg"), outside)
         link_dir(outside, os.path.join(self.root, "j"))
         for path in ("j/activity.svg",):
@@ -405,35 +476,27 @@ class Links(Base):
                 self.assertIn("symbolic links and junctions are not allowed", err)
 
     def test_orphan_html_through_a_link_is_ng_not_a_crash(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside)
+        outside = self.tempdir()
         with open(os.path.join(outside, "x.html"), "w", encoding="utf-8") as f:
-            f.write("<!-- docsys:generated version=0.1.0 source=x.doc.yaml -->\n")
+            f.write(ORPHAN)
         kind = link_dir(outside, os.path.join(self.root, "j"))
         code, err = self.run_cmd("check", self.root)
         if kind == "junction":
             self.assertEqual(code, 1)
             self.assertIn("j/x.html: the HTML is a link or goes through a link", err)
         else:
-            # os.walk does not descend into a directory symlink, so the HTML behind it is not seen.
+            # discover() does not descend into a directory symlink, so the HTML behind it is not seen.
             self.assertEqual((code, err), (0, ""))
-        try:
-            os.symlink(os.path.join(outside, "missing.html"), os.path.join(self.root, "dangling.html"))
-        except OSError as e:
-            self.skipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+        symlink_or_skip(os.path.join(outside, "missing.html"), os.path.join(self.root, "dangling.html"))
         code, err = self.run_cmd("check", self.root)
         self.assertEqual(code, 1)
         self.assertIn("dangling.html: the HTML is a link or goes through a link", err)
 
     def test_output_symlink_is_not_followed(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside)
+        outside = self.tempdir()
         self.write({"a.doc.yaml": doc(section("note: x"))})
         target = os.path.join(outside, "victim.html")
-        try:
-            os.symlink(target, os.path.join(self.root, "a.html"))
-        except OSError as e:
-            self.skipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+        symlink_or_skip(target, os.path.join(self.root, "a.html"))
         for replace in ([], ["--replace-handwritten"]):
             code, err = self.run_cmd("build", *replace, self.root)
             self.assertEqual(code, 1)
@@ -515,8 +578,7 @@ class Ids(Base):
         self.assertNotIn("[[b#intro]]", err)
 
     def test_long_and_newline_file_names(self):
-        self.root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.root)
+        self.root = self.tempdir()
         self.write({"a" * 100 + ".doc.yaml": doc(section("note: x"))})
         self.assertEqual(self.run_cmd("build", self.root)[0], 0)
         self.assertEqual(self.run_cmd("build", self.root)[0], 0)
@@ -524,8 +586,7 @@ class Ids(Base):
         names = ["b" * 101] + ([] if os.name == "nt" else ["c\n"])
         for name in names:
             with self.subTest(name):
-                self.root = tempfile.mkdtemp()
-                self.addCleanup(shutil.rmtree, self.root)
+                self.root = self.tempdir()
                 self.assertIn("document file names must match", self.errors({name + ".doc.yaml": doc(section("note: x"))}))
 
     def test_code_in_headings(self):
@@ -546,8 +607,7 @@ class Ids(Base):
         names = ["a b", "-x"] + ([] if os.name == "nt" else ["x--><script>alert(1)</script>"])
         for name in names:
             with self.subTest(name):
-                self.root = tempfile.mkdtemp()
-                self.addCleanup(shutil.rmtree, self.root)
+                self.root = self.tempdir()
                 err = self.errors({name + ".doc.yaml": doc(section("note: x"))})
                 self.assertIn("document file names must match", err)
                 self.assertFalse(os.path.exists(os.path.join(self.root, name + ".html")))
@@ -569,6 +629,46 @@ class Ids(Base):
 
     def test_unknown_document_in_reference(self):
         self.assertIn("no document named 'zz'", self.errors({"a.doc.yaml": doc(section("note: \"[[zz#A]]\""))}))
+
+    def test_unknown_id_in_a_named_document(self):
+        err = self.errors({"a.doc.yaml": doc(section("note: x", sid="intro")),
+                           "b.doc.yaml": doc(section("note: \"[[a#other]]\""))})
+        self.assertEqual(err, "build: NG\nb.doc.yaml:10: sections.0.blocks.0.note: "
+                              "[[a#other]]: 'other' is not defined in 'a'\n")
+
+    RECORDS = {  # block: (kind, id, fields that are required besides id and title)
+        "requirements": ("requirements", "FR-001", "priority: 必須"),
+        "decision": ("decisions", "D-01", "status: 採用\ndecision:\n  - d\nreasons:\n  - r"),
+        "threats": ("security", "T-01", "impact:\n  - i"),
+        "controls": ("security", "S-01", "measures:\n  - m"),
+        "risks": ("security", "R-01", "reason:\n  - r"),
+        "issues": ("open-issues", "OI-01", "status: 未決定"),
+        "steps": ("procedure", "P-01", ""),
+    }
+
+    def record(self, block):
+        _, ident, fields = self.RECORDS[block]
+        lines = [f"id: {ident}", "title: t"] + fields.splitlines()
+        if block == "decision":  # one record; the other blocks hold a list of records
+            return "decision:\n" + "\n".join("          " + line for line in lines)
+        return f"{block}:\n          - " + "\n            ".join(lines)
+
+    def test_ids_of_every_record_block_can_be_referenced(self):
+        self.assertEqual(sorted(self.RECORDS), sorted(b for blocks in docgen.KIND_BLOCKS.values() for b in blocks))
+        for block, (kind, ident, _) in self.RECORDS.items():
+            with self.subTest(block):
+                self.write({"a.doc.yaml": doc(section(self.record(block), f"note: \"[[{ident}]]\""), kind=kind)})
+                self.assertEqual(self.run_cmd("build", self.root), (0, ""))
+                html = self.read("a.html").decode("utf-8")
+                self.assertIn(f' id="{ident}">', html)
+                self.assertIn(f'<p class="note"><a href="#{ident}">{ident}</a></p>', html)
+
+    def test_duplicate_id_in_every_record_block(self):
+        for block, (kind, ident, _) in self.RECORDS.items():
+            with self.subTest(block):
+                err = self.errors({"a.doc.yaml": doc(section(self.record(block), self.record(block)), kind=kind)})
+                path = r"sections\.0\.blocks\.1\." + ("decision" if block == "decision" else rf"{block}\.0")
+                self.assertRegex(err, rf"^build: NG\na\.doc\.yaml:[0-9]+: {path}\.id: duplicate id '{ident}'\n$")
 
     def test_duplicate_document_names(self):
         err = self.errors({"a/x.doc.yaml": doc(section("note: x")), "b/x.doc.yaml": doc(section("note: y"))})
@@ -600,6 +700,47 @@ class Validation(Base):
         err = self.errors(doc(section("note: " + "あ" * 161)))
         self.assertIn("a.doc.yaml:10: sections.0.blocks.0.note: longer than 160 characters (161)", err)
 
+    def test_only_the_first_phase_with_errors_is_reported(self):
+        wrong_type = "note:\n          - x"
+        unknown_block = "unknown: x"
+        unknown_key = "list:\n          - text: x\n            extra: x"
+        too_long = "note: " + "あ" * 161
+
+        def errors(*blocks, version):
+            return self.errors(doc(section(*blocks)).replace("\"0.1\"", version))
+        self.assertEqual(errors(too_long, unknown_key, wrong_type, unknown_block, version="x"), "build: NG\n"
+                         "a.doc.yaml:14: sections.0.blocks.2.note: expected string, got array\n"
+                         "a.doc.yaml:16: sections.0.blocks.3.unknown: block 'unknown' is not allowed in kind 'generic'\n")
+        self.assertEqual(errors(too_long, unknown_key, version="x"), "build: NG\n"
+                         "a.doc.yaml:13: sections.0.blocks.1.list.0.extra: unknown key 'extra'\n")
+        self.assertEqual(errors(too_long, version="x"), "build: NG\n"
+                         "a.doc.yaml:4: version: 'x' does not match ^[0-9]+\\.[0-9]+(\\.[0-9]+)?$\n")
+        self.assertEqual(errors(too_long, version="0.1"), "build: NG\n"
+                         "a.doc.yaml:10: sections.0.blocks.0.note: longer than 160 characters (161)\n")
+
+    def test_a_block_has_exactly_one_key(self):
+        err = self.errors(doc("  - title: S\n    blocks:\n      - note: x\n        list: x\n"))
+        self.assertEqual(err, "build: NG\na.doc.yaml:10: sections.0.blocks.0: a block is a mapping with exactly one key\n")
+
+    def test_missing_required_key(self):
+        err = self.errors(doc(section("table:\n          columns:\n            - A")).replace("title: T\n", "", 1))
+        self.assertEqual(err, "build: NG\na.doc.yaml:1: missing required key 'title'\n"
+                              "a.doc.yaml:9: sections.0.blocks.0.table: missing required key 'rows'\n")
+
+    def test_order_of_the_errors_inside_a_block(self):
+        # The order is the order of rendering: a decision renders its fields (K, L) before its title (J).
+        err = self.errors(doc(section(
+            "table:\n          columns:\n            - \"[[A]]\"\n            - B\n          rows:\n"
+            "            - - \"[[C]]\"\n            - - d\n              - \"[[E]]\"",
+            "list:\n          - text: \"[[F]]\"\n            link: https://example.com/\n            items:\n              - \"[[G]]\"",
+            "deflist:\n          - term: \"[[H]]\"\n            desc: \"[[I]]\"",
+            "decision:\n          id: D-01\n          title: \"[[J]]\"\n          status: 採用\n"
+            "          decision:\n            - \"[[K]]\"\n          reasons:\n            - \"[[L]]\""), kind="decisions"))
+        undefined = [f"[[{c}]]: undefined" for c in "ACEFGHIKLJ"]
+        undefined.insert(1, "row has 1 cells; expected 2")
+        undefined.insert(5, "an item with 'link' cannot contain [[ID]]")
+        self.assertEqual([line.split(": ", 2)[2] for line in err.splitlines()[1:]], undefined)
+
     def test_table_cells_must_match_columns(self):
         err = self.errors(doc(section("table:\n          columns:\n            - A\n            - B\n          rows:\n            - - a")))
         self.assertIn("row has 1 cells; expected 2", err)
@@ -630,6 +771,16 @@ class FigurePaths(Base):
                 self.assertEqual(code, 1)
                 self.assertIn("'.', '..' and empty components are not allowed", err)
 
+    def test_missing_file(self):
+        self.assertEqual(self.build_with("img/x.svg"), (
+            1, "build: NG\na.doc.yaml:11: sections.0.blocks.0.figure.svg: img/x.svg: file not found\n"))
+
+    def test_svg_error_names_the_file(self):
+        self.write({"docs/x.svg": "<svg>"})
+        code, err = self.build_with("x.svg")
+        self.assertEqual(code, 1)
+        self.assertIn("a.doc.yaml:11: sections.0.blocks.0.figure.svg: x.svg: not well-formed XML: ", err)
+
     def test_absolute_paths(self):
         for p in ("/etc/x.svg", "C:/x.svg", "c:\\\\x.svg", "img\\\\x.svg"):
             with self.subTest(p):
@@ -640,10 +791,7 @@ class FigurePaths(Base):
     def test_symbolic_link(self):
         self.write({"real/x.svg": self.svg})
         os.makedirs(os.path.join(self.root, "docs"), exist_ok=True)
-        try:
-            os.symlink(os.path.join(self.root, "real", "x.svg"), os.path.join(self.root, "docs", "link.svg"))
-        except (OSError, NotImplementedError) as e:
-            self.skipTest(f"SKIP: cannot create a symbolic link on this machine ({e})")
+        symlink_or_skip(os.path.join(self.root, "real", "x.svg"), os.path.join(self.root, "docs", "link.svg"))
         code, err = self.build_with("link.svg")
         self.assertEqual(code, 1)
         self.assertIn("symbolic links and junctions are not allowed", err)

@@ -54,6 +54,11 @@ class Behaviour(unittest.TestCase):
         nested = "".join("  " * i + f"k{i}:\n" for i in range(10)) + "  " * 10 + "v: x\n"
         self.assertEqual(yamlsub.parse(nested)[1][tuple(f"k{i}" for i in range(10)) + ("v",)], 11)
 
+    def test_input_without_content_is_an_empty_mapping(self):
+        for text in ("", "\n", "# c\n  # d\n"):
+            with self.subTest(text):
+                self.assertEqual(yamlsub.parse(text), ({}, {}))
+
     def test_bom_is_rejected(self):
         with self.assertRaises(yamlsub.YamlError):
             yamlsub.parse("\ufeffa: 1\n")
