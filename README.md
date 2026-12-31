@@ -204,7 +204,7 @@ Anthropic がホストするクラウドセッションは、リポジトリの 
 | `scripts/merge-pr.sh` | develop へのマージ（`check`、`merge`）と、design から beta のフェーズの develop -> main のマージ（`check-main`、`merge-main`）の直前の条件を確かめてマージする |
 | `scripts/pickup.sh` | **凍結**。自動着手のロック（`claude/active-work`）とキューを操作する。新しい作業には使わず、ワーカープールへの移行で削除する。使ってよいのは `pickup.sh queue`（読み取りだけ）に限る |
 | `scripts/pre-push-guard.sh`、`scripts/mcp-branch-guard.sh` | PreToolUse のガード（`hooks/hooks.json` で登録する） |
-| `tests/` | 上のスクリプトのテスト。`bash plugins/repo-workflow/tests/run-all.sh` で全件を実行する |
+| `tests/` | 上のスクリプトのテストと、全プラグインのスキル、エージェント、コマンドの frontmatter の検査。`bash plugins/repo-workflow/tests/run-all.sh` で全件を実行する |
 | `config/repo-workflow.example.json` | consumer の設定ファイルの例。省略できる `phase` は書いていない |
 
 ### consumer の設定ファイル（`.claude/repo-workflow.json`）
@@ -252,7 +252,7 @@ consumer のリポジトリのルートの `.claude/repo-workflow.json` に置�
 - 含まれる変更: M..H にコミットがなければ `nothing-to-merge` で止める。M..H の first-parent のコミットは、すべて develop にマージされた PR のマージコミットでなければならない（`commits/<sha>/pulls` で、`merge_commit_sha` がそのコミットで base が `develop`、head がマージコミットの 2 つ目の親である PR を 1 件だけ特定する）。直接の push、PR のないマージ、squash、親が 3 つ以上のマージは `unattributed-commit commit=<sha>`。各 PR の本文に、マージコミットの親に一致する `develop-merge-evidence: head=<親 2> develop=<親 1> review=APPROVE`（`reviewed=<R>` 付きを含む）がなければ `develop-evidence-missing pr=<n>`。R がその PR の head の祖先でなければ `reviewed-not-ancestor pr=<n> reviewed=<R>`。手元の履歴の件数が compare API の `total_commits` と違えば（浅い clone など）`result=unknown step=history`。
 - 止めるラベル（`gate:blocked`、`ai:blocked`、`gate:needs-human`）は、PR、PR に紐付く Issue、含まれる各 PR、その PR に紐付く Issue で確かめる。紐付く Issue は、ブランチ名と、本文のクローズキーワード（`Closes #N`、`Closes OWNER/REPO#N`、`Closes https://github.com/OWNER/REPO/issues/N`。GitHub のすべてのキーワードで、大文字と小文字を区別しない）から求める。別のリポジトリの Issue を指すクローズキーワードがあるとき、または PR の timeline に `connected` の事象（Development の欄での手動の関連付け。REST では相手が分からない）があるときは、`linked-issue-unidentified on=<pr|pr-N>` で止める。develop 用の `check` と `merge` も同じ形のクローズキーワードを読むが、別のリポジトリの Issue は確かめずに進む。timeline は読まないため、Development の欄で手動で関連付けた Issue では止まらず、そのラベルも確かめない。
 - 変更のパス: 含まれる各 PR（マージコミットの 1 つ目の親からマージコミットまで）と、M から H まで（main だけにある変更も含む）を `git diff-tree -r --no-renames --no-relative --ignore-submodules=none` で読み、自己保護のパスに当たれば `self-protected path=<path>`、M の `gated_paths` に当たれば `gated-path path=<path>` で止める。改名は元と先の両方、削除、実行権限とシンボリックリンクの変更、サブモジュールも対象である。後の PR で元に戻した変更も PR ごとの確認で止まる。
-- 自己保護のパスは `merge-pr.sh` の `RE_SELF_PROTECTED` に固定し、設定から弱められない（`gated_paths` は追加だけ）。大文字と小文字を区別しない。範囲は、ルートの `.claude`、`.github`、`scripts` とその下のすべて（これらをファイル、リンク、サブモジュールに変える変更を含む）、どの階層の `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、ルートの `REVIEW.md`、`.mcp.json`、`.gitmodules`、ルートと `docs/` の `CODEOWNERS` である。これに触れる develop -> main の PR は常に人間がマージする。
+- 自己保護のパスは `merge-pr.sh` の `RE_SELF_PROTECTED` に固定し、設定から弱められない（`gated_paths` は追加だけ）。大文字と小文字を区別しない。範囲は、どの階層でも `.claude` とその下のすべて、`.mcp.json`、`CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、ルートだけで `.github` と `scripts` とその下のすべて、`REVIEW.md`、`.gitmodules`、ルートと `docs/` で `CODEOWNERS` である（`.claude`、`.github`、`scripts` をファイル、リンク、サブモジュールに変える変更を含む）。これに触れる develop -> main の PR は常に人間がマージする。
 - チェック（H の check run とコミットの status）は、失敗、取り消し、時間切れ、実行中、待機中が 1 件でもあれば止める。`skipped` と `neutral` は止めない。0 件でも止めず、標準エラーにその旨を 1 行出す（フェーズが `design` から `beta` であることを許可とする）。全ページを読み、読めた件数が `total_count` より少なければ `result=unknown step=check-runs` か `step=status`（develop 用の `check` と `merge` も同じ）。check run は API の既定（`filter=latest`）で読むため、同じスイートで同じ名前の run が複数あると最新のものだけを見る（省かれた古い run が実行中でも止めない。受け入れている限界）。レビューは、未回答の依頼と人ごとの最新の変更要求があれば止める。
 - `merge-main` は、条件を 1 回確かめて `gh api user` で実行者を読んだ後、PUT の直前の最終確認として、変わりうるものをすべて読み直す: 含まれる各 PR の本文、ラベル、timeline、本文から求め直した Issue のラベル、main の PR の状態、ref と sha、Draft、ラベル、レビューの依頼、本文、timeline、紐付く Issue のラベル、レビュー、H のチェック、`origin` の `main` と `develop` の先頭。止める条件があればその理由で、1 回目と値が違えば `review-changed` か `pr-changed` で止める。PUT（`merge_method=merge`、`sha=H`）は 1 回だけで、再試行しない。応答が曖昧なときと成功の後は、PR がマージ済みで base が `main`、head が H、マージした人が PUT の前に読んだ実行者であり、マージコミットの親が M、H の順であるときだけ `result=merged` を出す。
 - マージの後: 標準エラーの案内のとおり、PR と紐付く Issue に、同じマージ SHA のコメントがないことを確かめてから「フェーズ <p> の規則で Claude が main にマージした（<sha>）」とコメントする（再開しても二重にならない）。マージの後に再び実行すると `result=stop reason=merged` になるため、再開では、release-prep の「コメントの補完」のとおり、引数の PR に自分（`gh api user` の `login`）が投稿した同じ `merge_commit_sha` のコメントがあるときだけ、残りをコメントする（`merged_by` はすべてのセッションで所有者になるため使わない）。
@@ -327,12 +327,16 @@ claude-dev-template では、次の順で 1 つの PR で行う。詳細は clau
 
 1. 上げる先の、claude-common-plugins の `main` にあるコミットを決める。今の `plugin_sha` からの変更を [docs/CHANGELOG.md](docs/CHANGELOG.md) で読む。
 2. `.claude/common/repo-workflow.base.json` の `plugin_sha` と `.claude/common/settings.base.json` の `source.ref` を、そのコミットの 40 桁の sha にする。
-3. claude-common-plugins の作業コピーで `git fetch origin` を実行した後、`bash scripts/vendor-docsys.sh --from <claude-common-plugins の作業コピー>` で、docsys の写し（`.claude/vendor/docsys/`）を作り直す。出力に「足した」のファイルがあれば一覧表（`.claude/common/manifest.tsv`）に必須の行を足し、「消した」のファイルの行は `removed` にする。
-4. `plugins/repo-workflow/scripts/` の `pre-push-guard.sh` か `mcp-branch-guard.sh` が変わったときは、`.claude/hooks/` の同じ名前の写しを新しい版と同じ内容にする。`hooks/hooks.json` の matcher が変わったときは、`.claude/common/settings.base.json` の `hooks` も合わせる。フックのテスト（`.claude/hooks/tests/`）も合わせる。
+3. claude-common-plugins の作業コピーで `git fetch origin` を実行した後、`bash scripts/vendor-docsys.sh --from <claude-common-plugins の作業コピー>` を実行する。docsys の写し（`.claude/vendor/docsys/`）を作り直し、続けて、ガードの写し（`.claude/hooks/` の `pre-push-guard.sh` と `mcp-branch-guard.sh`）と記録 `.claude/hooks/SOURCE.json` を同じコミットから書く。そのコミットに 2 つのガードのどちらかがないとき、またはモードが 100755 でないときは、何も書かずに止まる。出力に「足した」のファイルがあれば一覧表（`.claude/common/manifest.tsv`）に必須の行を足し、「消した」のファイルの行は `removed` にする。
+4. 3 で写らないものを合わせる。ガードのテストが変わったときは、変わった部分だけを `.claude/hooks/tests/` の写しに移す。`hooks/hooks.json` の matcher が変わったときは、`.claude/common/settings.base.json` の `hooks` も合わせる。
 5. `bash scripts/compose-config.sh`、`python -X utf8 -I -B .claude/vendor/docsys/docgen.py build .`、`git add -A`、`bash scripts/apply-common.sh --update-manifest` の順に実行する。`stacks/gas/` のファイルが変わったときは、`bash scripts/apply-stack.sh --update-manifest gas` も実行する。
 6. `bash scripts/validate-repo.sh` の終了コードが 0 であることを確かめる。
 
-**4 の写しを忘れても、どの検査も失敗しない**（#10）。写しとプラグインのスクリプトを `diff` で比べて確かめる。この PR は `.claude/` を変えるため、`main` へは人間がマージする。`merge-pr.sh` と `pickup.sh` は consumer に写しがなく、新しい `plugin_sha` が consumer の `main` に入った後に新しい版が使われる。
+**3 のガードの写しを忘れると、`scripts/validate-repo.sh` の検査 18 が失敗する**（#10）。検査 18 は、記録の `plugin_sha` を設定と比べ、2 つのファイルの sha256 を記録と比べる。4 のテストの写しと、matcher と `hooks` の一致は、どの検査も確かめない。
+
+3 のガードの写しと検査 18 は、検査 18 を持つ版の claude-dev-template に当てはまる。それより前の版では、2 つのガードを手で `.claude/hooks/` に写し、プラグインのスクリプトと `diff` で比べて確かめる（忘れても、どの検査も失敗しない）。
+
+この PR は `.claude/` を変えるため、`main` へは人間がマージする。`merge-pr.sh` と `pickup.sh` は consumer に写しがなく、新しい `plugin_sha` が consumer の `main` に入った後に新しい版が使われる。
 
 ### フック
 
@@ -344,7 +348,8 @@ consumer は、プラグインのフックに加えて、自分の `.claude/hook
 
 `pre-push-guard.sh` は、Bash のコマンドのうち次のものを拒否する。全部の一覧、判定のしかた、検出しない形は、スクリプトの先頭のコメントにある。
 
-- `git push` と `jj git push` による `main`・`develop`・`claude/active-work` への push、force push、全ブランチを対象とする push（`--all`、`--mirror`、`--prune`）、リモートの ref の削除（どの ref でも）。
+- `git push` と `jj git push` による `main`・`develop`・`claude/active-work` への push、force push、全ブランチを対象とする push（`--all`、`--branches`、`--mirror`、`--prune`）、リモートの ref の削除（どの ref でも）。
+- 現在のブランチで宛先が決まる `git push`（refspec がないもの、`HEAD`、`@`、`$(git branch --show-current)` などで書いたもの）のうち、現在のブランチが `main`・`develop`・`claude/active-work` であるものと、現在のブランチを決められないもの。同じコマンドの中の `cd`、`pushd`、`popd`、`git -C`、`git checkout`、`git switch` を反映して決める。決められずに拒否されたときは、`git push origin <ブランチの名前>` の形で書く。
 - `gh pr merge`、`gh pr update-branch` と、`gh api` による PR のマージ、auto-merge の有効化、ブランチのマージ（`merges`）、PR のブランチの更新。
 - `gh api` による、ref の作成・更新・削除と、`main`・`develop`・`claude/active-work` へのファイルの書き込み（Contents API。ブランチの指定がないものを含む）。
 
@@ -398,7 +403,7 @@ claude plugin validate ./plugins/docs --strict
 ```
 
 - `.` の検証は `marketplace.json` だけを対象にし、各プラグインの中身を見ない。プラグインのディレクトリの検証は、`plugin.json` に加えて、`skills`、`agents`、`hooks/hooks.json` を対象にする（Claude Code 2.1.358 で確認）。このため、`.` と 7 つのプラグインのすべてを検証する。
-- スキルとエージェントの frontmatter がないことと、`description` がないことは失敗になる。閉じていない `[` や引用符のような YAML の値の書き誤りは検出されないため、`--plugin-dir` で読み込んで一覧に正しく出ることを確かめる。
+- スキルとエージェントの frontmatter がないことと、`description` がないことは失敗になる。閉じていない `[` や引用符のような YAML の値の書き誤りは検出されないため、`--plugin-dir` で読み込んで一覧に正しく出ることを確かめる。書き誤りのうち、引用符で囲んでいない値の、空白の後の `#`（以降がコメントになり、値が途中で切れる）と、後に空白がある `:` は、`bash plugins/repo-workflow/tests/test-skill-frontmatter.sh` で見つかる。
 
 ### Tests
 
@@ -406,7 +411,7 @@ claude plugin validate ./plugins/docs --strict
 
 | 対象 | コマンド | 必要なもの | 所要時間 |
 | --- | --- | --- | --- |
-| `repo-workflow` のスクリプトとフック | `bash plugins/repo-workflow/tests/run-all.sh` | bash 4.2 以降、git、jq | 5 分から 6 分 |
+| `repo-workflow` のスクリプトとフック、全プラグインのスキルなどの frontmatter | `bash plugins/repo-workflow/tests/run-all.sh` | bash 4.2 以降、git、jq | 5 分から 6 分 |
 | `core-dev:test-run-discipline` の `run-tests.sh` | `bash plugins/core-dev/tests/test-run-tests.sh` | bash 3.2 以降 | 1 秒 |
 | 同じスクリプトの自己診断 | `bash plugins/core-dev/skills/test-run-discipline/scripts/run-tests.sh --selftest` | bash 3.2 以降 | 1 秒未満 |
 | `core-dev:config-sync` の `check-sync.sh` | `bash plugins/core-dev/tests/test-check-sync.sh` | bash 3.2 以降、git | 4 秒 |

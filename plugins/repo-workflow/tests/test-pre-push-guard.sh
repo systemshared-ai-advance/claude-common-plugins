@@ -134,6 +134,10 @@ run_case deny  'git push origin --all'
 run_case deny  'git -C . push --all'
 run_case deny  'git push --mirror'
 run_case deny  'git push --mirror origin'
+run_case deny  'git push --branches'
+run_case deny  'git push --branches origin'
+run_case deny  'git push origin --branches'
+run_case deny  'git push --branch origin'
 run_case deny  'git push --prune origin '\''refs/heads/claude/*:refs/heads/claude/*'\'''
 
 # --- 2. 先頭コマンド判定 ---
@@ -212,8 +216,8 @@ run_case allow 'git push origin HEAD'      "$REPO_FEAT"
 run_case allow 'git push origin @'         "$REPO_FEAT"
 run_case allow "git -C $REPO_FEAT push"    "$REPO_DEV"
 run_case allow 'git push origin HEAD >/dev/null 2>&1' "$REPO_FEAT"
-run_case allow 'git push'                  "$TMP/does-not-exist"
-run_case allow 'git push'                  "$TMP"
+run_case deny  'git push'                  "$TMP/does-not-exist"
+run_case deny  'git push'                  "$TMP"
 run_case allow 'git push origin claude/1-x' "$REPO_DEV"
 run_case deny  'git push origin HEAD >/dev/null' "$REPO_DEV"
 
@@ -623,6 +627,7 @@ LOCK_TEXT='claude/active-work への push は禁止です。ロックは repo-wo
 MERGE_TEXT='PR のマージは plugin_sha から一時ディレクトリに写した repo-workflow の `merge-pr.sh` だけで行います(.claude/rules/repository-workflow.md 3.1)。gh pr merge、gh api によるマージ、auto-merge の有効化は行いません。'
 UPDATE_BRANCH_TEXT='PR のブランチの更新(gh pr update-branch、pulls/<n>/update-branch)は行いません。develop への追随は作業ブランチで git merge refs/remotes/origin/develop を実行して push します(.claude/rules/repository-workflow.md 3.1 の手順 3)'"$PUSH_ADVICE"
 API_WRITE_TEXT='gh api による main / develop / claude/active-work への書き込み(Contents API の PUT / DELETE、Git refs API の GET 以外)は禁止です。作業ブランチに git push し、develop 宛の PR を作成してください'"$PUSH_ADVICE"
+UNKNOWN_TEXT='現在のブランチを決められないため、ブランチの名前を書かない git push(refspec がないもの、HEAD や @ で書いたもの)は禁止です。git push origin <ブランチの名前> の形で書いてください'"$PUSH_ADVICE"
 DELETE_TEXT='リモート ref の削除は禁止です。ref の削除は人間が GitHub の UI から行ってください'"$PUSH_ADVICE"
 run_reason "main / develop への push は禁止です$PUSH_ADVICE"        'git push origin main'
 run_reason "force push は禁止です$PUSH_ADVICE"                      'git push --force-with-lease origin claude/1-x'
@@ -633,6 +638,9 @@ run_reason "$DELETE_TEXT"                                           'git push or
 run_reason "$DELETE_TEXT"                                           'git push origin :claude/5-foo'
 run_reason "現在のブランチ(main)への push は禁止です$PUSH_ADVICE"    'git push' "$REPO_MAIN"
 run_reason "現在のブランチ(develop)への push は禁止です$PUSH_ADVICE" 'git push origin HEAD' "$REPO_DEV"
+run_reason "$UNKNOWN_TEXT"                                          'git push' "$TMP/does-not-exist"
+run_reason "$UNKNOWN_TEXT"                                          'cd "$X" && git push origin HEAD' "$REPO_MAIN"
+run_reason "git push --branches は全ブランチを対象とするため禁止です$PUSH_ADVICE" 'git push --branches origin'
 run_reason "$LOCK_TEXT"                                             'git push origin HEAD:claude/active-work'
 run_reason "$LOCK_TEXT"                                             'git push origin "refs/heads/*:refs/heads/*"'
 run_reason "$LOCK_TEXT"                                             'git push' "$REPO_LOCK"
@@ -656,6 +664,549 @@ if [ "$warning" = 'pre-push-guard: jq が見つからないため判定をスキ
 else
   record 0 "[unexpected stderr: $warning] jq missing: 警告の文面"
 fi
+
+# --- 18. 現在ブランチを調べるディレクトリ(claude-common-plugins#25) ---
+# main のチェックアウトと、ブランチ claude/50-x のリンクされた worktree。どちらも sub/ を持つ。
+REPO_CO="$TMP/co-main"; mkrepo "$REPO_CO" main
+WT="$TMP/wt-50"
+git -C "$REPO_CO" worktree add -q -b claude/50-x "$WT" >/dev/null 2>&1
+mkdir -p "$REPO_CO/sub" "$WT/sub" "$TMP/no-repo"
+# claude-common-plugins#25 AC-001: ドライブ文字のパスを絶対パスとして解決する。
+# Linux と macOS では、C: で始まる名前のディレクトリを作り、その親でガードを実行して、C:/... が cwd からの相対パスと
+# して扱われないことを確かめる。Windows では実際のドライブ文字のパスを使う。
+if command -v cygpath >/dev/null 2>&1; then
+  DRIVE_FROM="$TMP"
+  DRIVE_MAIN=$(cygpath -m "$REPO_CO"); DRIVE_FEAT=$(cygpath -m "$WT")
+  DRIVE_MAIN_BS=$(cygpath -w "$REPO_CO"); DRIVE_FEAT_BS=$(cygpath -w "$WT")
+else
+  DRIVE_FROM="$TMP/drive"; mkdir -p "$DRIVE_FROM/C:"
+  DRIVE_MAIN='C:/main'; DRIVE_FEAT='C:/feat'; DRIVE_MAIN_BS='C:\main'; DRIVE_FEAT_BS='C:\feat'
+  mkrepo "$DRIVE_FROM/$DRIVE_MAIN" main;    mkrepo "$DRIVE_FROM/$DRIVE_FEAT" claude/x
+  mkrepo "$DRIVE_FROM/$DRIVE_MAIN_BS" main; mkrepo "$DRIVE_FROM/$DRIVE_FEAT_BS" claude/x
+fi
+run_case deny  "git -C $DRIVE_MAIN push"            "$WT"      "$DRIVE_FROM"
+run_case allow "git -C $DRIVE_FEAT push"            "$REPO_CO" "$DRIVE_FROM"
+run_case deny  "git -C '$DRIVE_MAIN_BS' push"       "$WT"      "$DRIVE_FROM"
+run_case allow "git -C '$DRIVE_FEAT_BS' push"       "$REPO_CO" "$DRIVE_FROM"
+run_case deny  "cd $DRIVE_MAIN && git push"         "$WT"      "$DRIVE_FROM"
+run_case allow "cd \"$DRIVE_FEAT_BS\" && git push"  "$REPO_CO" "$DRIVE_FROM"
+# main、develop、claude/x を持ち、claude/x にいるリポジトリ。notes.txt と sub/ を持つ。
+REPO_SW="$TMP/sw"; mkrepo "$REPO_SW" main
+git -C "$REPO_SW" branch develop; git -C "$REPO_SW" checkout -q -b claude/x
+mkdir -p "$REPO_SW/sub"; echo x > "$REPO_SW/notes.txt"
+# ~ と $HOME は、フックの環境の HOME に置き換える。
+HOME="$TMP" run_case deny  'git -C ~/co-main push'              "$WT"
+HOME="$TMP" run_case allow 'git -C ~/wt-50 push'                "$REPO_CO"
+HOME="$TMP" run_case deny  'git -C "$HOME/co-main" push'        "$WT"
+HOME="$TMP" run_case allow 'cd "${HOME}/wt-50" && git push'     "$REPO_CO"
+HOME="$REPO_CO" run_case deny  'cd && git push'                 "$WT"
+HOME="$WT"      run_case allow 'cd ~ && git push'               "$REPO_CO"
+# claude-common-plugins#25 AC-002: ブランチを決められないときは拒否する。
+run_case deny  "git -C $TMP/none push"                          "$WT"
+run_case deny  "cd $TMP/none && git push"                       "$WT"
+run_case deny  'cd "$SOME_DIR" && git push'                     "$WT"
+run_case deny  'cd "$(dirname "$PWD")" && git push -u origin HEAD' "$WT"
+run_case deny  'cd $(cat dir.txt) && git push'                  "$WT"
+run_case deny  'git -C "$SOME_DIR" push origin @'               "$WT"
+run_case allow "cd $TMP/none && git push origin claude/1-x"     "$WT"
+run_case allow 'cd "$SOME_DIR" && git push -u origin claude/1-x' "$WT"
+REPO_DET="$TMP/detached"; mkrepo "$REPO_DET" claude/x; git -C "$REPO_DET" checkout -q --detach
+run_case deny  'git push origin HEAD'                           "$REPO_DET"
+# 最初のコミットの前でも、HEAD が指すブランチの名前は分かる。
+git init -q "$TMP/unborn-main"; git -C "$TMP/unborn-main" symbolic-ref HEAD refs/heads/main
+git init -q "$TMP/unborn-feat"; git -C "$TMP/unborn-feat" symbolic-ref HEAD refs/heads/claude/x
+run_case deny  'git commit -m x && git push -u origin HEAD'     "$TMP/unborn-main"
+run_case allow 'git commit -m x && git push -u origin HEAD'     "$TMP/unborn-feat"
+# ブランチと同じ名前のタグがあっても、ブランチの名前を取り違えない。
+REPO_TAG="$TMP/tagged"; mkrepo "$REPO_TAG" main; git -C "$REPO_TAG" tag main
+run_case deny  'git push'                                       "$REPO_TAG"
+# claude-common-plugins#25 AC-003、AC-004: cd の先のディレクトリのブランチで判定する。
+run_case allow 'git push'                                       "$WT"
+run_case deny  'git push'                                       "$REPO_CO"
+run_case allow "cd $WT && git push"                             "$REPO_CO"
+run_case deny  "cd $REPO_CO && git push"                        "$WT"
+run_case allow 'cd ../wt-50 && git push'                        "$REPO_CO"
+run_case deny  'cd ../co-main && git push'                      "$WT"
+run_case allow "cd $WT; git push -u origin HEAD"                "$REPO_CO"
+run_case deny  $'cd ../co-main\ngit push'                       "$WT"
+run_case allow "cd \"$WT\" && git status && git push 2>&1 | tail -3" "$REPO_CO"
+run_case deny  "cd $REPO_CO/sub && cd .. && git push"           "$WT"
+run_case allow "cd -P -- $WT && git push"                       "$REPO_CO"
+run_case deny  "cd $REPO_CO 2>/dev/null && git push"            "$WT"
+run_case deny  "if cd $REPO_CO; then git push; fi"              "$WT"
+run_case deny  "command cd $REPO_CO && git push"                "$WT"
+run_case deny  "cd $WT && git -C ../co-main push"               "$WT"
+run_case allow "cd $REPO_CO && git -C ../wt-50 push"            "$REPO_CO"
+run_case deny  "git -C $TMP -C co-main push"                    "$WT"
+run_case deny  "pushd $REPO_CO >/dev/null && git push"          "$WT"
+run_case allow "pushd $WT && git push"                          "$REPO_CO"
+run_case deny  "pushd $WT && popd && git push"                  "$REPO_CO"
+# popd は、pushd の前のディレクトリに戻る。
+run_case allow "pushd $REPO_CO && popd && git push"             "$WT"
+run_case allow 'pushd sub && npm ci && popd && git add -A && git push' "$REPO_SW"
+run_case allow 'for d in a b; do pushd $d; npm test; popd; done; git push -u origin HEAD' "$WT"
+run_case deny  "pushd $WT && pushd $REPO_CO && popd && popd && git push" "$REPO_CO"
+run_case allow "pushd $WT && pushd $REPO_CO && popd && git push" "$REPO_CO"
+run_case deny  "pushd $WT && pushd && git push"                 "$REPO_CO"
+run_case allow "(pushd $REPO_CO && ls); pushd $REPO_CO && popd && git push" "$WT"
+run_case deny  'popd; git push'                                 "$WT"
+run_case deny  "pushd $WT && pushd +1 && popd && git push"      "$WT"
+run_case allow "pushd $WT && pushd && pushd && git push"        "$REPO_CO"
+run_case deny  "pushd $WT && pushd && pushd && pushd && git push" "$REPO_CO"
+run_case allow "pushd $WT; (popd; pushd $REPO_CO); popd; pushd $WT; git push" "$REPO_CO"
+run_case deny  "pushd $WT; (popd; pushd $WT; pushd $WT); popd; git push" "$REPO_CO"
+run_case deny  "pushd $WT; bash -c 'pushd $WT'; popd; git push" "$REPO_CO"
+run_case deny  "pushd $WT; pushd $WT | cat; popd; git push"     "$REPO_CO"
+run_case deny  'cd "$(git rev-parse --show-toplevel)" && git push' "$REPO_CO/sub"
+run_case allow 'cd "$(git rev-parse --show-toplevel)" && git push' "$WT"
+run_case allow 'cd $(git rev-parse --show-toplevel 2>/dev/null)/sub && git push' "$REPO_SW"
+run_case deny  'cd `git rev-parse --show-toplevel` && git push' "$REPO_CO"
+run_case deny  "git -C $REPO_CO -C \"\$(git rev-parse --show-toplevel)\" push" "$REPO_CO"
+run_case allow 'git -C "$(git rev-parse --show-toplevel)" push' "$WT"
+run_case deny  'cd "$(git rev-parse --show-toplevel)" && git push' "$TMP/no-repo"
+run_case allow "cd $REPO_CO && cd - && git push"                "$WT"
+run_case deny  "cd $WT && cd - && git push"                     "$REPO_CO"
+run_case deny  'cd - && git push'                               "$WT"
+# サブシェル、パイプ、バックグラウンド、子のシェルの中の cd は、その外に及ばない。eval の中の cd は及ぶ。
+run_case allow "(cd $WT && git push)"                           "$REPO_CO"
+run_case deny  "(cd $REPO_CO && git push)"                      "$WT"
+run_case deny  "(cd $WT && git status); git push"               "$REPO_CO"
+run_case allow "(cd $REPO_CO && git status); git push"          "$WT"
+run_case deny  "((cd $WT; git status) && ls); git push"         "$REPO_CO"
+run_case deny  "x=\$(cd $WT && git status); git push"           "$REPO_CO"
+run_case allow "x=\"\$(cd $REPO_CO && git status)\"; git push"  "$WT"
+run_case deny  "x=\`cd $WT && git status\`; git push"           "$REPO_CO"
+run_case deny  "cd $WT | cat; git push"                         "$REPO_CO"
+run_case deny  "ls | cd $WT; git push"                          "$REPO_CO"
+run_case deny  "ls | (cd $REPO_CO && git push)"                 "$WT"
+run_case deny  "cd $WT & git push"                              "$REPO_CO"
+# { } の中の & は、{ } の前の cd に及ばない。
+run_case deny  "cd $REPO_CO && { sleep 0 & }; git push"         "$WT"
+run_case deny  "cd $REPO_CO && { sleep 0 & wait; } && git push" "$WT"
+run_case allow "cd $WT && { sleep 0 & }; git push"              "$REPO_CO"
+run_case deny  "cd $REPO_CO && if sleep 0 & then git push; fi"  "$WT"
+run_case deny  "cd $REPO_CO && while sleep 0 & do git push; done" "$WT"
+run_case deny  "cd $REPO_CO && case x in x) sleep 0 & ;; esac; git push" "$WT"
+# 複合コマンドを & か | でつないだときは、その前と中の cd が外に及ばない。
+run_case deny  "cd $WT && { echo; } & git push"                 "$REPO_CO"
+run_case deny  "cd $WT && if true; then echo; fi & git push"    "$REPO_CO"
+run_case deny  "cd $WT && for i in 1; do echo; done & git push" "$REPO_CO"
+run_case deny  "{ cd $WT; } & git push"                         "$REPO_CO"
+run_case deny  "{ cd $WT; } | cat; git push"                    "$REPO_CO"
+run_case deny  "ls | while read -r f; do cd $WT; done; git push" "$REPO_CO"
+run_case deny  "ls | { cd $REPO_CO; git push; }"                "$WT"
+run_case allow "ls | { cd $WT; git push; }"                     "$REPO_CO"
+run_case allow "{ cd $REPO_CO; } | cat; git push"               "$WT"
+run_case allow "{ cd $WT; }; git push"                          "$REPO_CO"
+run_case allow "sudo cd $REPO_CO; git push"                     "$WT"
+run_case allow "bash -c 'cd $WT && git push'"                   "$REPO_CO"
+run_case deny  "bash -c 'cd $REPO_CO && git push'"              "$WT"
+run_case deny  "bash -c 'cd $WT'; git push"                     "$REPO_CO"
+run_case allow "eval 'cd $WT'; git push"                        "$REPO_CO"
+run_case deny  "bash <<'EOF'"$'\n'"cd $REPO_CO"$'\ngit push\nEOF' "$WT"
+run_case deny  "bash <<'EOF'"$'\n'"cd $WT"$'\nEOF\ngit push'    "$REPO_CO"
+run_case allow "bash <<'EOF'"$'\n'"cd $REPO_CO"$'\nEOF\ngit push' "$WT"
+run_case deny  "(cd $REPO_CO && bash <<'EOF')"$'\ngit push\nEOF' "$WT"
+# || の後の cd は実行されるとは限らないため、行き先が変わるときは決められないものとする。
+run_case deny  "cd $WT || cd $TMP/w45; git push"                "$REPO_CO"
+run_case allow "cd $WT || exit 1; git push"                     "$REPO_CO"
+
+# --- 19. 同じコマンドの中の git switch / git checkout ---
+run_case deny  'git checkout main && git push'                  "$REPO_SW"
+run_case deny  'git switch develop && git push origin HEAD'     "$REPO_SW"
+run_case deny  'git checkout -q main; git pull; git push'       "$REPO_SW"
+run_case deny  $'git checkout main\ngit merge claude/x\ngit push' "$REPO_SW"
+run_case deny  'git checkout main -- && git push'               "$REPO_SW"
+run_case deny  'git checkout main && cd sub && git push'        "$REPO_SW"
+run_case deny  "git -C $REPO_SW checkout main && git -C $REPO_SW push" "$WT"
+run_case allow "git -C $REPO_SW checkout main && git push"      "$WT"
+run_case deny  'git checkout -b main && git push'               "$REPO_FEAT"
+run_case deny  'git switch -C develop && git push'              "$REPO_FEAT"
+run_case deny  'git switch --create=develop && git push'        "$REPO_FEAT"
+run_case deny  'git checkout --track origin/develop && git push' "$REPO_FEAT"
+run_case deny  '(git checkout main); git push'                  "$REPO_SW"
+run_case deny  'bash -c "git checkout main"; git push'          "$REPO_SW"
+run_case allow 'git checkout main && git pull && git checkout claude/x && git push' "$REPO_SW"
+run_case allow 'git switch -c claude/9-y && git push -u origin HEAD' "$REPO_DEV"
+run_case allow 'git checkout -b claude/9-y origin/develop && git push -u origin HEAD' "$REPO_DEV"
+run_case allow 'git checkout -qb claude/9-y && git push -u origin HEAD' "$REPO_DEV"
+run_case allow 'git switch claude/9-y && git push'              "$REPO_DEV"
+run_case allow 'git checkout claude/9-y || git checkout -b claude/9-y; git push -u origin HEAD' "$REPO_DEV"
+# ファイルを取り出す git checkout はブランチを変えない。
+run_case allow 'git checkout main -- notes.txt && git push'     "$REPO_SW"
+run_case allow 'git checkout main notes.txt && git push'        "$REPO_SW"
+run_case allow 'git checkout -- main && git push'               "$REPO_SW"
+run_case allow 'git checkout notes.txt && git push'             "$REPO_SW"
+run_case allow 'git checkout . && git push'                     "$REPO_SW"
+run_case deny  'git checkout . && git push'                     "$REPO_MAIN"
+run_case allow 'git checkout HEAD && git push'                  "$REPO_SW"
+run_case deny  'git switch -cmain && git push'                  "$REPO_FEAT"
+run_case deny  'git switch --force-create=develop && git push'  "$REPO_FEAT"
+run_case deny  'git switch --cr develop origin/develop && git push' "$REPO_FEAT"
+run_case deny  'git switch --force-c develop && git push'       "$REPO_FEAT"
+run_case deny  'git checkout -t origin/develop && git push'     "$REPO_FEAT"
+run_case deny  'git checkout --conflict diff3 main && git push' "$REPO_SW"
+run_case deny  'git switch --conflict=merge main && git push'   "$REPO_SW"
+run_case deny  'git checkout --force main && git push'          "$REPO_SW"
+run_case allow 'git checkout --force -- main && git push'       "$REPO_SW"
+# - と @{-1} は、直前のブランチに戻る。
+git -C "$REPO_SW" checkout -q main; git -C "$REPO_SW" checkout -q claude/x
+run_case deny  'git checkout - && git push'                     "$REPO_SW"
+run_case allow 'git checkout main && git pull && git checkout - && git merge main && git push' "$REPO_SW"
+run_case allow 'git switch main && git pull && git switch - && git push' "$REPO_SW"
+run_case allow 'git checkout main && git checkout @{-1} && git push' "$REPO_SW"
+run_case deny  'git checkout - && git checkout claude/x && git checkout - && git push' "$REPO_SW"
+run_case allow 'git checkout --detach && git checkout - && git push' "$REPO_SW"
+run_case deny  'git checkout @{-2} && git push'                 "$REPO_SW"
+run_case deny  'git switch -d main && git push origin HEAD'     "$REPO_SW"
+run_case deny  'git checkout main; git checkout main; git checkout -; git push' "$REPO_SW"
+run_case allow 'git checkout main; git checkout main; git checkout claude/x; git push' "$REPO_SW"
+run_case deny  'git switch -- main && git push'                 "$REPO_SW"
+run_case deny  'B=main; git checkout -B "$B" && git push'       "$REPO_SW"
+run_case deny  'git switch -C "$B" && git push'                 "$REPO_SW"
+run_case allow 'git switch -c "$B" && git push -u origin HEAD'  "$REPO_SW"
+run_case allow 'git checkout -B "feat-$B" && git push -u origin HEAD' "$REPO_SW"
+run_case allow 'git switch -C "claude/$N-slug" origin/develop && git push -u origin HEAD' "$REPO_SW"
+run_case allow 'git switch --force-create="claude/${N}" && git push' "$REPO_SW"
+run_case deny  'git checkout -B "ma$B" && git push -u origin HEAD' "$REPO_SW"
+run_case deny  'git switch -C "dev$(cat x)" && git push'        "$REPO_SW"
+# 1 つのセグメントの先頭に複合コマンドの始まりが 2 つあるとき、| と || の後にあるのは外側だけである。
+run_case deny  "echo x | { while read l; do cd $REPO_CO; done; git push; }" "$WT"
+run_case deny  "echo x | { if true; then cd $REPO_CO; fi; git push; }"      "$WT"
+run_case deny  "echo x | { for f in a; do cd $REPO_CO; done; git push; }"   "$WT"
+run_case deny  "echo x | { case x in x) cd $REPO_CO;; esac; git push; }"    "$WT"
+run_case allow "echo x | { if true; then cd $WT; fi; git push; }"           "$REPO_CO"
+run_case deny  "echo x | { if true; then cd $WT; fi; git push; }; git push" "$REPO_CO"
+run_case allow "false || { if true; then cd $WT; fi; git push; }"           "$REPO_CO"
+run_case deny  "false || { if true; then cd $WT; fi; echo; }; git push"     "$REPO_CO"
+# & で終わる並びは、途中に括弧や改行があっても、全体が子のシェルで実行される。
+run_case deny  "cd $WT && (sleep 0) &
+git push"                                                       "$REPO_CO"
+run_case deny  "cd $WT && (git fetch) && git status &
+wait; git push"                                                 "$REPO_CO"
+run_case allow "cd $REPO_CO && (sleep 0) & wait; git push"      "$WT"
+run_case deny  "cd $WT && ((n++)) && sleep 1 & git push"        "$REPO_CO"
+run_case deny  "cd $WT && ((1)) & wait; git push"               "$REPO_CO"
+run_case deny  "cd $WT && [[ \$x =~ (a|b) ]] && sleep 1 & git push" "$REPO_CO"
+run_case deny  "cd $WT && a=(1 2) && echo & wait; git push"     "$REPO_CO"
+run_case deny  "cd $WT &&
+sleep 1 &
+git push"                                                       "$REPO_CO"
+run_case allow "cd $WT; (sleep 0) & git push"                   "$REPO_CO"
+run_case allow "cd $WT && (sleep 0); sleep 1 & git push"        "$REPO_CO"
+run_case allow "cd $WT && ((1))
+sleep 1 & git push"                                             "$REPO_CO"
+run_case allow "(cd $WT && (sleep 0); sleep 1 & git push)"      "$REPO_CO"
+# 予約語と同じ綴りの case のパターンは、複合コマンドの始まりや終わりではない。
+run_case deny  "case x in y) ;; done) ;; x) cd $WT;; esac | cat; git push" "$REPO_CO"
+run_case deny  "case x in if) ;; x) cd $WT;; esac | cat; git push"         "$REPO_CO"
+run_case allow "case x in y) ;; esac; cd $WT; git push"         "$REPO_CO"
+run_case allow 'case $c in cd) echo;; popd) echo;; esac; git push' "$WT"
+run_case deny  'case $c in cd) echo;; popd) echo;; esac; git push' "$REPO_CO"
+run_case deny  "case x in x) case y in y) cd $REPO_CO;; esac;; esac; git push" "$WT"
+run_case deny  'x=$(case x in x) echo;; esac); git push origin main'
+run_case deny  '(case x in x) echo;; esac); git push origin main'
+# 置換は、git -C の値によらず、シェルのディレクトリで展開される。
+run_case deny  "git -C $WT -C \"\$(git rev-parse --show-toplevel)\" push" "$REPO_CO"
+run_case deny  'git switch --force-create="$B" && git push'     "$REPO_SW"
+git -C "$REPO_SW" checkout -q claude/x2 2>/dev/null || git -C "$REPO_SW" checkout -q -b claude/x2
+git -C "$REPO_SW" checkout -q claude/x
+run_case allow 'git checkout - && git push'                     "$REPO_SW"
+run_case allow 'git checkout -f claude/x2 && git push'          "$REPO_SW"
+run_case allow 'git checkout --force claude/x2 && git push'     "$REPO_SW"
+run_case deny  'git checkout main || git checkout claude/x; git checkout -; git push' "$REPO_SW"
+git -C "$REPO_SW" checkout -q main; git -C "$REPO_SW" checkout -q claude/x
+# 切り替えた先を決められないときは拒否する。
+run_case deny  'git checkout - && git push'                     "$REPO_FEAT"
+run_case deny  'git switch --detach && git push origin HEAD'    "$REPO_SW"
+run_case deny  'git checkout HEAD~0 && git push origin HEAD'    "$REPO_SW"
+run_case deny  'git checkout "$B" && git push -u origin HEAD'   "$REPO_SW"
+run_case deny  'git checkout claude/x || git checkout main; git push' "$REPO_SW"
+run_case deny  'git checkout main || git checkout claude/x; git push' "$REPO_SW"
+run_case deny  $'git checkout main ||\ngit checkout claude/x; git push' "$REPO_SW"
+run_case deny  'git checkout main || git checkout claude/x; git checkout -; git push' "$REPO_SW"
+run_case deny  'git checkout main || (git checkout claude/x); git push' "$REPO_SW"
+run_case deny  'git checkout main || { git checkout claude/x; }; git push' "$REPO_SW"
+run_case deny  'git checkout main || bash -c "git checkout claude/x"; git push' "$REPO_SW"
+run_case deny  'git show-ref -q claude/y || { git checkout -b claude/y; }; git push -u origin HEAD' "$REPO_MAIN"
+run_case allow 'git checkout claude/y || { git checkout -b claude/y && git push -u origin HEAD; }' "$REPO_MAIN"
+run_case allow 'git checkout claude/y || (git checkout -b claude/y && git push -u origin HEAD)' "$REPO_MAIN"
+run_case allow 'git checkout claude/x || { git checkout -b claude/x; }; git push' "$REPO_SW"
+run_case deny  "true || { cd $WT; }; git push"                  "$REPO_CO"
+run_case allow "true || { cd $WT && git push; }"                "$REPO_CO"
+run_case deny  "true || if true; then cd $WT; fi; git push"     "$REPO_CO"
+run_case deny  'true || for i in 1; do git checkout claude/x; done; git push' "$REPO_MAIN"
+run_case allow "true || { echo; exit 1; }; cd $WT; if true; then { echo; }; fi; git push" "$REPO_CO"
+run_case allow "true || { echo; exit 1; }; function f { echo; }; cd $WT; git push" "$REPO_CO"
+run_case allow 'echo } fi; git push'                             "$REPO_SW"
+run_case allow '}; fi; done; esac; git push'                    "$REPO_SW"
+# 新しいブランチを作るときは、名前が変数でも main / develop にはならない(既にあるため失敗する)。
+run_case allow 'git checkout -b "$B" && git push -u origin HEAD' "$REPO_DEV"
+run_case allow 'git checkout main && git push origin claude/x'  "$REPO_SW"
+
+# --- 20. ほかのコマンドを介した git push ---
+run_case deny  'timeout 60 git push origin main'
+run_case deny  'timeout -k 5 60 git push origin main'
+run_case deny  'timeout --signal KILL 60s git push origin main'
+run_case deny  'timeout --signal=KILL --foreground 60 git push origin main'
+run_case deny  'timeout 60 bash -c "git push origin main"'
+run_case deny  'timeout 60 gh pr merge 7'
+run_case deny  '/usr/bin/timeout 60 git push --force origin claude/1-x'
+run_case deny  'gtimeout 60 git push origin main'
+run_case deny  'winpty git push origin main'
+run_case deny  'git.exe push origin main'
+run_case deny  '"/c/Program Files/Git/cmd/git.EXE" push origin main'
+run_case deny  '"C:\Program Files\Git\cmd\git.exe" push origin main'
+run_case deny  'gh.exe pr merge 7'
+run_case deny  'bash.exe -c "git push origin main"'
+run_case deny  'GIT_TRACE+=1 git push origin main'
+run_case deny  'git --attr-source HEAD push origin main'
+run_case deny  'nice git push origin main'
+run_case deny  'nice -n 5 git push origin main'
+run_case deny  'ionice -c 3 nice -n 5 git push origin main'
+run_case deny  'stdbuf -oL git push origin main'
+run_case deny  'stdbuf -o L git push origin main'
+run_case deny  'setsid git push origin main'
+run_case deny  'xargs git push origin main'
+run_case deny  'echo x | xargs -n 1 -I {} git push origin main'
+run_case deny  'echo x | xargs -I{} git push origin {}:main'
+run_case deny  'coproc git push origin main'
+run_case deny  'coproc P { git push origin main; }'
+run_case deny  'exec -a x git push origin main'
+run_case deny  'time -f %e git push origin main'
+run_case deny  'time -p git push origin main'
+run_case deny  'sudo --user root git push origin main'
+run_case deny  'sudo -nu root git push origin main'
+run_case deny  'sudo -uroot git push origin main'
+run_case deny  'env -u FOO git push origin main'
+run_case deny  'env --unset FOO git push origin main'
+run_case deny  'env -S "git push origin main"'
+run_case deny  'env -S"git push" origin main'
+run_case deny  'env --split-string="FOO=1 git push origin main"'
+run_case deny  'function f { git push origin main; }; f'
+run_case deny  'function f() { git push origin main; }; f'
+run_case deny  'f() { git push origin main; }; f'
+run_case allow 'timeout 60 git push origin claude/1-x'
+run_case allow 'timeout 60 echo git push origin main'
+run_case allow 'timeout 600 npm test'
+run_case allow 'nice -n 5 git status'
+run_case allow 'xargs -n 1 echo git push origin main'
+run_case allow 'env -S "git status" main'
+run_case allow 'sudo -u git push origin main'
+run_case deny  "timeout 60 git push"                            "$REPO_MAIN"
+run_case allow "timeout 60 git push"                            "$REPO_FEAT"
+
+# --- 21. シェルの -c の前のオプション ---
+run_case deny  'bash -o pipefail -c "git push origin main"'
+run_case deny  'bash -euo pipefail -c "git push origin main"'
+run_case deny  'bash -oc pipefail "git push origin main"'
+run_case deny  'bash -c -e "git push origin main"'
+run_case deny  'bash -c -- "git push origin main"'
+run_case deny  'bash -ceu "git push origin main"'
+run_case deny  'bash --rcfile x -c "git push origin main"'
+run_case deny  'bash --norc --noprofile -c "git push origin main"'
+run_case deny  'bash +x -c "git push origin main"'
+run_case deny  'bash +o posix -O extglob -c "git push origin main"'
+run_case deny  'zsh -o errexit -c "git push origin main"'
+run_case deny  'timeout 60 bash -eo pipefail -c "git status && git push origin main"'
+run_case allow 'bash -o pipefail -c "git push origin claude/1-x"'
+run_case allow 'bash -c "echo hi" git push origin main'
+run_case allow 'bash -o pipefail x.sh -c "git push origin main"'
+run_case allow 'bash x.sh -c "git push origin main"'
+
+# --- 22. 二重引用符の中のコマンド置換 ---
+run_case deny  'out="$(git push origin main 2>&1)"; echo "$out"'
+run_case deny  'echo "`git push origin main`"'
+run_case deny  'echo "a $(echo "b $(git push origin main)")"'
+run_case deny  'echo "$(echo ")"; git push origin main)"'
+run_case allow 'echo "$(echo \")\"; git push origin main)"'
+run_case deny  'echo "$( (cd x; git push origin main) )"'
+run_case deny  "echo \"\$(cd $REPO_CO && git push)\""           "$WT"
+run_case deny  'git commit -m "$(gh pr merge 7)"'
+run_case deny  'echo "${x:-$(git push origin main)}"'
+# 置換の後のコマンドも判定する。
+run_case deny  'echo "$(echo ")")"; git push origin main'
+run_case deny  'echo "$(echo "x y")" && git push origin main'
+run_case deny  $'echo "$((1<<2))"\ngit push origin main\n2'
+run_case deny  'echo "`echo \"x\"`"; git push origin main'
+run_case deny  'echo "$(echo"; git push origin main'
+run_case deny  $'x="$(bash <<\'EOF\'\necho don\'t\nEOF\n)"; git push origin main'
+# 本文に対にならない引用符と括弧があるヒアドキュメントでも、置換の終わりを取り違えない。
+run_case allow $'git commit -m "$(cat <<\'EOF\'\nfix: don\'t (see "x"\ngit push origin main\nEOF\n)" && git push -u origin claude/1-x'
+run_case deny  $'git commit -m "$(cat <<\'EOF\'\nfix: don\'t (see "x"\nEOF\n)" && git push origin main'
+# 展開されない文字列は判定しない。
+run_case allow "echo '\$(git push origin main)'"
+run_case allow 'echo "\$(git push origin main)"'
+run_case allow 'echo "\`git push origin main\`"'
+run_case allow 'echo "$(echo git push origin main)"'
+run_case allow 'echo "$(git log -1)" "$((1 + 2))"'
+# 現在ブランチの名前を出力する置換は、HEAD と同じに扱う。
+run_case deny  'git push -u origin "$(git branch --show-current)"'     "$REPO_MAIN"
+run_case deny  'git push origin $(git rev-parse --abbrev-ref HEAD)'    "$REPO_DEV"
+run_case deny  'git push origin `git symbolic-ref --short HEAD`'       "$REPO_MAIN"
+run_case deny  'git push origin "HEAD:refs/heads/$(git branch --show-current)"' "$REPO_MAIN"
+run_case deny  "git -C $WT push origin \"\$(git branch --show-current)\"" "$REPO_CO"
+run_case deny  'cd "$X" && git push origin "$(git branch --show-current)"' "$REPO_FEAT"
+run_case allow 'git push -u origin "$(git branch --show-current)"'     "$REPO_FEAT"
+run_case allow 'git push origin $(git rev-parse --abbrev-ref HEAD) 2>&1 | tail -2' "$REPO_FEAT"
+# 語の途中と、語の後ろにコマンド置換があっても、同じコマンドの引数として判定する。
+run_case deny  'git -C $(git rev-parse --show-toplevel) push origin main'
+LONG="$(printf '%5000s' '' | tr ' ' x)"
+run_case deny  "cat > f <<'EOF'
+$LONG
+a
+$LONG
+EOF
+git push origin main"
+run_case allow "cat > f <<'EOF'
+$LONG
+git push origin main
+$LONG
+EOF
+git push origin claude/1-x"
+run_case deny  "cat > f <<EOF
+$LONG \\
+EOF
+x \\\\\\
+\\
+EOF
+git push origin main
+EOF
+git push origin main"
+run_case allow "cat > f <<EOF
+$LONG \\
+EOF
+git push origin main
+EOF"
+run_case deny  'git push $(git remote) main'
+run_case deny  'git push `git remote` main'
+run_case deny  'timeout $(echo 60) git push origin main'
+run_case deny  'git push origin HEAD v1.0'                      "$REPO_MAIN"
+run_case allow 'git push origin HEAD v1.0'                      "$REPO_FEAT"
+# case のパターンの ) は、置換の終わりではない。
+run_case deny  'echo "$(case x in a) echo 1;; x) git push origin main;; esac)"'
+run_case deny  'x=$(case x in (a) echo 1;; x) echo ")";; esac); git push origin main'
+run_case allow 'x="$(case x in a) echo 1;; esac)"; echo "git push origin main"'
+# シェルが標準入力から読むヒアストリングとプロセス置換を判定する。
+run_case deny  'bash <<< "git push origin main"'
+run_case deny  'bash <(echo x; git push origin main)'
+run_case deny  $'bash < <(cat <<\'EOF\'\ngit push origin main\nEOF\n)'
+run_case deny  $'source <(cat <<\'EOF\'\ngit push origin main\nEOF\n)'
+run_case deny  $'bash <(cat <<\'EOF\'\ngit push origin main\nEOF\n)'
+run_case allow 'cat <<< "git push origin main"'
+# 引用しない区切り語の本文は、\$ と \` のエスケープが外れてからシェルへ渡る。
+run_case deny  $'bash <<EOF\necho "\\$(git push origin main)"\nEOF'
+run_case deny  $'bash <<EOF\necho \'$(git push origin main)\'\nEOF'
+run_case allow $'bash <<\'EOF\'\necho "\\$(git push origin main)"\nEOF'
+# 置換の中では、終端の語の直後の ) もヒアドキュメントを終える。
+run_case deny  $'x="$(cat <<EOF\nabc\nEOF)"\ngit push origin main'
+run_case allow $'x="$(cat <<EOF\ngit push origin main\nEOF)"\necho x'
+# シェルへ渡すヒアドキュメントの本文の引用符は、終端行の後に及ばない。
+run_case deny  $'bash <<\'EOF\'\necho don\'t\nEOF\ngit push origin main'
+
+# --- 23. リダイレクト ---
+run_case deny  '2>/dev/null git push origin main'
+run_case deny  '>/tmp/log git push origin main'
+run_case deny  '> /tmp/log 2>&1 git push origin main'
+run_case deny  '</dev/null git push origin main'
+run_case deny  'git push 2>&1 origin main'
+run_case deny  'git push >&2 origin main'
+run_case deny  'git push &>/tmp/log origin main'
+run_case deny  'git push &>> /tmp/log origin main'
+run_case deny  'git push >| /tmp/log origin main'
+run_case deny  'git push {fd}>/tmp/log origin main'
+run_case deny  'git 2>/dev/null push origin main'
+run_case deny  'git push origin main>/dev/null'
+run_case deny  'git push origin main 2>&1 | tail -3'
+run_case deny  'git push origin main 2>&-'
+run_case deny  'echo x >&2; git push origin main'
+run_case deny  'echo x >&2 && git push origin main &'
+run_case deny  'sleep 1 & git push origin main'
+run_case deny  'diff <(git push origin main) x'
+run_case deny  '(( 2 > 1 )) && git push origin main'
+run_case deny  'git push --force 2>&1 origin claude/1-x'
+run_case allow 'git push origin claude/1-x > main'
+run_case allow 'git push origin claude/1-x >main 2>&1'
+run_case allow 'git push origin claude/1-x 2>&1 | tee main'
+run_case allow 'git push 2>&1 origin claude/1-x'                "$REPO_MAIN"
+run_case deny  'git push 2>&1 origin'                           "$REPO_MAIN"
+run_case allow 'git push 2>&1 | tail -3'                        "$REPO_FEAT"
+run_case allow 'echo "git > push" origin main'
+
+# --- 24. $'...' と ${...} ---
+run_case deny  $'git commit -m $\'fix: don\\\'t crash\' && git push' "$REPO_MAIN"
+run_case deny  $'git commit -m $\'it\\\'s\' && git push origin HEAD:main'
+run_case deny  $'gh pr create -t $\'don\\\'t\' -b x && gh pr merge 5'
+run_case deny  $'bash -c $\'git push origin HEAD:main\''
+run_case deny  $'bash -c $\'git status\\ngit push origin main\''
+run_case deny  $'git push origin HEAD:$\'main\''
+run_case deny  'git push origin $"main"'
+run_case deny  $'echo $\'a\\\\\'; git push origin main'
+run_case allow $'git commit -m $\'a\\\'; git push origin main\''
+run_case deny  $'bash -c $\'git status;\\tgit push origin main\''
+run_case allow $'git push origin $\'ma\\in\''
+run_case deny  $'echo `echo it\\\'s; git push origin main`'
+run_case deny  $'echo `echo \\"; git push origin main #\\"`'
+run_case deny  $'echo `echo \\# x; git push origin main`'
+run_case allow $'echo `echo a\\; git push origin main`'
+run_case allow $'echo `echo a\\| git push origin main`'
+run_case deny  $'echo `echo \\`git push origin main\\``'
+run_case allow $'echo `echo \\\\`git push origin main\\\\``'
+run_case deny  $'cat <<EOF\n`echo \\"; git push origin main #\\"`\nEOF'
+run_case allow $'cat <<EOF\n`echo a\\; git push origin main`\nEOF'
+run_case deny  $'cat <<EOF\ncost $5 $\n$(git push origin main)\nEOF'
+run_case deny  $'cat <<$\'E\'\nx\nE\ngit push origin main'
+run_case deny  $'cat <<$"E"\nx\nE\ngit push origin main'
+run_case deny  'echo $${a; git push origin main; echo }'
+run_case allow 'echo "$$(git push origin main)"'
+run_case deny  'echo "$$"; git push origin main'
+run_case deny  $'echo "${v:-${w:-it\'s}}"; git push origin main'
+run_case deny  $'echo "${v#${w:-it\'s}}"; git push origin main'
+run_case allow $'git commit -m $\'fix: don\\\'t\' && git push -u origin claude/1-x'
+run_case deny  $'echo "$\'"; git push origin main; echo "\'"'
+run_case deny  'v=${v%% #*}; git push origin main'
+run_case deny  'echo ${v/ #/} && git push origin main'
+run_case deny  "(cd $REPO_CO && n=\${v%)} && git push)"         "$WT"
+run_case deny  'echo ${v//(/[}; git push origin main'
+run_case deny  $'echo "${v//\'"\'/}"; git push origin main'
+run_case deny  $'echo "${v:-it\'s}"; git push origin main'
+run_case deny  'echo "${v:-"a b"}"; git push origin main'
+run_case deny  'echo ${v:-${w:-"}"}}; git push origin main'
+run_case deny  'echo ${v:-`git push origin main`}'
+run_case deny  $'echo "${v%\'}\'*}"; git push origin main'
+run_case deny  'echo ${#v} $# ${v#x}; git push origin main'
+run_case deny  $'awk \'{print "${"}\'; git push origin main'
+run_case deny  'git push origin ${x:-a b}:main'
+run_case allow 'echo ${v:-; git push origin main}'
+run_case allow $'echo "${v//\'"\'/}"; echo "git push origin main"'
+run_case allow $'x="${v//\'"\'/\\\\\\"}"; git commit -m "git push origin main"; git push -u origin claude/1-x'
+
+# --- 25. 宛先の * と入れ子のブレース展開 ---
+run_case deny  "git push origin 'refs/heads/m*:refs/heads/m*'"
+run_case deny  "git push origin 'refs/heads/dev*'"
+run_case deny  'git push origin HEAD:{a,{main,b}}'
+run_case deny  'git push origin HEAD:{m,x}ai{n,y}'
+run_case allow "git push origin 'refs/heads/claude/1-*:refs/heads/claude/1-*'"
+run_case allow "git push origin 'refs/heads/main*:refs/heads/claude/1-*'"
+run_case allow 'git push origin claude/{1,2}-{x,y}'
+run_case deny  'git push origin HEAD:{x,m}{b,a}{y,in}'
+
+# --- 26. 長いコマンド ---
+# 行数と文字数に比例する時間で終わる(遅い実行環境でも、実際の時間の数倍の余裕がある)。
+long=$(for ((k = 0; k < 4000; k++)); do echo "line $k: push"; done)
+SECONDS=0
+run_case deny  "cat > /tmp/x <<'EOF'"$'\n'"$long"$'\nEOF\ngit push origin main'
+run_case deny  "python3 -c '${long:0:20000}'; git push origin main"
+run_case deny  "${long:0:20000}"$'\ngit push origin main'
+wide=$(printf '%3000s' '' | tr ' ' x)
+run_case deny  "cat > /tmp/x <<EOF"$'\n'"$wide"$'\n'"$long"$'\nEOF\ngit push origin main'
+[ "$SECONDS" -lt 30 ] && record 1 "長いコマンド 4 件が 30 秒未満" || record 0 "長いコマンド 4 件に ${SECONDS} 秒"
+# 行の終わりと終端行が、分けて読む長さ(2048)の境目の前後にあるとき。
+for k in 2045 2046 2047 2048 2049; do
+  pad=$(printf "%${k}s" '' | tr ' ' x)
+  run_case deny  "cat <<'EOF'"$'\n'"$pad"$'\nEOF\ngit push origin main'
+  run_case allow "cat <<'EOF'"$'\n'"$pad"$'\ngit push origin main\nEOF'
+done
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

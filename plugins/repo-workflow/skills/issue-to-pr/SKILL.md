@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Issue 番号を受け取り、着手条件を確認したうえで、実装・テスト・独立レビューを行い、base が develop の Draft PR を作成し、repo-workflow:pr-handoff で develop へのマージまで進める。「Issue #N を実装して」「#N に着手して」「ai:ready の Issue を PR にして」と言われた時に使用する。
+description: 'Issue 番号を受け取り、着手条件を確認したうえで、実装・テスト・独立レビューを行い、base が develop の Draft PR を作成し、repo-workflow:pr-handoff で develop へのマージまで進める。「Issue #N を実装して」「#N に着手して」「ai:ready の Issue を PR にして」と言われた時に使用する。'
 argument-hint: "<issue番号>"
 ---
 
@@ -48,8 +48,11 @@ Issue と既存のブランチ・PR を、上の「GitHub の操作の手段」�
 | `claude/<n>-*` のブランチがない | `git ls-remote --heads origin 'claude/<n>-*'` の出力に、名前（2 列目）が `refs/heads/claude/<n>-` で始まる行がない（`ls-remote` のパターンは名前の末尾でも一致するため、出力が空かどうかでは判断しない）。コマンドが失敗したときは満たさないものとする |
 | この Issue を対象にした Open / Draft の PR がない | 表の下の「Open の PR」のコマンドの結果が `[]`。`head.ref` が `claude/<n>-` で始まるもの、または `body` に `#<n>` が単独のトークンとして含まれるもの（`#<n>0` や `#1<n>` は別の番号なので除く）を数える |
 | この Issue を対象にした `develop` にマージ済みの PR がない | 表の下の「マージ済みの PR」のコマンドの結果が `[]`。`head.ref` が `claude/<n>-` で始まるもの、または本文にクローズキーワード（大文字小文字を区別しない `close`、`closes`、`closed`、`fix`、`fixes`、`fixed`、`resolve`、`resolves`、`resolved` の後に、あれば `:`、続けて空白と `#<n>`）を含むもの（`pickup.sh` の `merged_links` と同じ規則）を数える。`develop` にマージ済みで `main` に未到達の Issue は、Open で `ai:ready` も残るため、これで除く |
+| 親 Issue（Sub-issues を持つ）ではない | 表の下の「Sub-issues」のコマンドの結果が `[]` |
+| 依存（blocked by）がすべて完了している | 表の下の「完了を確かめる依存」のコマンドの結果が `[]`（すべて Closed、または依存がない）。`[]` でないときは、出力のすべての Issue が `develop` にマージ済みの PR を持つときだけ満たす。これは、その番号を `<n>` に入れた「マージ済みの PR」のコマンドの結果が番号を 1 つ以上含むことで確かめる。`repo` が別のリポジトリの Issue は、Closed のときだけ完了とするため、出力に 1 件でもあれば満たさない |
+| `develop` の CI が失敗していない（`repository-workflow.md` 5 章） | 表の下の「`develop` の CI」のコマンドと判定。例外は、その失敗を直す修正 PR か revert PR を、人間が監督する対話のセッションで作るときだけである。`repo-workflow:issue-launch` の子のセッションと、別の仕組みが人間の操作なしに起動したセッションに例外はない |
 
-コマンド（`repo-workflow:issue-launch` の 1 章と同じ。`gh` の `--jq` ではなく `jq` に渡す。`gh` か `jq` が失敗したときは満たさないものとする）:
+コマンド（REST の呼び出しと判定の規則は `repo-workflow:issue-launch` の 1 章と同じ。`gh` の `--jq` ではなく `jq` に渡す。`gh` か `jq` が失敗したときは、「`develop` の CI」に書いた `HTTP 404` を除き、満たさないものとする）:
 
 最後に `ai:ready` を付けた人:
 
@@ -72,10 +75,36 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
   | jq -s --arg n <n> '[add // [] | .[] | select(.merged_at != null) | select(((.head.ref // "") | startswith("claude/\($n)-")) or ([(.body // "") | scan("(?i)\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \\t]+#([0-9]+)\\b") | .[0]] | index($n) != null)) | .number]'
 ```
 
+Sub-issues:
+
+```
+gh api "repos/{owner}/{repo}/issues/<n>/sub_issues" | jq -c '[.[] | .number]'
+```
+
+完了を確かめる依存（Closed でない「blocked by」の Issue）:
+
+```
+gh api --paginate "repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by?per_page=100" \
+  | jq -cs 'if length == 0 then error("応答がない") else add end
+      | [.[] | select(.state != "closed") | {number, repo: (.repository_url | sub("^.*/repos/"; ""))}]'
+```
+
+`develop` の CI:
+
+```
+git fetch origin +refs/heads/develop:refs/remotes/origin/develop \
+  && D=$(git rev-parse --verify 'refs/remotes/origin/develop^{commit}') \
+  && gh api "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=develop&head_sha=${D}&per_page=1"
+```
+
+- 終了コードが 0 のときは、出力を `jq '.workflow_runs[0] // empty | {status, conclusion, html_url}'` に渡す。`conclusion` が `failure` または `timed_out` なら満たさない。ほかの値、実行中、実行がない（`workflow_runs` が空。通常の状態）は満たす。
+- `gh api` が `HTTP 404` で失敗したとき（`ci.yml` がない）は、実行がないものとして扱い、満たす。
+- ほかの失敗（`git` の失敗、403、5xx、応答を読めない）は満たさない。
+
 1つでも満たさない場合は、ブランチを作らず、ファイルも変更せずに停止する。報告に次を含める。
 
-- 満たさなかった条件と、その根拠（ラベル名、既存ブランチ名、PR 番号など）
-- 必要な対応（例: write 以上の権限を持つ人が `ai:ready` を付ける、または Claude が `repository-workflow.md` 1.1 の条件を確認して付ける。write 以上の権限を持つ人が Issue を作り直す。既存 PR を引き継ぐか確認する）
+- 満たさなかった条件と、その根拠（ラベル名、既存ブランチ名、PR 番号、Sub-issues か依存の Issue の番号、失敗した CI の実行の URL など）
+- 必要な対応（例: write 以上の権限を持つ人が `ai:ready` を付ける、または Claude が `repository-workflow.md` 1.1 の条件を確認して付ける。write 以上の権限を持つ人が Issue を作り直す。既存 PR を引き継ぐか確認する。親 Issue の代わりに Sub-issue を指定する。依存の Issue の完了を待つ。`develop` の CI の失敗を、人間が監督する対話のセッションの修正 PR か revert PR で直す）
 
 `repo-workflow:issue-launch` の子のセッション（親セッションが固定の指示で起動したもの）と、リポジトリの規則が認める別の仕組み（ワーカープールによるスケジュールタスクの API 起動など）が人間の操作なしに起動したセッションも、この 1 節と次の 2 節を自分で行い、本書と `repo-workflow:pr-handoff` の手順を変えずに使う。親や起動した仕組みの確認を着手条件の確認の代わりにしない。ロック `claude/active-work` は使わない。
 

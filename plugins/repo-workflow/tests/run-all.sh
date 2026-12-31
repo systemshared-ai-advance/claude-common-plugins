@@ -5,7 +5,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 failed=()
-for t in test-merge-pr.sh test-pickup.sh test-pre-push-guard.sh test-mcp-branch-guard.sh; do
+for t in test-merge-pr.sh test-pickup.sh test-pre-push-guard.sh test-mcp-branch-guard.sh test-skill-frontmatter.sh; do
   echo "=== ${t}"
   if bash "${here}/${t}"; then
     echo "=== ${t}: PASS"

@@ -91,7 +91,7 @@ Closes #15（#24: 行ったこと）
    - `result=stop` の `reason` が `head-moved`、`develop-moved`、`main-moved`、`base-moved`、`evidence-missing` のどれか: 手順 1 からやり直す（一覧と証跡の行を作り直す。1 回まで。2 回目は下の「ほかの」と同じく扱う）。
    - `result=stop` で `reason=check-pending`: 60 秒待ち、この手順の冒頭と同じく含まれる PR の本文から Issue 番号を集め直して PR 本文の「含まれる Issue」と比べる。違えば、マージせずに手順 1 からやり直す（「手順 1 からやり直す」の 1 回に数える）。同じなら同じコマンドをやり直す。30 分たっても `check-pending` なら、下の「ほかの」と同じく扱う。
    - ほかの `result=stop` と `result=unknown`: マージしない。出力の行を PR にコメントし、人間に報告する。人間がマージする。止まった後に、ほかの手段でマージしない。次のものは、Claude がマージしない変更である。
-     - `self-protected path=<path>`、`gated-path path=<path>`: 自己保護のパス（`merge-pr.sh` の `RE_SELF_PROTECTED`。ルートだけ: `.claude`、`.github`、`scripts` とその下のすべて、`REVIEW.md`、`.mcp.json`、`.gitmodules`、`CODEOWNERS`、`docs/CODEOWNERS`。どの階層も: `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`。大文字と小文字を区別しない）と `gated_paths` に当たる変更。フェーズを変える PR（beta -> bugfix、bugfix -> production など。`phase` は `.claude/` の下の設定にある）もここで止まる。人間が成果物を確かめた後にマージする。
+     - `self-protected path=<path>`、`gated-path path=<path>`: 自己保護のパス（`merge-pr.sh` の `RE_SELF_PROTECTED`。ルートだけ: `.github`、`scripts` とその下のすべて、`REVIEW.md`、`.gitmodules`、`CODEOWNERS`、`docs/CODEOWNERS`。どの階層も: `.claude` とその下のすべて、`.mcp.json`、`CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`。大文字と小文字を区別しない）と `gated_paths` に当たる変更。フェーズを変える PR（beta -> bugfix、bugfix -> production など。`phase` は `.claude/` の下の設定にある）もここで止まる。人間が成果物を確かめた後にマージする。
      - `phase-not-allowed phase=<p>`: bugfix 以降である。
      - `first-main-pr`: base が `main` の PR が 1 件もマージされていない。
      - `label-gate-blocked`、`label-ai-blocked`、`label-needs-human`（`on=` は main の PR、含まれる PR、その Issue）。
