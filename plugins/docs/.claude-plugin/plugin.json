@@ -1,7 +1,7 @@
 {
   "name": "docs",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "displayName": "Documentation",
-  "description": "Technical documentation, Japanese technical writing, Markdown and Office document workflows",
+  "description": "Technical writing and documentation workflows: Japanese tech writing, Markdown conventions, HTML design docs generated from YAML sources (docsys), HTML handouts, Office document tooling, HTML slides, hand-written SVG diagrams (UML, package plans)",
   "author": { "name": "Mori" }
 }

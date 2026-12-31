@@ -8,7 +8,7 @@ description: 設計書（要件、決定記録、セキュリティ、未決事�
 設計書の正本は `<name>.doc.yaml` である。
 HTML は docsys が生成し、手で書かない。
 
-docsys の仕様（YAML のサブセット、スキーマ、ブロック、ID と参照、図の取り込み）は `${CLAUDE_PLUGIN_ROOT}/docsys/README.md` にある。書き始める前に読む。
+docsys の仕様（YAML のサブセット、スキーマ、ブロック、ID と参照、図の取り込み）は `${CLAUDE_PLUGIN_ROOT}/docsys/README.md` にある。書き始める前に読む。リポジトリに docsys の写し（`.claude/vendor/docsys/`）があるときは、写しの `README.md` を読む。
 
 ## 方針
 
@@ -63,21 +63,29 @@ docsys の仕様（YAML のサブセット、スキーマ、ブロック、ID �
        caption: 処理の流れ
    ```
 
-4. HTML を生成する。`<root>` は設計書を置くディレクトリで、その下の `*.doc.yaml` をすべて生成する。
+4. HTML を生成する。`<root>` の下の `*.doc.yaml` をすべて生成する。
 
    ```
-   python -X utf8 -I -B "${CLAUDE_PLUGIN_ROOT}/docsys/docgen.py" build <root>
+   python -X utf8 -I -B "<docsys>/docgen.py" build <root>
    ```
 
-   - 終了コードが 1 のときは何も書かれていない。エラーの行番号の箇所を `.doc.yaml` で直し、もう一度実行する。
+   | リポジトリ | `<docsys>` | `<root>` |
+   | --- | --- | --- |
+   | `.claude/vendor/docsys/docgen.py` がある | `.claude/vendor/docsys` | リポジトリの検査と同じ値（リポジトリのルート `.`） |
+   | ない | `${CLAUDE_PLUGIN_ROOT}/docsys` | 設計書を置くディレクトリ |
+
+   - 写しがあるリポジトリで別の版や別の `<root>` を使うと、リポジトリの検査が NG になることがある。生成済みマーカーに docsys の版が入り、`[[ID]]` は `<root>` の全体で解決するためである。
+   - `python` は 3.12 以上を指す。`python` がないか 3.12 より古い環境では、3.12 以上の `python3` などを使う。
+   - 終了コードが 1 のときは、エラーの行番号の箇所を `.doc.yaml` で直し、もう一度実行する。検証のエラーのときは何も書かれていない。書き込みのエラー（権限、空き容量など）のときは、一部の HTML だけが新しくなっていることがある。
    - 出力先に手書きの HTML があると止まる。正本で置き換えてよいと確かめたときだけ `build --replace-handwritten` を使う。
 
 5. 生成した HTML が正本と一致することを確かめる。
 
    ```
-   python -X utf8 -I -B "${CLAUDE_PLUGIN_ROOT}/docsys/docgen.py" check <root>
+   python -X utf8 -I -B "<docsys>/docgen.py" check <root>
    ```
 
+   - `<docsys>` と `<root>` は手順 4 と同じにする。
    - 終了コード 0 で完了とする。
    - `.doc.yaml` と生成した HTML を両方コミットする。生成済み HTML は LF で置く（git では `eol=lf`）。
 

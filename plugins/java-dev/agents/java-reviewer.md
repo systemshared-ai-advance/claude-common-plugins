@@ -29,7 +29,7 @@ Security (`java-dev:java-security`):
 - Passwords hashed with bcrypt/Argon2, never MD5/SHA1; no plaintext secrets logged
 
 Testing (`java-dev:java-testing`):
-- New/changed behavior has JUnit 5 tests (unit, and MockMvc/`@SpringBootTest` where the layer warrants it)
+- New/changed behavior has JUnit Jupiter tests (unit, and MockMvc/`@SpringBootTest` where the layer warrants it)
 - Tests follow Arrange-Act-Assert, use AssertJ assertions, and avoid partial mocks
 - No flaky patterns: hidden sleeps, real network/database calls without Testcontainers
 

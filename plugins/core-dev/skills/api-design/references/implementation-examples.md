@@ -9,7 +9,7 @@ import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 
 const createUserSchema = z.object({
-  email: z.string().email(),
+  email: z.email(),
   name: z.string().min(1).max(100),
 });
 
@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
 
 ```python
 from rest_framework import serializers, viewsets, status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 class CreateUserSerializer(serializers.Serializer):

@@ -74,11 +74,11 @@ description: 設計書以外の人が読むHTML資料（講義資料・配布資
    - 講義資料では `<body class="lecture">` とする。印刷時に2章目以降の章（`section.level2`）の前で自動的に改ページする。画面の表示は変わらない。講義資料以外ではこのクラスを付けない（改ページは目次の後と、2つ目以降の `section.level1` の前だけになる）。
    - それ以外の位置で改ページしたい場合は `<div class="page-break"></div>` を置く。この要素は画面では何も表示しない。
    - 画像は `<figure><img src="…" alt="…"><figcaption>図N　…</figcaption></figure>` で書く。印刷時は画像の高さを最大230mmに縮め、画像と図題を同じページに置く。インラインSVG（`role="img"`）と、Mermaid使用時のMermaidの図にも同じ上限がかかる。
-   - 表・コールアウト・図は途中で改ページしない。表は行単位で分かれ、各ページにヘッダ行が付く。
+   - コールアウトと図は途中で改ページしない。表は行の途中では改ページせず、行と行の間で分かれ、各ページにヘッダ行が付く。
    - 残りのページに収まらない図・表の行・コードブロックは、まとめて次のページに送られる。そのため直前の短い段落の後に余白が残ることがあるが、これは想定どおりの動作である。
    - `<pre>` は印刷時に折り返す。横スクロールで隠れる部分はない。
    - 外部リンク（`http` で始まる `href`）は、印刷時にリンク文字列の後ろにURLを括弧書きで出す。出典一覧のようにリンク文字列がURLそのものの場合は、URLが二重に出ないよう `<a>` に `class="plain-url"` を付ける。
-   - ページ番号は未対応（Chrome はCSSのページマージン領域に対応していない）。
+   - ページ番号は付かない（`style.css` の `@page` にページ番号を出す規則がない）。
    - 保存時の推奨設定は、用紙サイズA4、「ヘッダーとフッター」オフ。
 
 ## 手順B: 作図（既定＝SVG直書き）
@@ -142,20 +142,24 @@ description: 設計書以外の人が読むHTML資料（講義資料・配布資
 
 ## 手順C: 検証
 
-公開・共有前に、`python "<skill-dir>/scripts/pack_doc.py" 資料.html` を実行する。`<link>`・`<script src>` のインライン化と画像のdata URI化を行い、`資料.packed.html` を同じフォルダに書き出す（`-o PATH` で出力先を変更。入力は書き換えない）。`--lint-only` は書き出さずに検査だけを行う。`--allow` は繰り返し指定できる。終了コードは 0=エラーなし、1=エラーあり（何も書き出さない）、2=使い方の誤り（入出力の読み書きの失敗も2で、ERROR 行が出る）。共有・納品するのは `.packed.html` だけである。
+公開・共有前に、`python "<skill-dir>/scripts/pack_doc.py" 資料.html` を実行する。`<link>`・`<script src>` のインライン化と画像のdata URI化を行い、`資料.packed.html` を同じフォルダに書き出す（`-o PATH` で出力先を変更。入力は書き換えない）。`--lint-only` は書き出さずに検査だけを行う。`--allow` は繰り返し指定できる。終了コードは 0=エラーなし、1=エラーあり（何も書き出さない）、2=使い方の誤り（原稿の読み込みと出力の書き込みの失敗も2）。2の内容はコードなしで標準エラーに出る。共有・納品するのは `.packed.html` だけである。
 
-1. `pack_doc.py` を実行し、エラー0件であること（警告は内容を確認する）。読者が実際に受け取る別ファイル（例: 講義資料docx）への言及は `--allow 名前` で許可する。
+1. `pack_doc.py` を実行し、エラー0件であること（警告は内容を確認する）。読者が実際に受け取る別の `.md` ファイルへの言及は `--allow 名前` で許可する（検査するのは `.md` の名前だけで、docxなどへの言及はエラーにならない）。
 
-   pack_doc.py が検査する内容。
-   - `<nav id="TOC">` があり、目次の `href="#x"` ごとに `<section id="x">` があること。
-   - ローカルの `<link>` は `style.css` / `interactive.css` のみ、ローカルの `<script src>` は `interactive.js` のみ許可し、それ以外はエラーになる。`style.css` の `<link>` は必須。
-   - `interactive.css` と `<script src="interactive.js">` は両方そろえて使い、`interactive.css` は `style.css` より後に置く。
-   - 属性値が `http`・`https`・`//` で始まる参照（`srcset` を含む）、`@import`、`#` と `data:` 以外の `url(` はエラーになる。許可は `https://cdn.jsdelivr.net/npm/mermaid@11/` のMermaid import と、手順Dのみ `fonts.googleapis.com` の `<link>` 1本。外部への `<a href>` は警告になる。
-   - `<script>` の本数は、手順Aで2本以下、手順Dでちょうど2本（Mermaid使用時は3本）。`<script src="interactive.js">` の有無で手順Dと判定する。
-   - 埋め込み後のすべての `<img src>` が `data:` URIであること。画像ファイルが見つからない場合もここで報告される。
-   - 本文または `href` に `.md` への言及がないこと（`--allow 名前` は末尾一致・大文字小文字無視）。
-   - 開始タグと終了タグの対応。`id` の重複、`href="#"`、実在しない `#id`（複数 `id` を持つ `aria-controls` / `aria-labelledby` を含む）、姉妹リンク `別紙.html#id` の姉妹ファイル側の `id`、2つの `<fieldset>` にまたがるラジオの `name` の共有、`[data-tabs]` ごとの `data-default` パネルがちょうど1つであること。`<fieldset>` の外のラジオは警告になる。
-   - 出力の `<style>` はちょうど1つで、空の `<style data-tokens>` は除かれる。
+   検査の結果は `ERROR line <行>  <内容>  <コード>`（警告は `WARN`）の形で標準出力に出る。コードの意味は次の表のとおりで、手順Cの項目番号とは対応しない。
+
+   | コード | pack_doc.py が検査する内容 |
+   |--------|----------------------------|
+   | `C-1` | `interactive.css` と `<script src="interactive.js">` を両方そろえて使うこと。`interactive.css` を `style.css` より後に置くこと。書き出しの段階のエラー（下の説明）もこのコードで出る |
+   | `C-2` | `<nav id="TOC">` があり、目次の `href="#x"` ごとに `<section id="x">` があること |
+   | `C-3` | 手順Aの文書の外部参照とスクリプト。属性値が `http:`・`https:`・`//` で始まる参照（`srcset` と `xmlns` を含む）、`style.css` / `interactive.css` 以外のローカルの `<link>`、`interactive.js` 以外のローカルの `<script src>`、`@import`、`#` と `data:` 以外の `url(`、`https://cdn.jsdelivr.net/npm/mermaid@11/` 以外のモジュールの import、3本以上の `<script>` はエラーになる。外部への `<a href>` は警告になる |
+   | `C-10` | 手順Dの文書（`<script src="interactive.js">` の有無で判定する）の外部参照とスクリプト。内容は `C-3` と同じで、違いは2つ。`<script>` はちょうど2本（`type="module"` のスクリプトがあるときは3本）。`fonts.googleapis.com` の `<link>` を1本まで許可する |
+   | `C-4` | 画像の埋め込み後、すべての `<img src>` が `data:` URIであること。画像ファイルが見つからない場合もここで報告される。埋め込むのは、二重引用符で囲んだ `src` の png・jpg・jpeg・gif・svg である |
+   | `C-5` | 本文または `href` に `.md` のファイル名への言及がないこと（`--allow 名前` は末尾一致・大文字小文字無視） |
+   | `C-11` | 開始タグと終了タグの対応 |
+   | `C-12` | `id` の重複、`href="#"`、実在しない `#id`（複数 `id` を持つ `aria-controls` / `aria-labelledby` を含む）、姉妹リンク `別紙.html#id` の姉妹ファイル側の `id`、2つの `<fieldset>` にまたがるラジオの `name` の共有、`[data-tabs]` ごとの `data-default` パネルがちょうど1つであること。`<fieldset>` の外のラジオは警告になる |
+
+   書き出しの段階のエラーは、上の検査がエラー0件のときだけ調べ、行番号なしで `C-1` として出る。`--lint-only` では調べない。対象は、`style.css` の `<link>` がない、`<script src>` が残る、`fonts.googleapis.com` の1本以外の `<link>` が残る、出力の `<style>` がちょうど1つでない（空の `<style data-tokens>` は除かれる）、`references/` の CSS と JS を読めない、の5つである。
 2. 本文中で元のMarkdownファイル（`*.md`）やその置き場所（フォルダ名・リポジトリパス）に言及していないこと。生成されたHTMLは単独で（元mdと切り離して）配布されうるため、「〜.mdを参照」「このフォルダの〜」のような分割前提の表現は使わず、該当箇所へのページ内リンク（`<a href="#id">`）または「本資料の「〜」」の言い回しに置き換える。複数mdを1つのHTMLに統合した場合は、章をまたぐ相互参照もすべてページ内アンカーに変換する。
 3. ブラウザで実際に開き、以下を目視確認する。
    - フルHD（1920×1080）で目次が左に固定表示され、本文が読みやすい幅に収まっていること。
@@ -181,7 +185,7 @@ description: 設計書以外の人が読むHTML資料（講義資料・配布資
 - pandocを使用しない（Claudeが直接HTMLを記述する）。
 - JavaScriptは次のものだけとし、それ以外は追加しない: 目次開閉のインラインスクリプト（手順A-3の数行）、Mermaidを明示的に指示された場合のCDNスクリプト1本（手順B-2）、手順Dのインタラクションスクリプト1本（`references/interactive.js` のインライン化）。出力の `<script>` は手順Dで2本（Mermaid明示指示時のみ3本）。ライブラリの読み込みは使わない。
 - 外部CSS・外部フォント・外部画像を参照しない（`@import` および外部 `url()` を含む）。手順Dで採用デザインが表示書体を要求する場合に限り、`fonts.googleapis.com` への `<link>` 1本を例外として許可し、`--iv-font-figure` で数値表示（KPIの数値・帯番号・timelineの番号）にのみ使用する。本文とSVG図版のラベルには使わない。
-- `<link rel="stylesheet">` と `src` 付き `<script>` を書いてよいのは、原稿の `style.css` / `interactive.css` / `interactive.js` に限る。`pack_doc.py` がこれらを除去してインライン化し、`.packed.html` には `<link>`（手順Dの `fonts.googleapis.com` を除く）と `src` 付き `<script>`（Mermaid CDNを除く）を残さない。
+- `<link rel="stylesheet">` と `src` 付き `<script>` を書いてよいのは、原稿の `style.css` / `interactive.css` / `interactive.js` に限る。`pack_doc.py` がこれらを除去してインライン化し、`.packed.html` には `<link>`（手順Dの `fonts.googleapis.com` を除く）と `src` 付き `<script>` を残さない（Mermaidは、インラインの `<script type="module">` の中の `import` で読み込む）。
 - ホバーでしか読めない情報を作らない。印刷したときに隠れたままになる内容を残さない。
 - ダークモード対応を追加しない（共有・印刷を前提としたライトモード固定のデザイン）。
 

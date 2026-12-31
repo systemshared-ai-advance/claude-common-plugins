@@ -19,7 +19,7 @@ Read the relevant skill(s) before judging; do not rely on memory of the rules.
 
 ## `.doc.yaml` targets
 
-- Run the `check` command from step 5 of `docs:html-design-doc` on the `<root>` the documents are built from (the directory the caller names; if none is named, pick the directory that holds all the design docs and state which one you used), because `[[<name>#ID]]` references resolve across that root. `check` writes nothing. Report each error as HIGH with its `file:line`. If the generated HTML is only stale, report that `build` must be rerun.
+- Run the `check` command from step 5 of `docs:html-design-doc` on the `<root>` the documents are built from (the directory the caller names; if none is named, use the `<root>` that step 4 gives: the repository root when the repository has `.claude/vendor/docsys/docgen.py`, otherwise the directory that holds all the design docs; state which one you used), because `[[<name>#ID]]` references resolve across that root. `check` writes nothing. Report each error as HIGH with its `file:line`. If the generated HTML is only stale, report that `build` must be rerun.
 - Review the `.doc.yaml` file, not the generated `.html`. Cite lines of the `.doc.yaml`.
 - Apply `docs:japanese-tech-writing` to each string (terminology, banned filler, nakaguro, dashes, rigor). Skip the one-sentence-per-line rule, `docs:markdown-conventions`, and `docs:cognitive-rhythm-writing`: they apply to prose, and a design doc has none.
 

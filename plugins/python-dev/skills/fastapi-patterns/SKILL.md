@@ -5,7 +5,7 @@ description: FastAPI and Pydantic patterns for the Python API stack covering the
 
 # FastAPI Patterns
 
-The Python version floor and the uv commands are in `python-conventions`. Endpoint naming, status codes, and pagination rules that do not depend on the framework are in `core-dev:api-design`. Versions checked for this skill: FastAPI 0.162.7, Pydantic 2.14, pydantic-settings 2.16.
+The Python version floor and the uv commands are in `python-conventions`. Endpoint naming, status codes, and pagination rules that do not depend on the framework are in `core-dev:api-design`. Versions checked for this skill: FastAPI 0.170.6, Pydantic 2.14, pydantic-settings 2.16.
 
 ## App Factory with Lifespan
 
@@ -52,7 +52,7 @@ def create_app() -> FastAPI:
 app = create_app()
 ```
 
-- Use `lifespan`, not `@app.on_event("startup")`. The FastAPI documentation lists startup and shutdown events as deprecated, and when `lifespan` is given, event handlers are not called.
+- Use `lifespan`, not `@app.on_event("startup")`. The FastAPI documentation lists startup and shutdown events as deprecated, and when `lifespan` is given, event handlers are not called. FastAPI 0.166.0 and later also have lifespan dependencies (`Depends(fn, scope="lifespan")`), which the FastAPI documentation recommends for startup and shutdown logic; a `lifespan` function passed to `FastAPI(...)` is still supported.
 - Code before `yield` runs before the app receives requests; code after `yield` runs after it has finished handling them.
 
 ## Dependencies
@@ -187,7 +187,7 @@ Follow the FastAPI documentation on concurrency:
 - The stack design uses SQLite by default (including for tests) and PostgreSQL as an option.
 - Build SQL with bound parameters (`cursor.execute("SELECT ... WHERE id = ?", (project_id,))` for `sqlite3`, `%s` for psycopg), never with f-strings or `+`.
 - Provide the connection or session through a dependency created from the lifespan's resources, so that tests can replace it.
-- PostgreSQL is installed but not started in a Claude Code cloud session. When the project uses it, start it with `service postgresql start` before tests (if the project defines them, the stack design puts this in the SessionStart hook and in the preparation line of `.claude/rules/stack.md`).
+- PostgreSQL is installed but not started in a Claude Code cloud session. When the project uses it, start it with `service postgresql start` before tests. In a repository made from the template, put the command in the fragment `.claude/ext/repo/session-start.sh`, which the SessionStart hook runs in cloud sessions, or in `pre_check_commands` of `.claude/ext/repo/repo-workflow.json`, which run before the checks (after editing the fragment, run `bash scripts/compose-config.sh` and commit the fragment together with the composed `.claude/repo-workflow.json`; the commands are read from the composed file on `main`, so they take effect once the change is on `main`) (a stack overlay has the same files in `.claude/ext/stack/`).
 
 ## Anti-Patterns to Avoid
 
@@ -205,4 +205,4 @@ Follow the FastAPI documentation on concurrency:
 
 ## Origin
 
-Written for this plugin without a prior Python rule set. Rules come from the template stack design and the technology stack research for the Python API stack (S2: FastAPI, SQLite by default and PostgreSQL as an option, `service postgresql start` in a cloud session) and from the FastAPI documentation (lifespan events, dependencies, settings and environment variables, response model, handling errors, concurrency and async / await) and the Pydantic documentation, checked on 2026-11-14 with FastAPI 0.162.7, Pydantic 2.14, and pydantic-settings 2.16. The section layout follows `web-dev:hono-patterns`.
+Written for this plugin without a prior Python rule set. Rules come from the template stack design and the technology stack research for the Python API stack (S2: FastAPI, SQLite by default and PostgreSQL as an option, `service postgresql start` in a cloud session) and from the FastAPI documentation (lifespan events, dependencies, settings and environment variables, response model, handling errors, concurrency and async / await) and the Pydantic documentation, checked on 2026-12-30 with FastAPI 0.170.6, Pydantic 2.14, and pydantic-settings 2.16. The section layout follows `web-dev:hono-patterns`.

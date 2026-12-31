@@ -78,7 +78,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 </nav>
 <main id="main">
 <h1>開発 VPS の共通セットアップの設計</h1>
-<p class="meta">版 0.2 ／ ステータス ドラフト ／ 日付 2026-12-23</p>
+<p class="meta">版 0.2 ／ ステータス ドラフト ／ 日付 2026-12-30</p>
 <section id="scope">
 <h2>1. 位置づけ</h2>
 <dl>
@@ -159,12 +159,16 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tbody>
 <tr><td><code>claude-vps</code></td><td>ホストと開発者の設定、状態の検査</td><td><code>/usr/local/sbin/claude-vps</code></td></tr>
 <tr><td>設定</td><td>ホストの設定値（秘密値を持たない）</td><td><code>/etc/claude-vps/config.env</code></td></tr>
-<tr><td>開発者の記録</td><td>大きさと状態（有効、停止）</td><td><code>/etc/claude-vps/users/&lt;名前&gt;</code></td></tr>
+<tr><td>開発者の記録</td><td>大きさと状態（<code>active</code> は有効、<code>disabled</code> は停止、<code>creating</code> は作成の途中）</td><td><code>/etc/claude-vps/users/&lt;名前&gt;</code></td></tr>
 <tr><td>開発者の公開鍵</td><td>SSH で入れる鍵（root だけが書ける）</td><td><code>/etc/claude-vps/authorized_keys/&lt;名前&gt;</code></td></tr>
+<tr><td>sshd の設定</td><td>鍵だけの認証、入れるグループ、転送の制限、開発者に渡す環境変数</td><td><code>/etc/ssh/sshd_config.d/10-claude-vps.conf</code></td></tr>
 <tr><td>nftables</td><td>内向きと、開発者の外向きの制限（自分のテーブルだけを使う）</td><td><code>/etc/claude-vps/nftables.nft</code>、<code>claude-vps-net.service</code></td></tr>
 <tr><td>squid</td><td>ホスト名の許可リストによる HTTPS のプロキシ</td><td><code>/etc/squid/squid.conf</code>、<code>/etc/claude-vps/allowed-domains.txt</code></td></tr>
+<tr><td>プロキシの環境変数</td><td>開発者の systemd のサービス（rootless Docker）に渡すプロキシの設定（<code>allowlist</code> のとき）</td><td><code>/etc/environment.d/60-claude-vps-proxy.conf</code></td></tr>
+<tr><td>名前解決の設定</td><td>systemd-resolved の代わりに使う DNS サーバーの一覧（<code>allowlist</code> のとき）</td><td><code>/etc/resolv.conf</code>（写しの元は <code>/etc/claude-vps/resolv.conf</code>）</td></tr>
 <tr><td>managed settings</td><td>全員に効く Claude Code の設定</td><td><code>/etc/claude-code/managed-settings.d/50-claude-vps.json</code></td></tr>
 <tr><td>systemd の slice</td><td>開発者ごとの CPU、メモリ、プロセス数の上限</td><td><code>/etc/systemd/system/user-&lt;UID&gt;.slice.d/</code></td></tr>
+<tr><td>元のファイルの控え</td><td>スクリプトが初めて変える前の内容（手で元に戻すときに使う）</td><td><code>/var/backups/claude-vps</code></td></tr>
 </tbody>
 </table>
 </section>
@@ -186,17 +190,17 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dl>
 <dt>状態</dt><dd>採用</dd>
 <dt>決定内容</dt><dd><ul><li><code>host</code> で OS を整え、<code>user-add</code> で開発者を足し、<code>check</code> で状態を確かめる</li></ul></dd>
-<dt>理由</dt><dd><ul><li>何度実行しても同じ状態になり、設定を変えたときも同じコマンドで反映できる</li><li>さくらの VPS のスタートアップスクリプトは作成と再インストールのときだけ動き、使うとパケットフィルターが無効になる（2019 年の告知）</li></ul></dd>
+<dt>理由</dt><dd><ul><li>何度実行しても同じ状態になり、設定を変えたときも同じコマンドで反映できる</li><li>さくらの VPS のスタートアップスクリプトは作成と再インストールのときだけ動き、使うポートによってパケットフィルターと併用できないことがある</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>Ansible などの構成管理の道具（この規模では、道具の準備と学習のほうが大きい）</li><li>スタートアップスクリプトで全部を行う方法</li></ul></dd>
-<dt>関連</dt><dd><ul><li><a href="./claude-vps-setup.html#host">claude-vps-setup#host</a></li></ul></dd>
+<dt>関連</dt><dd><ul><li><a href="./claude-vps-setup.html#host">claude-vps-setup#host</a></li><li><code>DOCKER_MODE</code> を <code>none</code> に変えても、入れた Docker は残り、<code>SWAP_GB</code> を変えても、使っているスワップの大きさは変わらない</li></ul></dd>
 </dl>
 </section>
 <section id="D-03">
 <h3>D-03 資源の上限は、利用者の slice に大きさ（S、M、L、XL）で掛ける</h3>
 <dl>
 <dt>状態</dt><dd>採用</dd>
-<dt>決定内容</dt><dd><ul><li>CPU、メモリ、プロセス数を systemd の slice で、ディスクを ext4 のクォータで制限する</li></ul></dd>
-<dt>理由</dt><dd><ul><li>メモリとディスクを使い切ると全員の処理が止まるため、合計が実際の量を超えないようにできる</li><li>rootless Docker のコンテナも、同じ slice の上限に入る</li></ul></dd>
+<dt>決定内容</dt><dd><ul><li>CPU、メモリ、スワップ、プロセス数を systemd の slice で、ディスクの容量とファイルの数を ext4 のクォータで制限する</li><li>cron と at は root と管理者だけに許す</li></ul></dd>
+<dt>理由</dt><dd><ul><li>メモリとディスクを使い切ると全員の処理が止まるため、合計が実際の量を超えないようにできる</li><li>rootless Docker のコンテナも、同じ slice の上限に入る</li><li>cron と at のジョブは、利用者の slice の外で動き、上限が掛からない</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>開発者ごとに VM を作る方法（16 GB では、VM ごとの OS の分だけ使える量が減る）</li></ul></dd>
 <dt>関連</dt><dd><ul><li>R-3</li></ul></dd>
 </dl>
@@ -205,7 +209,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <h3>D-04 Docker は rootless だけを使う</h3>
 <dl>
 <dt>状態</dt><dd>採用</dd>
-<dt>決定内容</dt><dd><ul><li>開発者ごとに rootless Docker を入れ、root で動く Docker のサービスは止める</li></ul></dd>
+<dt>決定内容</dt><dd><ul><li>開発者ごとに rootless Docker を入れ、root で動く Docker のサービスは止める</li><li><code>DOCKER_MODE=none</code> のときは、Docker を入れない</li></ul></dd>
 <dt>理由</dt><dd><ul><li><code>docker</code> のグループは root と同じ権限を持つ</li><li>root の Docker が公開したポートは、ファイアウォールの入力の規則を通らない</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>root の Docker を共有する方法</li><li>Podman（使っているリポジトリの手順が Docker を前提にしている）</li></ul></dd>
 <dt>関連</dt><dd><ul><li>R-3</li></ul></dd>
@@ -218,7 +222,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dt>決定内容</dt><dd><ul><li>開発者の UID からの直接の通信と DNS を nftables で拒否し、squid を通る 443 番だけを許す（systemd-resolved は止める）</li></ul></dd>
 <dt>理由</dt><dd><ul><li>Claude Code の設定を本人が変えても、VPS の側の制限は残る</li><li>GitHub や Claude の IP アドレスは変わるため、アドレスの一覧では保てない</li><li>公式の文書も、利用者ごとの nftables とプロキシの組を例に示している</li><li>systemd-resolved は、だれの問い合わせも自分の UID で外へ送るため、動かしたままでは DNS の拒否の抜け道になる</li><li>持ち主の分からない新しい接続も拒む（AF_SMC のように、カーネルが中で TCP を使うソケットは、UID の規則に当たらないため）</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>IP アドレスの一覧による制限</li><li>TLS を開けて中を見るプロキシ（全員の通信の中身を扱うことになる）</li></ul></dd>
-<dt>関連</dt><dd><ul><li><code>EGRESS_MODE=guard</code> は、社内のアドレスへの通信だけを止める弱い設定で、bypassPermissions と一緒には使えない</li></ul></dd>
+<dt>関連</dt><dd><ul><li><code>EGRESS_MODE=guard</code> は、社内のアドレスと、許すポート（TCP の 22・53・80・443、UDP の 53・443）のほかだけを止める弱い設定である</li><li><code>guard</code> では宛先のホスト名を限らないため、<code>check</code> が <code>WARN</code> を出す</li></ul></dd>
 </dl>
 </section>
 <section id="D-06">
@@ -226,7 +230,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <dl>
 <dt>状態</dt><dd>採用</dd>
 <dt>決定内容</dt><dd><ul><li><code>stable</code> のチャンネルを使い、本人による更新（<code>DISABLE_UPDATES</code>）を止め、最低の版を 2.1.352 にする</li></ul></dd>
-<dt>理由</dt><dd><ul><li>全員の版がそろい、更新は unattended-upgrades が行う</li><li>署名の鍵の指紋をスクリプトに書き、違えば止まる</li><li>2.1.352 は、権限の規則の抜けの修正を含む stable の版である</li></ul></dd>
+<dt>理由</dt><dd><ul><li>全員の版がそろい、更新は unattended-upgrades が行う</li><li>署名の鍵の指紋をスクリプトに書き、違えば止まる</li><li>2.1.352 は、2026-12-30 の時点で <code>stable</code> の最新の版である</li><li><code>/ship</code> を止める設定は、2.1.331 より前の版では効かない</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li>開発者ごとに入れて自動更新する方法（版がそろわない）</li></ul></dd>
 <dt>関連</dt><dd><ul><li>Bash のサンドボックスを必須にするときは、2.1.354 の修正が stable に届いてからにする</li></ul></dd>
 </dl>
@@ -235,7 +239,7 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <h3>D-07 managed settings には、弱められては困るものだけを置く</h3>
 <dl>
 <dt>状態</dt><dd>採用</dd>
-<dt>決定内容</dt><dd><ul><li>bypassPermissions の禁止、マージのツールの拒否、<code>/ship</code> の無効化、プロキシ、最低の版を置く</li></ul></dd>
+<dt>決定内容</dt><dd><ul><li>使い方の制限: bypassPermissions の禁止、マージのツールの拒否、<code>/ship</code> の無効化、本人による更新の禁止、最低の版（<code>CLAUDE_MIN_VERSION</code>）</li><li>ログインの制限: claude.ai のアカウントだけを許し、<code>CLAUDE_ORG_UUID</code> を書いたときはその組織だけに限る</li><li>通信: プロキシ（<code>allowlist</code> のとき）と、プラグインを HTTPS で取得する設定</li><li><code>SANDBOX_MODE=required</code> のとき: Bash のサンドボックスを必須にし、使えなければ起動させない</li><li><code>parentSettingsBehavior</code> を <code>merge</code> にし、Claude Desktop が渡す組織の制限も効くようにする</li></ul></dd>
 <dt>理由</dt><dd><ul><li>リポジトリの設定が読まれないセッションでも効く</li><li>本人とリポジトリの設定を、ほかの点では妨げない</li></ul></dd>
 <dt>却下した代替案</dt><dd><ul><li><code>allowManagedHooksOnly</code> と <code>allowManagedPermissionRulesOnly</code>（リポジトリのガードが止まる）</li><li>managed settings でのマーケットプレイスの指定（リポジトリごとの版の固定と食い違う）</li><li><code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC</code>（Remote Control が使えなくなる）</li></ul></dd>
 <dt>関連</dt><dd><ul><li>Claude Code の <code>/ship</code> と、GitHub MCP のマージのツール</li></ul></dd>
@@ -301,6 +305,10 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 </tbody>
 </table>
 <ul>
+<li>プロセス数の上限は、S が 2,048、M が 4,096、L が 8,192、XL が 16,384 である</li>
+<li>メモリが大きさの 90% を超えると処理を遅らせ、スワップは大きさの 25% までにする</li>
+<li>ファイルの数の上限は 1 GB あたり 50,000 個で、容量も数も 95% を超えた状態が続くと書けなくなる（猶予は既定の 7 日）</li>
+<li><code>user-add</code> は、Claude Code の初期値（コマンドのメモリは大きさの 75%、同時のサブエージェントは vCPU の 2 倍）を、本人の設定がないときだけ置く</li>
 <li><code>user-add</code> は、メモリとディスクの空きを超える割り当てを拒む（停止した開発者の分は数えず、OS が使う分のずれとして全体の 5% までは許す）</li>
 <li>CPU は合計がコア数を超えてよい（上限であり、予約ではない）</li>
 <li>大きさごとのセッションの数は文書の最低の要件からの目安で、測った値ではない</li>
@@ -331,10 +339,10 @@ figcaption { margin-top: 0.4em; color: var(--muted); font-size: 0.87rem; }
 <tr><td>R-3</td><td>コンテナの中の利用者（subuid）のファイルは本人のクォータに入らないため、ディスクの上限は、わざと避けることができる</td><td><code>user-list</code> のホームの使用量（subuid の分も数える）を週に 1 回見る</td></tr>
 <tr><td>R-4</td><td>管理者は、全員のホームと Claude のログインの情報を読める</td><td>管理者を少なくする</td></tr>
 <tr><td>R-5</td><td>ホスト名の許可リストは、TLS の中の本当の宛先を確かめない（ドメインフロンティング）</td><td>偶然と単純な送信を防ぐものとして扱う</td></tr>
-<tr><td>R-6</td><td>開発者は、別の版の claude を自分のホームに置ける</td><td>最低の版の設定が、古い版の起動を止める</td></tr>
+<tr><td>R-6</td><td>開発者は、別の版の claude を自分のホームに置ける</td><td>最低の版の設定が、古い版の起動を止める（この設定を読まない 2.1.163 より前の版は止められない）</td></tr>
 <tr><td>R-7</td><td>カーネルの不具合があると、OS の利用者とコンテナの分離は破れる</td><td>セキュリティ更新を自動で入れ、再起動の要否を <code>check</code> で見る</td></tr>
 <tr><td>R-8</td><td>OS のサービス（snapd など）が開発者の頼みで行う通信は、開発者の UID の規則に当たらない</td><td>使わないサービスを足さない（DNS の抜け道は塞いだ）</td></tr>
-<tr><td>R-9</td><td>DNS サーバーの一覧は、セットアップの時の値を <code>/etc/resolv.conf</code> に固定する</td><td>VPS の事業者が DNS サーバーを変えたら、このファイルを直す</td></tr>
+<tr><td>R-9</td><td><code>allowlist</code> では、DNS サーバーの一覧を、セットアップの時の値で <code>/etc/resolv.conf</code> に固定する</td><td>VPS の事業者が DNS サーバーを変えたら、このファイルを直して squid を再起動する</td></tr>
 <tr><td>R-10</td><td>開発者が自分のコンテナに入れた claude には、ホストの managed settings（bypassPermissions の禁止、マージのツールの拒否、最低の版）が効かない</td><td>技術では止められないため、使い方の決まりで扱う。資源と外向きの通信の制限は、コンテナの中にも効く</td></tr>
 <tr><td>R-11</td><td>同じ VPS の開発者は、互いのコマンドの引数を <code>ps</code> で読める</td><td>トークンや秘密の内容を、コマンドの引数に書かない</td></tr>
 <tr><td>R-12</td><td>持ち主の分からない接続を拒むため、カーネルが自分で通信する機能（WireGuard、NFS、CIFS）は外へつなげない</td><td>使うときは、<code>claude-vps.sh</code> の nftables の規則に許可を足す</td></tr>

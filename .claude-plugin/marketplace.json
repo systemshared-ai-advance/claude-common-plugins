@@ -13,12 +13,12 @@
     {
       "name": "java-dev",
       "source": "./plugins/java-dev",
-      "description": "Java and Spring Boot conventions: coding style, patterns, security, testing (JUnit 5, Mockito, Testcontainers), verification loop"
+      "description": "Java and Spring Boot conventions: coding style, patterns, security, testing (JUnit Jupiter, Mockito, Testcontainers), verification loop"
     },
     {
       "name": "dotnet-dev",
       "source": "./plugins/dotnet-dev",
-      "description": "C# and .NET conventions: coding style, ASP.NET Core and EF Core patterns, security, testing (xUnit/NUnit)"
+      "description": "C# and .NET conventions: coding style, ASP.NET Core and EF Core patterns, security, testing (xUnit)"
     },
     {
       "name": "web-dev",
@@ -33,7 +33,7 @@
     {
       "name": "repo-workflow",
       "source": "./plugins/repo-workflow",
-      "description": "Issue -> PR -> develop workflow for template-derived repositories: issue-to-pr, pr-handoff, release-prep, issue-launch skills (issue-pickup and pickup.sh are frozen), merge-pr.sh fetched by the commit pinned in .claude/repo-workflow.json, and push guard hooks"
+      "description": "Issue -> PR -> develop workflow for template-derived repositories: issue-to-pr, pr-handoff, release-prep, issue-launch skills (issue-pickup and pickup.sh are frozen), merge-pr.sh fetched by the commit pinned in .claude/repo-workflow.json, and guard hooks that block direct pushes to main and develop, force pushes and PR merges made with git, jj, gh or GitHub MCP"
     },
     {
       "name": "docs",

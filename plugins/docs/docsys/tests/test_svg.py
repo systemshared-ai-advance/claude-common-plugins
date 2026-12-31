@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -198,6 +199,97 @@ class Rewrites(unittest.TestCase):
         with open(path, "rb") as f:
             out = svgembed.embed(f.read(), "f1-")
         self.assertIn('url(#f1-arrow)', out)
+
+
+class Diagrams(unittest.TestCase):
+    """Output of diagrams/diagsvg.py and diagrams/pkgplan.py."""
+
+    PLAN = {
+        "title": "T1 plan", "package": "P",
+        "groups": [("G1", [("n1", "one", "reuse", "note"), ("n2", "two", "out", "")]), ("G2", [])],
+        "boxes": [("b1", "B1", ["line"], "pkg"), ("b2", "B2", [], "ref")],
+        "arrows": [("n1", "b1", "out"), ("n2", "b2", "in")],
+    }
+    MIGRATION = {
+        "title": "T2 migration", "left": [("L", ["a", "b"], "pkg")], "right": ["r1", "r2"],
+        "moves": [(0, 0, 1, "label"), (0, 1, 0)], "footer": "F",
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "diagrams"))
+        import pkgplan
+        cls.pkgplan = pkgplan
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def read(self, path):
+        # The files are written in text mode, so Windows writes CRLF.
+        with open(path, "rb") as f:
+            return f.read().replace(b"\r\n", b"\n")
+
+    def draw(self, function, spec):
+        path = os.path.join(self.tmp, "x.svg")
+        self.assertEqual(function(spec, path), path)
+        return self.read(path).decode("utf-8")
+
+    def test_example_scripts_reproduce_the_committed_figures(self):
+        docsys = os.path.dirname(HERE)
+        relative = os.path.join("skills", "uml-svg", "examples")
+        examples = os.path.join(os.path.dirname(docsys), relative)
+        if not os.path.isdir(examples):
+            self.skipTest("SKIP: the uml-svg skill is not next to this copy of docsys")
+        # The scripts write to out/ next to themselves and find docsys by a relative path. Without the
+        # committed out/ in the copy, a figure that a script no longer writes is reported as missing.
+        shutil.copytree(os.path.join(docsys, "diagrams"), os.path.join(self.tmp, "docsys", "diagrams"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(examples, os.path.join(self.tmp, relative), ignore=shutil.ignore_patterns("out"))
+        for example, count in (("uml", 8), ("package-plan", 2)):
+            script = os.path.join(self.tmp, relative, example, "diagrams.py")
+            run = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", script], capture_output=True, timeout=120)
+            self.assertEqual(run.returncode, 0, run.stderr.decode("utf-8", "replace"))
+            committed = os.path.join(examples, example, "out")
+            names = sorted(n for n in os.listdir(committed) if n.endswith(".svg"))
+            self.assertEqual(len(names), count)
+            generated = os.path.join(os.path.dirname(script), "out")
+            self.assertEqual(sorted(os.listdir(generated)), names)
+            for name in names:
+                with self.subTest(example=example, name=name):
+                    same = self.read(os.path.join(generated, name)) == self.read(os.path.join(committed, name))
+                    self.assertTrue(same, "the generated figure differs from the committed one")
+
+    def test_package_diagram_height_follows_the_content(self):
+        pattern = re.compile(r'viewBox="0 0 1448 (\d+)" width="1448" height="(\d+)">.*'
+                             r'\n<rect width="1448" height="(\d+)" fill="#fff"/>\n', re.S)
+        taller_plan = dict(self.PLAN, groups=[("G1", self.PLAN["groups"][0][1] * 2), ("G2", [])])
+        taller_migration = dict(self.MIGRATION, right=["r1", "r2", "r3", "r4"])
+        for function, spec, taller in ((self.pkgplan.plan_diagram, self.PLAN, taller_plan),
+                                       (self.pkgplan.migration_diagram, self.MIGRATION, taller_migration)):
+            with self.subTest(function.__name__):
+                heights = []
+                for s in (spec, taller):
+                    found = pattern.search(self.draw(function, s))
+                    self.assertIsNotNone(found)
+                    self.assertEqual(len(set(found.groups())), 1)
+                    heights.append(int(found.group(1)))
+                self.assertGreater(heights[1], heights[0])
+
+    def test_package_diagram_writes_a_carriage_return_in_a_label_as_lf(self):
+        self.assertEqual(self.draw(self.pkgplan.plan_diagram, dict(self.PLAN, notes=["a\rb", "c\r\nd"])),
+                         self.draw(self.pkgplan.plan_diagram, dict(self.PLAN, notes=["a\nb", "c\nd"])))
+
+    def test_plan_arrow_accepts_the_box_id_first(self):
+        swapped = dict(self.PLAN, arrows=[("b1", "n1", "out"), ("b2", "n2", "in")])
+        self.assertEqual(self.draw(self.pkgplan.plan_diagram, swapped),
+                         self.draw(self.pkgplan.plan_diagram, self.PLAN))
+
+    def test_plan_arrow_with_an_unknown_id(self):
+        for arrow in (("n1", "nope", "out"), ("nope", "b1", "in"), ("nope", "n1", "out")):
+            with self.subTest(arrow), self.assertRaises(KeyError) as caught:
+                self.draw(self.pkgplan.plan_diagram, dict(self.PLAN, arrows=[arrow]))
+            self.assertEqual(caught.exception.args, (f"arrow {arrow[:2]}: 節 id か箱 id が見つからない",))
 
 
 if __name__ == "__main__":

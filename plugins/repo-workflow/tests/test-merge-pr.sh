@@ -2,10 +2,11 @@
 # merge-pr.sh のテスト（オフライン）。ローカルの bare リポジトリを origin にし、gh は PATH 上の偽物（fake-gh-merge.sh）にする。
 # 止める変更のパス（gated_paths）は、origin の main の .claude/repo-workflow.json に置く（main_config）。
 # 実行: bash plugins/repo-workflow/tests/test-merge-pr.sh（git と jq が必要）
+# SCRIPT_UNDER_TEST に別の merge-pr.sh の絶対パスを入れると、すべてのケースでそれを試験する。
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-script="${here}/../scripts/merge-pr.sh"
+script="${SCRIPT_UNDER_TEST:-${here}/../scripts/merge-pr.sh}"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
@@ -49,6 +50,8 @@ readonly GATED_KINTONE='[".mcp.json", "config/policy.json", "config/project.json
 # H は new_case が作る実在のコミット（develop の子）。H2 は存在しないコミット。
 H=""
 H2="2222222222222222222222222222222222222222"
+# 偽 gh が返すマージコミットの sha。
+readonly MERGE_SHA="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 passed=0
 failed=0
 
@@ -87,6 +90,7 @@ set_body() { pr_set ".body = $(jq -Rs . <<< "$1")"; }
 new_case() {
   CASE="$1"
   CASE_FAILED=0
+  RUN_ENV=()
   D="${work}/${CASE}"
   # origin の URL の末尾 2 要素が GH_REPO（owner/repo）と一致するようにする。
   ORIGIN="${D}/owner/repo.git"
@@ -128,9 +132,11 @@ main_raw() {
 main_config() { main_raw "$(config_json "$1")"; }
 
 # run <args...>: merge-pr.sh を clone a（RUN_SUBDIR があればその下のディレクトリ）で実行し、OUT と RC を設定する。
+# RUN_ENV は env コマンドに渡す引数（-u GH_REPO など）で、ケースごとに空に戻る。
 run() {
   RC=0
-  OUT="$(cd "${D}/a/${RUN_SUBDIR:-}" && bash "${SCRIPT_UNDER_TEST:-${script}}" "$@" 2>>"${D}/stderr")" || RC=$?
+  OUT="$(cd "${D}/a/${RUN_SUBDIR:-}" \
+    && env ${RUN_ENV[@]+"${RUN_ENV[@]}"} bash "${script}" "$@" 2>>"${D}/stderr")" || RC=$?
 }
 run_crlf() {
   local saved="${PATH}"
@@ -170,6 +176,14 @@ expect_stop() {
   merge; expect_rc 1; expect_out "result=stop pr=7 reason=$1"
   expect_no_put
 }
+# expect_unknown <step and k=v...>: check と merge の両方で同じ unknown になり、PUT が呼ばれないことを確かめる。
+expect_unknown() {
+  check; expect_rc 3; expect_out "result=unknown step=$1"
+  merge; expect_rc 3; expect_out "result=unknown step=$1"
+  expect_no_put
+}
+# expect_merged: 直前の実行が PR 7 をマージしたことを確かめる。
+expect_merged() { expect_rc 0; expect_out "result=merged pr=7 merge_sha=${MERGE_SHA}"; }
 
 # ---------------------------------------------------------------- 成功
 
@@ -179,7 +193,7 @@ grep -q '^GET repos/owner/repo/issues/12$' "${FIXTURE_DIR}/calls.log" || fail "l
 done_case
 
 new_case merge-ok
-merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+merge; expect_merged
 expect_put_once
 grep -qx "PUT repos/owner/repo/pulls/7/merge merge_method=merge sha=${H}" "${FIXTURE_DIR}/calls.log" \
   || fail "PUT was not called with merge_method=merge and sha=H"
@@ -256,7 +270,7 @@ run_crlf check --pr 7 --head "${H}" --develop "${DEVELOP}"; expect_rc 0; expect_
 
 new_case merge-ok-crlf
 run_crlf merge --pr 7 --head "${H}" --develop "${DEVELOP}"
-expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+expect_merged; done_case
 
 # ---------------------------------------------------------------- stop（計画の順）
 
@@ -394,6 +408,15 @@ fixture reviews-7 '[{"user":{"login":"carol"},"state":"APPROVED","submitted_at":
 fixture reviews-7.p2 '[{"user":{"login":"dave"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-11T00:00:00Z"}]'
 expect_stop "changes-requested reviewer=dave"; done_case
 
+# 変更を要求した人が 2 人以上のときは、login の順で最初の人を出す（一覧の順と日時によらない）。
+new_case stop-changes-requested-several-reviewers
+fixture reviews-7 '[
+  {"user":{"login":"zed"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-10T00:00:00Z"},
+  {"user":{"login":"bob"},"state":"APPROVED","submitted_at":"2026-11-10T00:00:00Z"},
+  {"user":{"login":"carol"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-11T00:00:00Z"},
+  {"user":{"login":"dave"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-12T00:00:00Z"}]'
+expect_stop "changes-requested reviewer=carol"; done_case
+
 new_case stop-check-failed
 fixture check-runs '{"total_count":2,"check_runs":[
   {"name":"ok","status":"completed","conclusion":"success"},
@@ -455,6 +478,11 @@ new_case stop-mergeable-false
 pr_set '.mergeable = false'
 expect_stop "mergeable-false"; done_case
 
+# develop 用では、止めるラベルを mergeable より先に判定する（main 用は main-stop-mergeable-false-before-label）。
+new_case stop-label-before-mergeable-false
+pr_set '.mergeable = false | .labels += [{name: "gate:blocked"}]'
+expect_stop "label-gate-blocked on=pr"; done_case
+
 new_case stop-evidence-missing
 set_body "Closes #12"
 expect_stop "evidence-missing"; done_case
@@ -493,6 +521,17 @@ main_config "${GATED_EXAMPLE}"
 fixture files-7 '[{"filename":"pkg.json","previous_filename":"package.json","status":"renamed"}]'
 expect_stop "gated-path path=package.json"; done_case
 
+# 名前の制御文字は ? に置き換えて出力する。
+new_case stop-gated-path-control-char
+main_config '["private*"]'
+fixture files-7 '[{"filename":"private\nreport"}]'
+expect_stop "gated-path path=private?report"; done_case
+
+# develop 用では、PR の本文を読めなければ、閉じた PR でも unknown とする（main 用は main-stop-not-open-before-body）。
+new_case unknown-pr-body-before-not-open
+pr_set '.state = "closed" | .body = 5'
+expect_unknown "pr"; done_case
+
 # 順序: 先の理由が出る（ラベルとレビューと証跡がすべて欠けていても base-not-develop）。
 new_case stop-order-first-wins
 pr_set '.base.ref = "main" | .labels += [{name: "gate:blocked"}] | .mergeable = false | .body = ""'
@@ -504,7 +543,7 @@ expect_stop "base-not-develop base=main"; done_case
 new_case check-config-empty-gated
 fixture files-7 '[{"filename":".github/workflows/ci.yml"},{"filename":"package.json"},{"filename":".claude/repo-workflow.json"}]'
 check; expect_rc 0; expect_out "result=ok"
-merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+merge; expect_merged; done_case
 
 # gas の gated_paths（Apps Script のマニフェスト。gas の .claude/rules/repository-workflow.md 8.1）。
 new_case stop-gas-appsscript
@@ -605,8 +644,7 @@ expect_stop "config-missing"; done_case
 # origin に main がない（main を読めないものとして扱う）。
 new_case unknown-config-no-main
 git --git-dir="${ORIGIN}" update-ref -d refs/heads/main
-check; expect_rc 3; expect_out "result=unknown step=config"
-merge; expect_rc 3; expect_out "result=unknown step=config"; expect_no_put; done_case
+expect_unknown "config"; done_case
 
 # ls-remote のパターンは名前の末尾でも一致する。名前が refs/heads/main と完全に一致する ref だけを main とする。
 # claude/1-x/refs/heads/main のブランチ（並びで main より前に来る）が gated_paths を空にしていても止まる。
@@ -669,7 +707,7 @@ merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; don
 new_case merge-failed-but-merged
 echo 502 > "${FIXTURE_DIR}/merge.http"
 : > "${FIXTURE_DIR}/merge.applied"
-merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once
+merge; expect_merged; expect_put_once
 # PR の読み取りは、確認の 2 回、PUT の直前の 1 回、失敗した PUT の後の 1 回。
 [ "$(grep -c '^GET repos/owner/repo/pulls/7$' "${FIXTURE_DIR}/calls.log")" = 4 ] || fail "PR was not read again after the failed PUT"
 done_case
@@ -703,8 +741,7 @@ for name in pr-7 issue-12 compare reviews-7 check-runs status; do
     reviews-7) step=reviews ;;
     *) step="${name}" ;;
   esac
-  check; expect_rc 3; expect_out "result=unknown step=${step}"
-  merge; expect_rc 3; expect_out "result=unknown step=${step}"; expect_no_put
+  expect_unknown "${step}"
   done_case
 done
 
@@ -766,6 +803,13 @@ run_crlf check --pr 7 --head "${H}" --develop "${DEVELOP}"; expect_rc 3; expect_
 
 # ---------------------------------------------------------------- リポジトリの名前
 
+# origin がない。
+new_case unknown-no-origin
+git -C "${D}/a" remote remove origin
+expect_unknown "repo"
+[ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called without an origin"
+done_case
+
 # GH_REPO が origin から求めた名前と違うときは、何も読まずに止める。
 new_case unknown-gh-repo-mismatch
 GH_REPO="other/repo" check; expect_rc 3; expect_out "result=unknown step=repo-mismatch"
@@ -780,9 +824,8 @@ for url in "git@github.com:owner/repo.git" "https://github.com/owner/repo.git" "
   url_no=$((${url_no:-0} + 1))
   new_case "resolve-repo-${url_no}"
   git -C "${D}/a" remote set-url origin "${url}"
-  OUT="" RC=0
-  OUT="$(cd "${D}/a" && env -u GH_REPO bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
-  expect_rc 3; expect_out "result=unknown step=develop"
+  RUN_ENV=(-u GH_REPO)
+  check; expect_rc 3; expect_out "result=unknown step=develop"
   [ "$(head -n 1 "${FIXTURE_DIR}/calls.log")" = "GET repos/owner/repo/pulls/7" ] || fail "PR was not read from owner/repo"
   [ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "github.com" ] || fail "GH_HOST was not github.com"
   done_case
@@ -795,9 +838,8 @@ for pair in "https://GHE.example.com/owner/repo.git ghe.example.com" "ssh://git@
   host_case=$((${host_case:-0} + 1))
   new_case "resolve-host-${host_case}"
   git -C "${D}/a" remote set-url origin "${pair% *}"
-  OUT="" RC=0
-  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
-  expect_rc 3; expect_out "result=unknown step=develop"
+  RUN_ENV=(-u GH_REPO -u GH_HOST)
+  check; expect_rc 3; expect_out "result=unknown step=develop"
   [ "$(head -n 1 "${FIXTURE_DIR}/hosts.log")" = "${pair#* }" ] || fail "GH_HOST was not the origin host ${pair#* }"
   done_case
 done
@@ -810,25 +852,21 @@ for url in ":owner/repo.git" "git@:owner/repo.git" "github.com:x@[evil.example]:
   "github.com://evil.example/owner/repo" "git://x@localhost/owner/repo" "ftp://evil.example/owner/repo" \
   "ssh://github.com:4294967318/owner/repo" \
   "https://ghe.example.com:8443/owner/repo.git" "ssh://git@github.com:22/owner/repo.git"; do
-  bad_no=$((${bad_no:-0} + 1))
-  new_case "unknown-origin-url-${bad_no}"
+  bad_url_no=$((${bad_url_no:-0} + 1))
+  new_case "unknown-origin-url-${bad_url_no}"
   git -C "${D}/a" remote set-url origin "${url}"
-  OUT="" RC=0
-  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
-  expect_rc 3; expect_out "result=unknown step=origin-url"
+  RUN_ENV=(-u GH_REPO -u GH_HOST)
+  check; expect_rc 3; expect_out "result=unknown step=origin-url"
   [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with an unrecognized origin URL"
   done_case
 done
 for env_set in "GH_HOST=other.example.com" "GH_REPO=other.example.com/owner/repo"; do
   host_no=$((${host_no:-0} + 1))
   new_case "unknown-host-mismatch-${host_no}"
-  OUT="" RC=0
-  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST "${env_set}" bash "${script}" check --pr 7 --head "${H}" --develop "${DEVELOP}" 2>>"${D}/stderr")" || RC=$?
-  expect_rc 3; expect_out "result=unknown step=host-mismatch"
+  RUN_ENV=(-u GH_REPO -u GH_HOST "${env_set}")
+  check; expect_rc 3; expect_out "result=unknown step=host-mismatch"
   [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with a mismatched host"
-  OUT="" RC=0
-  OUT="$(cd "${D}/a" && env -u GH_REPO -u GH_HOST "${env_set}" bash "${script}" merge-main --pr 7 --head "${H}" --main "${H}" 2>>"${D}/stderr")" || RC=$?
-  expect_rc 3; expect_out "result=unknown step=host-mismatch"
+  run merge-main --pr 7 --head "${H}" --main "${H}"; expect_rc 3; expect_out "result=unknown step=host-mismatch"
   [ ! -s "${FIXTURE_DIR}/calls.log" ] || fail "gh was called with a mismatched host (main mode)"
   done_case
 done
@@ -859,7 +897,7 @@ for p in design prototype alpha beta; do
   set_reviewed_body; compare_reviewed
   check; expect_rc 0; expect_out "result=ok"; expect_warning "${p}"
   grep -qx "GET repos/owner/repo/compare/${R}...${H}" "${FIXTURE_DIR}/calls.log" || fail "R...H was not compared"
-  merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once
+  merge; expect_merged; expect_put_once
   done_case
 done
 
@@ -878,7 +916,7 @@ for p in design prototype alpha beta bugfix production; do
   new_case "check-phase-${p}-old-evidence"
   main_phase "\"${p}\""
   check; expect_rc 0; expect_out "result=ok"
-  merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+  merge; expect_merged; done_case
 done
 
 # phase の不正値（null、空、未知の値、大文字、末尾の改行、複数行、配列、数）は config-invalid。
@@ -913,8 +951,16 @@ main_phase '"beta"'
 set_reviewed_body
 : > "${FIXTURE_DIR}/compare-${R}.json"
 : > "${FIXTURE_DIR}/compare-${R}.fail"
-check; expect_rc 3; expect_out "result=unknown step=compare-reviewed"
-merge; expect_rc 3; expect_out "result=unknown step=compare-reviewed"; expect_no_put; done_case
+expect_unknown "compare-reviewed"; done_case
+
+# R が GitHub にない（compare API が 404）。main 用では reviewed-not-ancestor になる（main-stop-reviewed-missing）。
+new_case unknown-phase-reviewed-not-found
+main_phase '"beta"'
+set_reviewed_body
+mv "${FIXTURE_DIR}/compare.json" "${FIXTURE_DIR}/compare-${DEVELOP}.json"
+expect_unknown "compare-reviewed"
+grep -qF "(HTTP 404)" "${D}/stderr" || fail "R was found by the compare API"
+done_case
 
 # R が H と同じ（レビューの後に変更がない）。変更ファイルの警告は出さない。
 new_case check-phase-reviewed-is-head
@@ -974,8 +1020,7 @@ for name in issue-12 check-runs status reviews-7 files-7; do
     files-7) step=files ;;
     *) step="${name}" ;;
   esac
-  check; expect_rc 3; expect_out "result=unknown step=${step}"
-  merge; expect_rc 3; expect_out "result=unknown step=${step}"; expect_no_put
+  expect_unknown "${step}"
   done_case
 done
 
@@ -1000,10 +1045,9 @@ chmod +x "${work}/stale-bin/git"
 new_case unknown-phase-stale-main
 saved_path="${PATH}"
 export PATH="${work}/stale-bin:${PATH}"
-check; expect_rc 3; expect_out "result=unknown step=config"
-merge; expect_rc 3; expect_out "result=unknown step=config"
+expect_unknown "config"
 export PATH="${saved_path}"
-expect_no_put; done_case
+done_case
 
 # ---------------------------------------------------------------- 確認と PUT の間の状態の変更（#42）
 
@@ -1022,6 +1066,15 @@ set_reviewed_body; compare_reviewed
 config_json '[]' | jq -c '.phase = "bugfix"' > "${D}/bugfix.json"
 once "compare-${R}" "cp '${D}/bugfix.json' '${D}/seed/.claude/repo-workflow.json' && cd '${D}/seed' \
   && git -c user.name=t -c user.email=t@example.invalid commit -q -am bugfix && git push -q '${ORIGIN}' HEAD:refs/heads/main"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=main-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
+expect_no_put; done_case
+
+# main が設定ファイルのないコミットに進んだときは、config-missing ではなく main-moved で止める。
+new_case stop-recheck-main-moved-config-missing
+main_phase '"beta"'
+set_reviewed_body; compare_reviewed
+once "compare-${R}" "cd '${D}/seed' && git rm -q .claude/repo-workflow.json \
+  && git -c user.name=t -c user.email=t@example.invalid commit -q -m 'remove config' && git push -q '${ORIGIN}' HEAD:refs/heads/main"
 merge; expect_rc 1; expect_out "result=stop pr=7 reason=main-moved actual=$(git --git-dir="${ORIGIN}" rev-parse refs/heads/main)"
 expect_no_put; done_case
 
@@ -1132,15 +1185,14 @@ expect_stop "phase-change"; done_case
 # 引用符付きで出る名前の断片（確かめられない）は unknown。
 new_case unknown-phase-change-quoted-name
 branch_change "" "frag '{\"x\":1}' '.claude/ext/a\"b/repo-workflow.json'"
-check; expect_rc 3; expect_out "result=unknown step=phase-change"
-merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+expect_unknown "phase-change"; done_case
 
 # 断片の名前に当たらない、引用符付きで出る名前（.claude/docs/example"repo-workflow.json）は止めない。
 docs_quoted() { mkdir -p .claude/docs && printf '{}\n' > '.claude/docs/example"repo-workflow.json'; }
 new_case check-phase-quoted-other-path
 branch_change "docs_quoted" ":"
 check; expect_rc 0; expect_out "result=ok"
-merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+merge; expect_merged; done_case
 
 # 断片は .claude/ext/ の下の 1 階層だけ（#43）。それより深いパスは、phase を変えても、引用符付きの名前でも断片としない。
 new_case check-phase-deep-fragment-ignored
@@ -1159,7 +1211,7 @@ branch_change "frag '{\"phase\":\"alpha\",\"x\":1}'; frag '{\"x\":1}' .claude/ex
   \"phase\": \"alpha\"
 }'; git mv .claude/ext/c .claude/ext/d; jq -c '.gated_paths = [\"a\"]' .claude/repo-workflow.json > t && mv t .claude/repo-workflow.json"
 check; expect_rc 0; expect_out "result=ok"
-merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+merge; expect_merged; done_case
 
 # beta でも止める。
 new_case stop-phase-change-beta
@@ -1173,8 +1225,7 @@ new_case unknown-phase-change-head-missing
 H="5555555555555555555555555555555555555555"
 pr_set ".head.sha = \"${H}\""
 set_body "Closes #12"$'\n'"$(evidence)"
-check; expect_rc 3; expect_out "result=unknown step=phase-change"
-merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+expect_unknown "phase-change"; done_case
 
 # PR の head のブランチは取得できるが、H がない（ファイルの一覧を読めない）。
 new_case unknown-phase-change-list-failed
@@ -1182,8 +1233,7 @@ branch_change "" ":"
 H="5555555555555555555555555555555555555555"
 pr_set ".head.sha = \"${H}\""
 set_body "Closes #12"$'\n'"$(evidence)"
-check; expect_rc 3; expect_out "result=unknown step=phase-change"
-merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put; done_case
+expect_unknown "phase-change"; done_case
 
 # ---------------------------------------------------------------- 曖昧な応答と取り込まれた先（#42）
 
@@ -1191,7 +1241,7 @@ merge; expect_rc 3; expect_out "result=unknown step=phase-change"; expect_no_put
 new_case merge-ambiguous-applied
 : > "${FIXTURE_DIR}/merge.ambiguous"
 : > "${FIXTURE_DIR}/merge.applied"
-merge; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once; done_case
+merge; expect_merged; expect_put_once; done_case
 
 new_case merge-ambiguous-not-applied
 : > "${FIXTURE_DIR}/merge.ambiguous"
@@ -1218,11 +1268,11 @@ merge; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; do
 new_case merge-ambiguous-other-parent
 : > "${FIXTURE_DIR}/merge.ambiguous"
 : > "${FIXTURE_DIR}/merge.applied"
-fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${DEVELOP}\"},{\"sha\":\"${H2}\"}]}"
+fixture commit "{\"sha\":\"${MERGE_SHA}\",\"parents\":[{\"sha\":\"${DEVELOP}\"},{\"sha\":\"${H2}\"}]}"
 merge; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
 
 new_case merge-verify-develop-moved
-fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
+fixture commit "{\"sha\":\"${MERGE_SHA}\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
 merge; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
 
 # ---------------------------------------------------------------- PUT の直前の読み直し（#42）
@@ -1293,6 +1343,30 @@ new_case stop-final-issue-label
 printf '%s\n' '{"number":12,"state":"open","labels":[{"name":"gate:blocked"}]}' > "${D}/issue-12.json"
 once2 issue-12 "cp '${D}/issue-12.json' '${FIXTURE_DIR}/issue-12.json'"
 merge; expect_rc 1; expect_out "result=stop pr=7 reason=label-gate-blocked on=issue-12"; expect_no_put; done_case
+
+# 2 つの Issue に、2 回目の確認の後にラベルが付く。最終確認は Issue を 1 件ずつ読んで止めるため、先に読んだ Issue の
+# 理由を出す。check は、すべての Issue を読んだ後に gate:blocked から順に確かめるため、同じ状態で別の理由を出す。
+# final_two_issues <Issue 13 を変えるコマンド>: Issue 12 に gate:needs-human を付け、Issue 13 を変えて merge する。
+final_two_issues() {
+  fixture issue-13 '{"number":13,"labels":[]}'
+  set_body "Closes #12"$'\n'"Closes #13"$'\n'"$(evidence)"
+  printf '%s\n' '{"number":12,"labels":[{"name":"gate:needs-human"}]}' > "${D}/issue-12.json"
+  once2 issue-13 "cp '${D}/issue-12.json' '${FIXTURE_DIR}/issue-12.json' && $1"
+  merge; expect_rc 1; expect_out "result=stop pr=7 reason=label-needs-human on=issue-12"; expect_no_put
+  [ "$(grep -c '^GET repos/owner/repo/issues/13$' "${FIXTURE_DIR}/calls.log")" = 2 ] || fail "issue 13 was read after the stop"
+}
+new_case stop-final-two-issues-label
+printf '%s\n' '{"number":13,"labels":[{"name":"gate:blocked"}]}' > "${D}/issue-13.json"
+final_two_issues "cp '${D}/issue-13.json' '${FIXTURE_DIR}/issue-13.json'"
+check; expect_rc 1; expect_out "result=stop pr=7 reason=label-gate-blocked on=issue-13"; done_case
+new_case stop-final-second-issue-unreadable
+final_two_issues ": > '${FIXTURE_DIR}/issue-13.fail'"
+check; expect_rc 3; expect_out "result=unknown step=issue issue=13"; done_case
+
+# 2 回目の確認の後に PR 自身に付いたラベルは、PR の状態の違いとして止める（main 用は main-stop-final-pr-label）。
+new_case stop-final-pr-label
+once2 status "jq '.labels += [{name: \"gate:needs-human\"}]' '${FIXTURE_DIR}/pr-7.json' > '${FIXTURE_DIR}/t' && mv '${FIXTURE_DIR}/t' '${FIXTURE_DIR}/pr-7.json'"
+merge; expect_rc 1; expect_out "result=stop pr=7 reason=pr-changed"; expect_no_put; done_case
 
 # 最終確認の PR で base.sha だけが変わる。
 new_case stop-final-base-sha
@@ -1413,11 +1487,11 @@ grep -q '^GET repos/owner/repo/issues/131$' "${FIXTURE_DIR}/calls.log" || fail "
 done_case
 
 new_main_case main-merge-ok
-merge_main; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+merge_main; expect_merged
 expect_put_once
 grep -qx "PUT repos/owner/repo/pulls/7/merge merge_method=merge sha=${H}" "${FIXTURE_DIR}/calls.log" \
   || fail "PUT was not called with merge_method=merge and sha=H"
-grep -qF "フェーズ beta の規則で Claude が main にマージした（bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb）" "${D}/stderr" \
+grep -qF "フェーズ beta の規則で Claude が main にマージした（${MERGE_SHA}）" "${D}/stderr" \
   || fail "no comment guidance"
 # 条件の全件の確認は 1 回だけで、最終確認では履歴と差分を読み直さない。
 [ "$(grep -c "^GET repos/owner/repo/compare/" "${FIXTURE_DIR}/calls.log")" = 1 ] || fail "history was read twice"
@@ -1467,7 +1541,7 @@ expect_stop_main "phase-not-allowed phase=bugfix"; done_case
 for p in design prototype alpha beta; do
   new_main_case "main-check-phase-${p}" "${p}"
   check_main; expect_rc 0; expect_out "result=ok"
-  merge_main; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; done_case
+  merge_main; expect_merged; done_case
 done
 for p in bugfix production; do
   new_main_case "main-stop-phase-${p}" "${p}"
@@ -1551,6 +1625,13 @@ expect_stop_main "merged"; done_case
 new_main_case main-stop-mergeable-false
 pr_set '.mergeable = false'
 expect_stop_main "mergeable-false"; done_case
+# mergeable は、止めるラベルより先に判定する。PR が開いているかは、本文を読むより先に判定する。
+new_main_case main-stop-mergeable-false-before-label
+pr_set '.mergeable = false | .labels += [{name: "gate:blocked"}]'
+expect_stop_main "mergeable-false"; done_case
+new_main_case main-stop-not-open-before-body
+pr_set '.state = "closed" | .body = 5'
+expect_stop_main "not-open"; done_case
 
 # 止めるラベル: PR、PR の Issue、含まれる PR、含まれる PR の Issue。
 new_main_case main-stop-label-pr
@@ -1576,6 +1657,9 @@ expect_stop_main "linked-issue-unidentified on=pr"; done_case
 new_main_case main-stop-linked-included
 fixture timeline-31 '[{"event":"cross-referenced"},{"event":"connected"}]'
 expect_stop_main "linked-issue-unidentified on=pr-31"; done_case
+new_main_case main-unknown-timeline
+: > "${FIXTURE_DIR}/timeline-7.fail"
+expect_unknown_main "timeline issue=7"; done_case
 # クローズキーワード: 同じリポジトリの Issue（リポジトリ名付きと URL）のラベルを読み、別のリポジトリなら止める。
 new_main_case main-stop-qualified-issue-label
 fixture issue-13 '{"number":13,"labels":[{"name":"gate:blocked"}]}'
@@ -1673,6 +1757,11 @@ new_main_case main-stop-pr-other-merge-commit
 jq --arg x "${H2}" '.[0].merge_commit_sha = $x' "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json" > "${D}/t" \
   && mv "${D}/t" "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
 expect_stop_main "unattributed-commit commit=${LAST_PR_COMMIT}"; done_case
+# 条件に合う PR が 2 件あれば、どちらの変更か決められない。
+new_main_case main-stop-two-prs-one-commit
+jq '. + [.[0] | .number = 39]' "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json" > "${D}/t" \
+  && mv "${D}/t" "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
+expect_stop_main "unattributed-commit commit=${LAST_PR_COMMIT}"; done_case
 new_main_case main-stop-pr-base-main
 jq '.[0].base.ref = "main"' "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json" > "${D}/t" \
   && mv "${D}/t" "${FIXTURE_DIR}/pulls-${LAST_PR_COMMIT}.json"
@@ -1713,7 +1802,8 @@ new_main_case main-unknown-checks
 expect_unknown_main "check-runs"; done_case
 
 # 自己保護のパス（gated_paths は空）× 操作: 追加、変更、削除、改名元、種別変更（通常ファイルをシンボリックリンクにする）。
-# merge-main は自己保護を M..H の差分（git diff-tree）で見る。files API は gated_paths にだけ使う。
+# main 用モードは、自己保護のパスと gated_paths を git diff-tree の一覧（含まれる PR ごとと、M から H まで）に当てる。
+# files API は使わない（check と merge が gated_paths のためだけに使う）。
 SP_PATHS=".claude/repo-workflow.json .claude/ext/a/b/repo-workflow.json .claude/settings.local.json .claude/hooks/new.sh
   .claude/rules/x.md .claude/docs-refresh.json .claude/routines/x.sh .github/workflows/x.yml .github/dependabot.yml
   .github/CODEOWNERS scripts/validate-repo.sh scripts/tests/test-validate-repo.sh scripts/new.py CODEOWNERS docs/CODEOWNERS
@@ -1778,6 +1868,13 @@ dev_pr 34 "echo b > src/b.txt"
 dev_pr 35 "git rm -q src/b.txt"
 main_pr_sync
 expect_stop_main "gated-path path=src/b.txt"; done_case
+
+# 自己保護のパスが gated_paths にも当たるときは、自己保護の理由を出す。
+new_main_case main-stop-self-protected-before-gated
+main_config_merge "$(config_json '["scripts/*"]' | jq -c '.phase = "beta"')"
+dev_pr 34 "echo x > scripts/x.sh"
+main_pr_sync
+expect_stop_main "self-protected path=scripts/x.sh"; done_case
 
 # 改行を含む名前は、そのままパターンに当て、出力では ? に置き換える。
 new_main_case main-stop-gated-newline
@@ -1866,7 +1963,7 @@ new_main_case main-unknown-user
 merge_main; expect_rc 3; expect_out "result=unknown step=user"; expect_no_put; done_case
 new_main_case main-merge-ambiguous-applied
 : > "${FIXTURE_DIR}/merge.ambiguous"; : > "${FIXTURE_DIR}/merge.applied"
-merge_main; expect_rc 0; expect_out "result=merged pr=7 merge_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; expect_put_once; done_case
+merge_main; expect_merged; expect_put_once; done_case
 new_main_case main-merge-ambiguous-not-applied
 : > "${FIXTURE_DIR}/merge.ambiguous"
 merge_main; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
@@ -1878,7 +1975,7 @@ new_main_case main-merge-ambiguous-other-base
 merge_main; expect_rc 3; expect_out "result=unknown step=merge"; expect_put_once; done_case
 # main が最後の読み直しと PUT の間に動いた（マージコミットの 1 つ目の親が M でない）。
 new_main_case main-merge-verify-main-moved
-fixture commit "{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
+fixture commit "{\"sha\":\"${MERGE_SHA}\",\"parents\":[{\"sha\":\"${H2}\"},{\"sha\":\"${H}\"}]}"
 merge_main; expect_rc 3; expect_out "result=unknown step=verify"; expect_put_once; done_case
 new_main_case main-merge-refused
 echo 409 > "${FIXTURE_DIR}/merge.http"

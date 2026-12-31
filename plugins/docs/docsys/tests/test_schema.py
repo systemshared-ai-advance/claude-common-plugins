@@ -55,6 +55,18 @@ class Loading(unittest.TestCase):
             self.load({"enum": ["a"]})
         self.load({"type": "string", "enum": ["a"]})
 
+    def test_type_must_be_known(self):
+        for t in ("null", "", ["string", "null"], [""]):
+            with self.subTest(t), self.assertRaisesRegex(schemacheck.SchemaError, "unsupported type"):
+                self.load({"type": t})
+        with self.assertRaisesRegex(schemacheck.SchemaError, "enum needs an explicit scalar type"):
+            self.load({"type": [], "enum": ["a"]})
+        self.load({"type": ["string", "integer"], "enum": ["a"]})
+
+    def test_a_schema_must_be_an_object(self):
+        with self.assertRaisesRegex(schemacheck.SchemaError, r"\(root\)\.a: a schema must be an object"):
+            self.load({"type": "object", "properties": {"a": "string"}})
+
     def test_ref_with_trailing_newline_is_rejected(self):
         with self.assertRaises(schemacheck.SchemaError):
             self.load({"$ref": "#/$defs/a\n", "$defs": {"a": {"type": "string"}}})
@@ -80,6 +92,11 @@ class Phases(unittest.TestCase):
         out, errs, _ = check(self.S, {"n": "12", "s": "a", "b": "true"})
         self.assertEqual((out, errs), ({"n": 12, "s": "a", "b": True}, []))
 
+    def test_structure_errors_of_one_object(self):
+        self.assertEqual(check(self.S, {"extra": "1", "l": []})[1],
+                         [((), "missing required key 'n'"), ((), "missing required key 's'"),
+                          (("extra",), "unknown key 'extra'"), (("l",), "needs at least 1 item(s)")])
+
     def test_conversion_error_comes_first(self):
         _, errs, phase = check(self.S, {"n": "x", "s": [], "extra": "1"})
         self.assertEqual((phase, errs), (2, [(("n",), "cannot convert 'x' to integer")]))
@@ -90,6 +107,12 @@ class Phases(unittest.TestCase):
         self.assertEqual(check(self.S, {"n": "1", "s": "z", "l": []})[2], 4)
         self.assertEqual(check(self.S, {"n": "1", "s": "z"})[2], 5)
         self.assertEqual(check(self.S, {"n": "1", "s": "a" * 200})[2], 5)
+
+    def test_type_may_be_a_list(self):
+        s = {"type": ["string", "object"]}
+        self.assertEqual(check(s, "a")[1], [])
+        self.assertEqual(check(s, {"k": "v"})[1], [])
+        self.assertEqual(check(s, ["a"])[1:], ([((), "expected string or object, got array")], 3))
 
     def test_enum_tells_booleans_from_integers(self):
         s = {"type": ["integer", "boolean"]}

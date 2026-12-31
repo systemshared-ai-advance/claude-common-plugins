@@ -12,7 +12,7 @@ description: 対応表（references/sync-map.tsv）を保守する人が、HOME�
 - HOME: `~/.claude`（git + jj 併置、bookmark `main`）
 - TPS: `training-project-skills`（git、`main`）
 - CCP: `claude-common-plugins`（git + jj 併置、`main`、プラグインマーケットプレイス）
-- CDT: `claude-dev-template`（git + jj 併置、`main`。チーム配布用リポジトリテンプレート。同期対象は CLAUDE.md のみで、CCP の `templates/CLAUDE.md` を共通部の同期元とする variant。CDT 固有のテンプレート節を持つ）
+- CDT: `claude-dev-template`（git + jj 併置。変更は `develop` 宛ての PR で入れ、`main` には `develop` から届く。チーム配布用リポジトリテンプレート。同期対象は CLAUDE.md のみで、CCP の `templates/CLAUDE.md` を共通部の同期元とする variant。CDT 固有のテンプレート節を持つ）
 
 実際のパスは `${CLAUDE_PLUGIN_ROOT}/skills/config-sync/scripts/check-sync.sh` の既定値、または環境変数 `CONFIG_SYNC_HOME` / `CONFIG_SYNC_TPS` / `CONFIG_SYNC_CCP` / `CONFIG_SYNC_CDT` で解決する。
 
@@ -38,7 +38,7 @@ description: 対応表（references/sync-map.tsv）を保守する人が、HOME�
 4. variant クラスのペアは、同じ意味の変更を当てつつ TSV の `notes` に記載された既知差分を保存する意味編集で反映する。対象が多いときは Sonnet に委譲してよい。**全文コピーで上書きしない。** CDT の CLAUDE.md は CCP の `templates/CLAUDE.md` の variant なので、HOME の CLAUDE.md を直接反映せず、CCP の `templates/CLAUDE.md` を更新してから、共通部の変更だけを意味編集で CDT へ反映し、CDT 固有のテンプレート節を保存する。`cp` で全文上書きしない。 `skills/orchestration-core/` の委譲固定句を変更した場合は、CCP の `plugins/*/agents/*.md` の `## Output format` 節にも同等の行を手作業で入れる（HOME に対応物がないため自動同期されない）。
 5. `bash "${CLAUDE_PLUGIN_ROOT}/skills/config-sync/scripts/check-sync.sh"` を再実行する。mirror ペアがすべて `IDENTICAL` になっていること。
 6. 変更した語句を各ターゲットで `grep` し、実際に反映されていることを確認する。
-7. 拠点ごとに `/changelog-commit` を提案する。CCP は触ったプラグインの `plugins/<plugin>/.claude-plugin/plugin.json` の `version` も手作業でバンプする。CDT は jj でコミットする。`docs/CHANGELOG.md` の先頭に `## [X.Y.Z]` 見出しを追加すると GitHub Release が作成される（CDT の `.github/workflows` で release.yml が有効な間）ため、CDT のコミットはユーザーへの提案にとどめ、自動では実行しない。
+7. 拠点ごとに `/changelog-commit` を提案する。CCP は触ったプラグインの `plugins/<plugin>/.claude-plugin/plugin.json` の `version` も手作業でバンプする。CDT の変更は、CDT の規則（`.claude/rules/repository-workflow.md`）のとおり、Issue と `develop` 宛ての PR で入れる（`main` と `develop` へ直接コミットしない）。CDT で `/changelog-commit` を使うのは、リリース PR モードだけである。CDT の `release.yml` は `.github/optional-workflows/` にあり、既定では動かない。人間が `.github/workflows/` に写した後は、`docs/CHANGELOG.md` の先頭の `## [X.Y.Z]` 見出しの変更が `main` に届くと、GitHub Release が作成される。CDT の `CLAUDE.md` は共通の部分の一覧表 `.claude/common/manifest.tsv` の行なので、CDT で `bash scripts/apply-common.sh --update-manifest` を実行し、一覧表の変更を同じ PR に入れる。CDT のコミットと PR はユーザーへの提案にとどめ、自動では実行しない。
 
 ## 禁止事項
 

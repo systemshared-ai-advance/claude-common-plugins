@@ -47,7 +47,7 @@ Issue と既存のブランチ・PR を、上の「GitHub の操作の手段」�
 | `gate:blocked`、`ai:blocked`、`gate:needs-human` が付いていない | 同上 |
 | `claude/<n>-*` のブランチがない | `git ls-remote --heads origin 'claude/<n>-*'` の出力に、名前（2 列目）が `refs/heads/claude/<n>-` で始まる行がない（`ls-remote` のパターンは名前の末尾でも一致するため、出力が空かどうかでは判断しない）。コマンドが失敗したときは満たさないものとする |
 | この Issue を対象にした Open / Draft の PR がない | 表の下の「Open の PR」のコマンドの結果が `[]`。`head.ref` が `claude/<n>-` で始まるもの、または `body` に `#<n>` が単独のトークンとして含まれるもの（`#<n>0` や `#1<n>` は別の番号なので除く）を数える |
-| この Issue を対象にした `develop` にマージ済みの PR がない | 表の下の「マージ済みの PR」のコマンドの結果が `[]`。`head.ref` が `claude/<n>-` で始まるもの、または本文にクローズキーワード（大文字小文字を区別しない `close`、`closes`、`closed`、`fix`、`fixes`、`fixed`、`resolve`、`resolves`、`resolved` の後に空白と `#<n>`）を含むもの（`pickup.sh` の `merged_links` と同じ規則）を数える。`develop` にマージ済みで `main` に未到達の Issue は、Open で `ai:ready` も残るため、これで除く |
+| この Issue を対象にした `develop` にマージ済みの PR がない | 表の下の「マージ済みの PR」のコマンドの結果が `[]`。`head.ref` が `claude/<n>-` で始まるもの、または本文にクローズキーワード（大文字小文字を区別しない `close`、`closes`、`closed`、`fix`、`fixes`、`fixed`、`resolve`、`resolves`、`resolved` の後に、あれば `:`、続けて空白と `#<n>`）を含むもの（`pickup.sh` の `merged_links` と同じ規則）を数える。`develop` にマージ済みで `main` に未到達の Issue は、Open で `ai:ready` も残るため、これで除く |
 
 コマンド（`repo-workflow:issue-launch` の 1 章と同じ。`gh` の `--jq` ではなく `jq` に渡す。`gh` か `jq` が失敗したときは満たさないものとする）:
 
@@ -97,8 +97,8 @@ gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=develop&per_page
    2. 変更した範囲の試験: コミットしていない変更も含めるため、`git diff --name-only refs/remotes/origin/develop...HEAD`（コミット済み）、`git diff --name-only HEAD`（ステージ済みと未ステージ）、`git ls-files --others --exclude-standard`（未追跡）の出力を合わせて変更したファイルを求め、それを対象にするテストを実行する。例: `npx vitest run <テストファイル>` または `npm test -- <パス>`（JavaScript / TypeScript）、`pytest <パス>`（Python）、`go test ./<パッケージ>/...`（Go）、`bash <そのスクリプトのテスト>`（`scripts/run-checks.sh` の CHECKS にあるスクリプトを変えたとき）。変更した範囲にテストがない（ドキュメントだけの変更など）ときは、テストがないことと理由を記録する。
    3. `bash scripts/validate-repo.sh` を実行する。
 
-   全件の検査は、bugfix 以降に、実装のまとまりが終わり、所有者が動作を確かめる前に、`develop` の先頭で 1 回実行する（所有者が対話のセッションで依頼したとき、`repo-workflow:release-prep` の手順 1）。beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、成果物の確認の前にも全件の検査を求めない。AC の確認はどのフェーズでも行い、FAIL の AC は延期せずに止めて直す。
-4. `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、テスト（`**/tests/**`）、`REVIEW.md`）に触れる場合は、変更の内容（何をする変更か。ファイルのパスの一覧ではない）を PR 本文の「人間が見るべき点」に 1 行に 1 件ずつ書く（`repository-workflow.md` 第3節と 8 章）。`gate:needs-human` は付けず、ここで止まらない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く）。独立レビューでは `main` の版の `REVIEW.md`（`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として `git show <M>:REVIEW.md`）の確認項目を重点的に見る。
+   全件の検査は、フェーズ（`repo-workflow:pr-handoff` の「フェーズ」）が `production` のとき（`phase` のキーがないリポジトリを含む）に、実装のまとまりが終わり、所有者が動作を確かめる前に、`develop` の先頭で実行する（所有者が対話のセッションで依頼したとき、`repo-workflow:release-prep` の手順 1）。`bugfix` では、`production` へフェーズを変える `develop` -> `main` の PR の head で 1 回実行し、ほかの PR では求めない。beta までは、成果物の確認の前にも全件の検査を求めない。AC の確認はどのフェーズでも行い、FAIL の AC は延期せずに止めて直す。
+4. `.github/`、`.claude/`、`CLAUDE.md`、認証・認可、決済、DB マイグレーション、依存の定義ファイル、検査とレビューの定義（`scripts/*.sh`（`scripts/run-checks.sh` を含む）、`scripts/*.py`、テスト（`**/tests/**`）、`REVIEW.md`）に触れる場合は、変更の内容（何をする変更か。ファイルのパスの一覧ではない）を PR 本文の「人間が見るべき点」に 1 行に 1 件ずつ書く（`repository-workflow.md` 第3節と 8 章）。`gate:needs-human` は付けず、ここで止まらない（リポジトリの `.claude/rules/` の追加のゲートに当たるときを除く）。独立レビューでは `main` の版の `REVIEW.md`（`git rev-parse --verify 'refs/remotes/origin/main^{commit}'` で求めた sha を M として `git show <M>:REVIEW.md`）の確認項目を重点的に見る。
 5. 意味のある単位でコミットする。メッセージは `<type>: <description>`（`CONTRIBUTING.md`）。
 
 ## 4. 独立レビュー
@@ -113,7 +113,7 @@ beta まで（`repo-workflow:pr-handoff` の「フェーズ」）は、独立レ
 2. base が `develop` の Draft PR を、GitHub MCP の `create_pull_request`（`draft=true`）、または `gh api -X POST repos/{owner}/{repo}/pulls --input <JSON>` で作る（上の「GitHub の操作の手段」。ローカルのセッションでは `gh pr create --draft --base develop` でもよい）。本文は、`.github/PULL_REQUEST_TEMPLATE.md` の節構成と、`.claude/rules/repository-workflow.md` の第3節の順と節の名前に従い、要点だけを書く（ファイルを 1 件ずつ説明しない）。
    - `Closes #<issue>`
    - 「変更の要点」: 何をなぜ変えたかを数個の箇条書きで書く
-   - 「人間が見るべき点」: 判断が要る点、未解決のリスク、3 節の手順 4 の変更の内容、SKIPPED にした AC、Windows / macOS での確認が要るときはその理由を、1 行に 1 件ずつ書く（なければ「なし」）
+   - 「人間が見るべき点」: 判断が要る点、未解決のリスク、3 節の手順 4 の変更の内容、新しい依存を足したときはレジストリ、スコープ、名前の類似（typosquatting）の確認結果、`repository-workflow.md` の 8.1 に当たる変更、SKIPPED にした AC、Windows / macOS での確認が要るときはその理由を、1 行に 1 件ずつ書く（なければ「なし」）
    - 「受入基準の判定」: AC、判定（PASS / FAIL / SKIPPED）、根拠（1 行）の表
    - 「検査とレビュー」: 3 節の手順 3 の変更した範囲の試験と `bash scripts/validate-repo.sh` の結果（PASS / FAIL と対象コミット）、4 節の独立レビューの判定（対応していない指摘があればその件数。beta までは、4 節のとおり、`repo-workflow:pr-handoff` の手順 5 で行うと書く）
    - 規則がリポジトリごとの節を定めるときは、その節

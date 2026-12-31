@@ -25,7 +25,7 @@ description: 複数ステップ（3ステップ以上または複数ファイル
 | 10件超の同型タスク | Workflow ツール（各段は Sonnet / Opus）。ユーザーが workflow の使用を明示した場合に使い、明示がなければ概算コストを示して確認する。異種のタスクは件数によらず Agent の並列起動 |
 | 作業中にチームメイト同士の連絡が必要な作業 | Agent Teams（判定は routing.md、手順は `references/agent-teams.md`） |
 
-- `model` を省略したときのモデルは、エージェント定義の `model` → 環境変数 `CLAUDE_CODE_SUBAGENT_MODEL` → メインのモデルの順で決まる。定義に model を持つエージェントはその model で動く（`core-dev:planner` は opus、`core-dev:code-reviewer` と `core-dev:security-reviewer` は sonnet）。メインと異なるモデルに割り当てるタスクでは `model`（haiku / sonnet / opus / fable）を明示する。`subagent_type: fork` はメインのモデルで動き `model` 指定が効かないため、メインのモデルに割り当ててよいタスクにだけ使う。
+- `model` を省略したときのモデルは、エージェント定義の `model` → 環境変数 `CLAUDE_CODE_SUBAGENT_MODEL` → メインのモデル（サブエージェントが起動したときは、起動元のサブエージェントのモデル）の順で決まる。定義に model を持つエージェントはその model で動く（`core-dev:planner` は opus、`core-dev:code-reviewer` と `core-dev:security-reviewer` は sonnet）。組み込みの Explore と Plan は、`CLAUDE_CODE_SUBAGENT_MODEL` だけでは変わらず、メインのモデルで動く（メインが Fable のとき、Explore は、Claude のサブスクリプションか Console のアカウントで接続していれば Opus で動く）。`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`（v2.1.257 以降）を設定すると、`model` の指定とエージェント定義の `model` は使われず、サブエージェントは、fork と、サブエージェントで動く `model: inherit` のスキルを除いて、`CLAUDE_CODE_SUBAGENT_MODEL` のモデル（設定がなければメインのモデル。ただし組み込みの Explore は、上に書いた Explore のモデル）で動く。メインと異なるモデルに割り当てるタスクでは `model`（haiku / sonnet / opus / fable）を明示する。`subagent_type: fork` はメインのモデルで動き `model` 指定が効かないため、メインのモデルに割り当ててよいタスクにだけ使う。
 - 迷ったら `references/routing.md`「Step 2: 判定基準」で判定する。それでも迷えば一段安いモデルで試す。
 - effort は指定しない（エージェント定義・環境変数・セッション設定に従う）。ユーザーが明示したレベルだけ渡す（routing.md「effort の指定」）。
 - Codex はユーザーが明示的に指示したときだけ、レビュー専用で使う（routing.md の Codex ゲート）。

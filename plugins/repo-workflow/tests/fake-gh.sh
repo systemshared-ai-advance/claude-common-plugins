@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pickup.sh のテスト用の偽 gh（.github/scripts/tests/fake-gh.sh の方式）。`gh api` の GET を FIXTURE_DIR の JSON で応答する。
+# pickup.sh のテスト用の偽 gh。`gh api` の GET を FIXTURE_DIR の JSON で応答する。
 # --jq は受け付けない（pickup.sh は gh の出力を jq に渡すため。--jq の使用をテストで検出する）。応答は JSON をそのまま返す。
 # --paginate のとき <name>.p2.json があれば、2 ページ目として続けて出す（gh と同じく別々の JSON になる）。
 # パスから名前を決め、<name>.json を返す。なければ一覧の API は []、ci の runs は {"workflow_runs":[]} を返す。

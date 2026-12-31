@@ -1,8 +1,10 @@
 """diagsvg — 「青系フラット」の図解をSVGで描くための部品ライブラリ。
 
-前半（ヘッダー/フッター/箱/線/アイコン）は図の分野を問わず使える汎用部品。
-「UML固有の記号」の節（socket, diamond_end, artifact, component_box, node3d, classbox,
-lollipop, start/final, badge など）は references/uml.md の記法ルールと対で使う。
+前半（ヘッダー/フッター/箱/線/アイコン）の部品は、多くが図の分野を問わず使える。
+UML の記号は references/uml.md の記法ルールと対で使う。置き場所は次の 3 つの節に分かれる。
+  箱: node3d, classbox
+  線: lollipop, start, final, badge
+  UML固有の記号: socket, diamond_end, stereo, artifact, component_box
 
 使い方:
     d = Doc("UML 配置図")          # 1448x1086 キャンバス、ヘッダー付き
@@ -15,12 +17,12 @@ lollipop, start/final, badge など）は references/uml.md の記法ルール�
 import math
 from xml.sax.saxutils import escape
 
-INK = "#13294b"      # 線・文字
-TEXT = "#1b2a44"
-BAND = "#a9d3fb"     # 見出し帯
+INK = "#13294b"      # 線・矢じり・黒丸・アイコン
+TEXT = "#1b2a44"     # 文字
+BAND = "#a9d3fb"     # 見出し帯、立体の側面・上面
 BODY = "#eef6ff"     # 箱の本体
-SOFT = "#dcecfd"     # 立体の側面・上面
-ACCENT = "#0b6fd8"   # UMLロゴ・番号
+SOFT = "#dcecfd"     # コンポーネントのアイコンの塗り
+ACCENT = "#0b6fd8"   # ロゴ・タイトルの前半・番号の丸・楕円とひし形の輪郭
 RULE = "#2a8cf0"
 FOOT = "#e6f1fd"
 FONT = '"Noto Sans CJK JP","Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'
@@ -180,7 +182,7 @@ class Doc:
         self.over.append(f'<path d="M{s/2},0 L{-s/2},{-s*0.5} L{-s/2},{s*0.5} Z" fill="{INK}" transform="translate({x},{y}) rotate({angle})"/>')
 
     def start(self, x, y, r=27):
-        self.over.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{INK}"/>')
+        self.dot(x, y, r)
 
     def final(self, x, y, r=33):
         self.over.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#fff" stroke="{INK}" stroke-width="3"/><circle cx="{x}" cy="{y}" r="{r-8}" fill="{INK}"/>')
@@ -254,14 +256,15 @@ class Doc:
 <rect width="{self.w}" height="{self.h}" fill="#fff"/>
 {body}
 </svg>'''
-        open(path, "w", encoding="utf-8").write(svg)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(svg)
 
 
 def _gear():
     pts = []
     for i in range(16):
         a = math.pi * 2 * i / 16
-        r = 25 if (i // 1) % 2 == 0 else 19
+        r = 25 if i % 2 == 0 else 19
         for da in (-0.13, 0.13):
             pts.append(f"{28+r*math.cos(a+da):.1f},{28+r*math.sin(a+da):.1f}")
     return f'<polygon points="{" ".join(pts)}" fill="{INK}"/><circle cx="28" cy="28" r="7.5" fill="#fff"/>'

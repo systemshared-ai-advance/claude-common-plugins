@@ -1,0 +1,3 @@
+# expect: inconsistent indentation
+- a
+b: c

@@ -52,14 +52,14 @@ description: PR の作成前（PR を使わない場合は push 前）、「レ�
 呼び出し側が、リポジトリのフェーズとして `design`、`prototype`、`alpha`、`beta` のどれかを渡したときだけ、次の例外を使う。フェーズが渡されないとき、`bugfix` か `production` が渡されたとき、ほかの値が渡されたときは、例外を使わず、上の規則のままとする。このスキルはフェーズを自分では読まない（リポジトリの設定、Issue、PR、コメントから推測しない）。
 
 - セキュリティに関係しない HIGH の不具合だけが残るときは、呼び出し側がその指摘を 1 件ごとに Issue にすることを条件に、`VERDICT: REQUEST_CHANGES` にせず `VERDICT: APPROVE` とする。指摘は HIGH のまま一覧に残し、延期の対象であることを書く。
-- この例外が緩めるのは、セキュリティに関係しない HIGH の不具合だけである。CRITICAL、セキュリティの指摘、AC の FAIL が 1 件でも残れば、上の規則のとおり `VERDICT: REQUEST_CHANGES` とする。
+- この例外が緩めるのは、セキュリティに関係しない HIGH の不具合だけである。CRITICAL、セキュリティの指摘、AC の FAIL、不具合でない HIGH（重大な品質問題）が 1 件でも残れば、上の規則のとおり `VERDICT: REQUEST_CHANGES` とする。
 - セキュリティに関係するかどうかを決められない HIGH は、セキュリティの指摘として扱う。
 
 ## Pre-Review Requirements
 
 Before requesting review, ensure:
 
-- All automated checks (CI/CD) are passing (when CI runs on the PR). CI status values: `PASS`, `FAILED`, `UNKNOWN` (could not confirm), `NOT_CONFIGURED` (CI does not run on this PR). Only `PASS` counts as passing
-- If the PR does not exist yet, or CI does not run on the PR (the repository runs CI only after merge), the author gives the reviewer the local test results for the head commit under review (in the PR body or in the review request), and the reviewer records CI as `NOT_CONFIGURED` (`UNKNOWN` when CI will run once the PR is created). The independent review result is added to the PR after the review; it is not required before the first independent review
+- All automated checks (CI/CD) are passing (when CI runs on the PR). CI status values: `PASS`, `FAILED`, `UNKNOWN` (running, or could not confirm), `NOT_CONFIGURED` (CI has not run for the head commit of the PR, for example because the repository has not introduced CI). Only `PASS` counts as passing
+- If the PR does not exist yet, or CI does not run on the PR (the repository has not introduced CI, or runs it only after merge), the author gives the reviewer the local test results for the head commit under review (in the PR body or in the review request), and the reviewer records CI as `NOT_CONFIGURED` (`UNKNOWN` when CI will run once the PR is created). The independent review result is added to the PR after the review; it is not required before the first independent review
 - Merge conflicts are resolved
 - Branch is up to date with target branch

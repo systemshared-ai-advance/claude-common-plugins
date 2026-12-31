@@ -1,0 +1,2 @@
+# expect: a sequence cannot start on the line of a mapping value
+a: - x

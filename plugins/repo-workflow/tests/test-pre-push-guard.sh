@@ -68,9 +68,27 @@ run_case() {
 # run_raw expect raw-input label [PATH]
 run_raw() {
   local expect="$1" raw="$2" label="$3" path="${4:-$PATH}" out rc
-  out=$(printf '%s' "$raw" | env PATH="$path" "$BASH_BIN" "$GUARD" 2>/dev/null)
+  # jq が無いとき、ガードは標準入力を読まずに終わる。パイプで渡すと、printf が SIGPIPE で終わって pipefail により
+  # 終了コードが 141 になることがあるため、プロセス置換で渡す(終了コードはガードのものだけになる)。
+  out=$(env PATH="$path" "$BASH_BIN" "$GUARD" 2>/dev/null < <(printf '%s' "$raw"))
   rc=$?
   judge "$expect" "$rc" "$out" "$label"
+}
+
+# run_reason expect-reason cmd [cwd]
+# 標準出力の JSON 全体が、理由を expect-reason とする拒否の JSON に一致することを確認する。
+run_reason() {
+  local want="$1" cmd="$2" cwd="${3:-$REPO_FEAT}" out rc
+  out=$(MSYS2_ARG_CONV_EXCL="*" jq -n --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' | "$BASH_BIN" "$GUARD")
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    record 0 "[exit $rc, expected 0] $cmd"
+  elif printf '%s' "$out" | MSYS2_ARG_CONV_EXCL="*" jq -e --arg r "$want" \
+    '. == {hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}' >/dev/null 2>&1; then
+    record 1 "[reason] $cmd"
+  else
+    record 0 "[unexpected reason: $out] $cmd"
+  fi
 }
 
 # --- 既存ケース ---
@@ -184,6 +202,10 @@ run_case allow 'git push origin HEAD:refs/heads/claude/45-*'
 run_case deny  'jj git push --named claude/active-work=@'
 run_case deny  'jj git push --named=claude/active-work=@'
 run_case allow 'jj git push --named claude/45-x=@'
+run_case deny  'jj git push -r claude/active-work'
+run_case deny  'jj git push -rclaude/active-work'
+run_case deny  'jj git push -bclaude/active-work'
+run_case deny  'jj git push --revisions="claude/active-work..@"'
 run_case allow 'git push'                  "$REPO_FEAT"
 run_case allow 'git push origin'           "$REPO_FEAT"
 run_case allow 'git push origin HEAD'      "$REPO_FEAT"
@@ -248,6 +270,8 @@ run_case deny  'git push origin {main,x}'
 run_case deny  'git push origin {x,develop}'
 run_case deny  'git push origin {a,main,b}'
 run_case deny  'git push origin HEAD:{x,main}'
+run_case deny  'git push origin HEAD:refs/heads/{x,develop}'
+run_case deny  'git push origin HEAD:claude/{x,active-work}'
 run_case allow 'git push origin {x,y}'
 run_case allow 'git push origin claude/{a,b}'
 
@@ -335,7 +359,7 @@ run_case deny  'git push origin heads/main'
 run_case deny  'git push origin HEAD:heads/develop'
 
 # --- 13. ヒアドキュメント(claude-dev-template#36) ---
-# AC-001: 本文の行はファイルへ書く文字列であり、コマンドとして判定しない。
+# claude-dev-template#36 AC-001: 本文の行はファイルへ書く文字列であり、コマンドとして判定しない。
 run_case allow $'cat > ./f.md <<\'EOF\'\ngit push origin main\nEOF'
 run_case allow $'cat > ./f.md <<EOF\ngit push origin main\nEOF'
 run_case allow $'cat > ./f.md <<"EOF"\ngit push origin main\nEOF'
@@ -346,7 +370,7 @@ run_case allow $'cat > ./f.md <<\\EOF\ngit push origin develop\nEOF'
 run_case allow $'cat <<A <<\'B\'\ngit push origin main\nA\ngit push origin develop\nB'
 run_case allow $'cat > ./f.md <<EOF\ngit push origin main'
 run_case allow $'bash -c "cat <<EOF\ngit push origin main\nEOF"'
-# AC-002: 終端行の後の行はコマンドとして判定する。
+# claude-dev-template#36 AC-002: 終端行の後の行はコマンドとして判定する。
 run_case deny  $'cat > ./f.md <<\'EOF\'\ngit push origin main\nEOF\ngit push origin main'
 run_case deny  $'cat > ./f.md <<EOF\nx\nEOF\ngit push origin develop'
 run_case deny  $'cat > ./f.md <<-EOF\n\tx\n\tEOF\ngit push origin main'
@@ -430,6 +454,9 @@ run_case deny  'busybox sh -c "git push origin main"'
 # eval や bash -c の引数のコマンド置換の中のヒアドキュメントは、出力がコマンドとして実行されるため本文を判定する。
 run_case deny  $'eval "$(cat <<EOF\ngit push origin main\nEOF\n)"'
 run_case deny  $'bash -c "$(cat <<\'EOF\'\ngit push origin main\nEOF\n)"'
+# そう判定するのは引数の中だけで、後の行のヒアドキュメントの本文は読み飛ばす。
+run_case allow $'eval true\ncat <<EOF\ngit push origin main\nEOF'
+run_case allow $'bash -c "$(true)"\ncat <<EOF\ngit push origin main\nEOF'
 # git commit -m "$(cat <<'EOF' ...)" の本文はコミットメッセージであり、判定しない。
 run_case allow $'git commit -m "$(cat <<\'EOF\'\nfix: git push origin main を直す\nEOF\n)"'
 # 本文のコマンド置換の中の引用符の ) は括弧として数えない。
@@ -439,7 +466,7 @@ run_case deny  $'cat <<EOF\n$(echo \')\' ; git push origin main)\nEOF'
 run_case deny  $'cat <<E\\\nOF\nx\nEOF\ngit push origin main'
 run_case allow $'cat <<E\\\nOF\ngit push origin main\nEOF'
 
-# --- 10. --repo と現在ブランチ(claude-dev-template#55) ---
+# --- 14. --repo と現在ブランチ(claude-dev-template#55) ---
 # git は --repo を指定しても、1 番目の位置引数があればそれをリポジトリとして使う(git push --help:
 # "If both are specified, the command-line argument takes precedence")。git push --repo main x は
 # リモート x へ現在ブランチを push するため、現在ブランチが main / develop なら拒否する。
@@ -462,7 +489,7 @@ for repo_case in "$REPO_DEV deny" "$REPO_MAIN deny" "$REPO_FEAT allow"; do
   run_case allow 'git push origin claude/1-x'        "$d"
 done
 
-# --- 11. PR のマージ（gh pr merge、REST の merge と merges、GraphQL の mergePullRequest） ---
+# --- 15. PR のマージ（gh pr merge、REST の merge と merges、GraphQL の mergePullRequest） ---
 # develop へのマージは plugin_sha から写した merge-pr.sh だけで行う（.claude/rules/repository-workflow.md 3.1）。
 # hook はコマンド行だけを調べるため、bash <写したファイル> merge ... は許可される。
 run_case deny  'gh pr merge 7'
@@ -472,6 +499,7 @@ run_case deny  'gh pr merge --admin 7'
 run_case deny  'gh pr merge'
 run_case deny  'gh pr -R owner/repo merge 7'
 run_case deny  'gh -R owner/repo pr merge 7'
+run_case deny  'gh --repo owner/repo pr merge 7'
 run_case deny  '/usr/bin/gh pr merge 7'
 run_case deny  'cd x && gh pr merge 7 --squash'
 run_case deny  'bash -c "gh pr merge 7"'
@@ -534,7 +562,7 @@ run_case allow 'echo gh pr merge 7'
 run_case allow 'git commit -m "gh pr merge を拒否する"'
 run_case allow 'gh issue edit 7 --add-label gate:needs-human'
 
-# --- 12. gh api による main / develop への書き込みと、PR のブランチの更新 ---
+# --- 16. gh api による main / develop への書き込みと、PR のブランチの更新 ---
 # Contents API の PUT / DELETE は、branch の指定がない(デフォルトブランチ main に書く)か、main / develop を指すとき拒否する。
 run_case deny  'gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA=='
 run_case deny  'gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f branch=main'
@@ -545,6 +573,17 @@ run_case deny  'gh api -X DELETE repos/o/r/contents/a.md -f message=x -f sha=abc
 run_case deny  'gh api repos/o/r/contents/a.md -f message=x -f content=eA== -f branch=main'
 run_case deny  'gh api -X PUT repos/o/r/contents/a.md --input body.json'
 run_case deny  'gh api -X PUT repos/o/r/contents/a.md -f branch=claude/active-work'
+run_case deny  'gh api -X PUT repos/o/r/contents/a.md --raw-field=branch=develop'
+run_case deny  'gh api -X PUT repos/o/r/contents/a.md -f branch='
+# --input は、-f などで作業ブランチを指していても、本文の branch を読めないため拒否する。
+run_case deny  'gh api -X PUT repos/o/r/contents/a.md --input=body.json -f branch=claude/7-x'
+run_case deny  'gh api repos/o/r/pulls/7/merge --input=body.json'
+# branch を複数回渡したときは、最後の値で判定する。
+run_case deny  'gh api -X PUT repos/o/r/contents/a.md -f branch=claude/7-x -Fbranch=main'
+run_case allow 'gh api -X PUT repos/o/r/contents/a.md -f branch=main --field branch=claude/7-x'
+# フィールドでないオプションの値の branch=... は、branch の指定ではない。
+run_case deny  'gh api -X PUT repos/o/r/contents/a.md -H branch=claude/7-x -f message=x'
+run_case allow 'gh api -X PUT repos/o/r/contents/a.md -H branch=main -f branch=claude/7-x'
 run_case allow 'gh api -X PUT repos/o/r/contents/a.md -f message=x -f content=eA== -f branch=claude/7-x'
 run_case allow 'gh api repos/o/r/contents/README.md'
 run_case allow 'gh api "repos/o/r/contents/README.md?ref=main"'
@@ -576,6 +615,47 @@ run_case allow 'gh api -X POST repos/o/r/issues/7/labels -f "labels[]=gate:needs
 run_case allow 'gh api -X DELETE repos/o/r/issues/7/labels/work:in-progress'
 run_case allow 'gh api -X POST repos/o/r/issues/7/comments -f body=x'
 run_case allow 'gh api -X PATCH repos/o/r/pulls/7 -F draft=false'
+
+# --- 17. 拒否の理由と警告の文面 ---
+# 理由は Claude がそのまま読んで次の操作を決めるため、種類ごとに文面の全体を確認する。
+PUSH_ADVICE='。main / develop への直接 push と force push は行いません。作業ブランチ(claude/<issue-number>-<slug>)を push し、develop 宛の PR を作成してください。'
+LOCK_TEXT='claude/active-work への push は禁止です。ロックは repo-workflow の `pickup.sh`(plugin_sha から一時ディレクトリに写したもの)だけで操作する。'
+MERGE_TEXT='PR のマージは plugin_sha から一時ディレクトリに写した repo-workflow の `merge-pr.sh` だけで行います(.claude/rules/repository-workflow.md 3.1)。gh pr merge、gh api によるマージ、auto-merge の有効化は行いません。'
+UPDATE_BRANCH_TEXT='PR のブランチの更新(gh pr update-branch、pulls/<n>/update-branch)は行いません。develop への追随は作業ブランチで git merge refs/remotes/origin/develop を実行して push します(.claude/rules/repository-workflow.md 3.1 の手順 3)'"$PUSH_ADVICE"
+API_WRITE_TEXT='gh api による main / develop / claude/active-work への書き込み(Contents API の PUT / DELETE、Git refs API の GET 以外)は禁止です。作業ブランチに git push し、develop 宛の PR を作成してください'"$PUSH_ADVICE"
+DELETE_TEXT='リモート ref の削除は禁止です。ref の削除は人間が GitHub の UI から行ってください'"$PUSH_ADVICE"
+run_reason "main / develop への push は禁止です$PUSH_ADVICE"        'git push origin main'
+run_reason "force push は禁止です$PUSH_ADVICE"                      'git push --force-with-lease origin claude/1-x'
+run_reason "force push は禁止です$PUSH_ADVICE"                      'git push -uf origin claude/1-x'
+run_reason "force push(+refspec)は禁止です$PUSH_ADVICE"             'git push origin +claude/1-x'
+run_reason "git push --mir は全ブランチを対象とするため禁止です$PUSH_ADVICE" 'git push --mir origin'
+run_reason "$DELETE_TEXT"                                           'git push origin --delete claude/5-foo'
+run_reason "$DELETE_TEXT"                                           'git push origin :claude/5-foo'
+run_reason "現在のブランチ(main)への push は禁止です$PUSH_ADVICE"    'git push' "$REPO_MAIN"
+run_reason "現在のブランチ(develop)への push は禁止です$PUSH_ADVICE" 'git push origin HEAD' "$REPO_DEV"
+run_reason "$LOCK_TEXT"                                             'git push origin HEAD:claude/active-work'
+run_reason "$LOCK_TEXT"                                             'git push origin "refs/heads/*:refs/heads/*"'
+run_reason "$LOCK_TEXT"                                             'git push' "$REPO_LOCK"
+run_reason "$LOCK_TEXT"                                             'jj git push --named claude/active-work=@'
+run_reason "jj git push --tracked は禁止です$PUSH_ADVICE"           'jj git push --tracked'
+run_reason "main / develop への push は禁止です$PUSH_ADVICE"        'jj git push -bmain'
+run_reason "main / develop への push は禁止です$PUSH_ADVICE"        'jj git push -r main'
+run_reason "main / develop を含む push は禁止です$PUSH_ADVICE"      'jj git push --revisions=main'
+run_reason "$MERGE_TEXT"                                            'gh pr merge 7'
+run_reason "$MERGE_TEXT"                                            'gh api -X PUT repos/o/r/pulls/7/merge'
+run_reason "$UPDATE_BRANCH_TEXT"                                    'gh pr update-branch 7'
+run_reason "$UPDATE_BRANCH_TEXT"                                    'gh api -X PUT repos/o/r/pulls/7/update-branch'
+run_reason "$API_WRITE_TEXT"                                        'gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc'
+run_reason "$API_WRITE_TEXT"                                        'gh api -X PUT repos/o/r/contents/a.md -f branch=main'
+# 複数の理由に当たるコマンドでは、先に現れたものを理由にする。
+run_reason "$MERGE_TEXT"                                            'gh pr merge 7; git push origin main'
+run_reason "main / develop への push は禁止です$PUSH_ADVICE"        $'cat <<EOF\n$(git push origin main)\nEOF\ngh pr merge 7'
+warning=$(env PATH="$NOJQ_BIN" "$BASH_BIN" "$GUARD" 2>&1 >/dev/null </dev/null)
+if [ "$warning" = 'pre-push-guard: jq が見つからないため判定をスキップします(fail-open)' ]; then
+  record 1 '[stderr] jq missing: 警告の文面'
+else
+  record 0 "[unexpected stderr: $warning] jq missing: 警告の文面"
+fi
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

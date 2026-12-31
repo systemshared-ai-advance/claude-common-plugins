@@ -1,4 +1,4 @@
-"""8枚のUML図を umlsvg で生成する（UML正確性レビュー反映版）。
+"""8枚のUML図を diagsvg で生成する（UML正確性レビュー反映版）。
 座標は元画像(1448x1086)のピクセル値を基準にしている。修正点は UML_review.md を参照。"""
 import os
 import sys
