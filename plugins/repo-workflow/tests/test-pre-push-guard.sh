@@ -1433,6 +1433,11 @@ run_case deny  $'( cat <<EOF\n$(git switch main)\nEOF\n); git push' "$REPO_FEAT"
 run_case deny  $'bash <<EOF && git push\ngit switch main\nEOF'  "$REPO_FEAT"
 run_case deny  $'true && bash <<EOF &&\ngit switch main\nEOF\ngit push' "$REPO_FEAT"
 run_case deny  $'false && bash <<EOF\ngit switch -c claude/n\nEOF\ngit push' "$REPO_SW"
+run_case deny  $'bash <<EOF && bash -c "git push"\ngit switch main\nEOF' "$REPO_FEAT"
+run_case deny  $'bash <<EOF; echo $(git push)\ngit switch main\nEOF' "$REPO_FEAT"
+run_case deny  $'bash <<A && git push && bash <<B\ngit switch main\nA\necho\nB' "$REPO_FEAT"
+run_case allow $'git push && bash <<EOF\ngit switch main\nEOF'  "$REPO_FEAT"
+run_case allow $'git push -u origin HEAD && gh pr create --body-file - <<EOF\nRun `git switch main` first\nEOF' "$REPO_FEAT"
 run_case allow $'bash <<EOF && git push\necho; cd /\nEOF'       "$REPO_FEAT"
 run_case allow $'git commit -F - <<EOF && git push\ngit switch main\nEOF' "$REPO_FEAT"
 # 呼び出していない関数の本体の exit と、* の分岐がある case。
@@ -1444,6 +1449,12 @@ run_case deny  'case "$1" in a) git switch claude/x || exit 1;; "*") exit 1;; es
 run_case deny  'case "$1" in a) git switch claude/x || exit 1;; \*) exit 1;; esac; git push' "$REPO_SW"
 run_case deny  'case "$1" in a) git switch claude/x || exit 1;; b*) exit 1;; esac; git push' "$REPO_SW"
 run_case deny  'case "$1" in a) git switch claude/x;; *) ;; esac; git push' "$REPO_SW"
+# ファイルの取り出しは失敗しうる。失敗した側の push は、現在ブランチで判定する。
+run_case allow 'if git checkout -q main -- f.txt; then echo; else git push; fi' "$REPO_FEAT"
+run_case deny  'if git checkout -q main -- f.txt; then echo; else git push; fi' "$REPO_SW"
+# 空の配列の代入は関数の定義ではないため、次の複合コマンドは実行される。
+run_case allow $'args=()\nif true; then git switch -c claude/q1; else git switch -c claude/q2; fi\ngit push -u origin HEAD' "$REPO_SW"
+run_case deny  $'args ()\nif true; then git switch -c claude/q1; else git switch -c claude/q2; fi\ngit push -u origin HEAD' "$REPO_SW"
 # 実行されないと読んだ push も、読み違えに備えて拒否する。
 run_case deny  'exit 1; git push'                               "$REPO_CO"
 # || exit は、後にパイプ、サブシェル、& があっても働く。

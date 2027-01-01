@@ -133,6 +133,8 @@
 #   - 上記以外で本文を実行するコマンド(python -c 'exec(input())'、perl など)は検出しない。
 #   - 本文がシェルへ渡るかは開始行のセグメントだけで判定する(cat <<EOF | の次の行のシェルと、exec 0<&3 のような
 #     fd の付け替えは追跡しない)。
+#   - 開始行の後ろにある、ブランチの名前を書かない push は、本文の中の切り替えの後の状態でも判定する。git -C を付けた push も
+#     シェルのディレクトリで調べるため、拒否しすぎることがある。
 #   - 行継続(行末の \)の次の行にある終端の語のうち、<<- の先頭のタブの後にあるものと、置換の中で直後に ) があるものは、
 #     終端として読まない。行末の CR は、\ の後のものを含めて取り除いてから読む。
 #
@@ -196,6 +198,8 @@ SUBST_NEST=0
 SUBST_OFF=0
 # 1 のとき、ヒアドキュメントの本文をコマンドとして判定する(eval の引数と、コマンド置換を含むシェル -c の引数の中)。
 HD_EXEC=0
+# 現在のブランチへの push を判定した回数(ヒアドキュメントの開始行の後ろに push があったかを調べるため)。
+NAMELESS=0
 
 deny() {
   REASON="$1"
@@ -595,6 +599,9 @@ track_switch() {
         BRANCH=""
       fi
       record_branch "$REPO" "$NEW_BRANCH" "$BRANCH"
+    else
+      # ファイルの取り出しは失敗しうる。
+      sure=0
     fi
     add_loaded "$ok"; ok="$UNION"
     union "$failed" "$w$SEP_WORLD"; failed="$UNION"
@@ -613,7 +620,7 @@ is_branch_subst() {
 # 状態がないとき(exit の後)は、実行されないと読み違えている場合に備えて、決められないものとして扱う。
 check_current_branch() {
   local r="$WORLDS" found="" differ=0
-  nameless=1
+  NAMELESS=$((NAMELESS + 1))
   [ -n "$r" ] || { deny "$UNKNOWN_BRANCH_REASON"; return; }
   while [ -n "$r" ]; do
     load_world "${r%%"$SEP_WORLD"*}"; r="${r#*"$SEP_WORLD"}"
@@ -1599,8 +1606,8 @@ process_line() {
   local -a group_kind=() group_before=() group_list=() group_and=() group_or=() group_else=() group_out=() group_pipe=() group_not=()
   local -a group_exited=() group_done=() group_fn=()
   # セグメントの先頭の語を読んでいるか(2 は、複合コマンドの終わりの直後)、! の数(0 か 1)、複合コマンドを始めたか(2 は case)、終えたか、次の語が名前か、
-  # coproc の後か(nameless は、読んでいる行にブランチの名前を書かない push があるか)。次の { } か ( ) が関数の本体か、case のパターンを読んでいるか。
-  local nameless=0 lead=1 seg_not=0 seg_opened=0 seg_closed=0 seg_name=0 seg_coproc=0 fn_next=0 pattern=0
+  # coproc の後か(hd_mark は、行の最初のヒアドキュメントを読んだときの NAMELESS)。次の { } か ( ) が関数の本体か、case のパターンを読んでいるか。
+  local hd_mark=0 lead=1 seg_not=0 seg_opened=0 seg_closed=0 seg_name=0 seg_coproc=0 fn_next=0 pattern=0
   # 語の中の置換と変数を取り除いたもの(mark_expansion)と、is_arith が調べた括弧の対応。
   local plain="" plain_at=0 expanded=0 brace_from=0 paren_known=0
   local -a paren_match=()
@@ -1708,6 +1715,7 @@ process_line() {
             elif [ "$c${nx:0:1}" = '<<' ]; then
               # ヒアドキュメント。
               read_heredoc_word "$line" $((i + 2))
+              [ "${#hd_words[@]}" -gt 0 ] || hd_mark=$NAMELESS
               hd_words+=("$HD_WORD"); hd_tabs+=("$HD_TABS"); hd_quoted+=("$HD_QUOTED"); hd_worlds+=("$WORLDS")
               i=$((HD_END - 1))
             else
@@ -1765,7 +1773,8 @@ process_line() {
               case_base="${paren_case[parens]}"
               # 名前の後の ( ) は関数の定義で、次の { } か ( ) が本体である。
               body="${line:paren_at[parens]+1:i-paren_at[parens]-1}"
-              [ -n "${body//[[:space:]]/}" ] || fn_next=1
+              # 空の配列の代入(名前=( ))は、関数の定義ではない。
+              [ -n "${body//[[:space:]]/}" ] || [ "${line:paren_at[parens]-1:1}" = '=' ] || fn_next=1
             elif [ "$sub" = 1 ]; then
               SUBST_LEN=$((i + 1))
               take_list_status
@@ -1788,9 +1797,8 @@ process_line() {
             union "$last_failed" "$WORLDS"; last_failed="$UNION"
             [ -z "$after_and" ] || { union "$after_and" "$WORLDS"; after_and="$UNION"; }
             [ -z "$after_or" ] || { union "$after_or" "$WORLDS"; after_or="$UNION"; }
-            [ "$nameless" = 0 ] || check_current_branch shell
+            [ "$NAMELESS" = "$hd_mark" ] || check_current_branch shell
           fi
-          nameless=0
           line_shell=0 ;;
         ';') end_seg ';'; gl=0 ;;
         '&'|'|')
