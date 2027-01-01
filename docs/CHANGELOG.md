@@ -18,7 +18,7 @@ push のガード `pre-push-guard.sh` の修正である。0.1.36 で入った�
 ### 変更
 - `pre-push-guard.sh`: `main` か `develop` にいて、`git switch claude/x; git push` のように、切り替えと push を `;` か改行でつないだものは、拒否するようになった（切り替えが失敗すると `main` へ push するため）。`git switch claude/x && git push`、`git switch claude/x || exit 1`、または `git push origin claude/x` の形で書く。拒否の理由にも、この書き方を示す。まだないブランチを現在のコミットから作るだけの `git checkout -b claude/new; git push` は、今までどおり許可する。開始点を書いたもの（`git checkout -b claude/new origin/develop`）は、変更があると失敗しうるため、`&&` でつなぐ
 - `pre-push-guard.sh`: `||` の後の `cd` と切り替えは、「決められない」とせずに、実行されたときと、されなかったときの両方で判定する。どちらも作業ブランチなら許可する
-- `pre-push-guard.sh`: `exit` の後に続く、ブランチの名前を書かない `git push` は、実行されないものでも拒否する（読み違えに備えるため）。`git switch claude/x || exit 1; git push` は許可する
+- `pre-push-guard.sh`: `exit` の後に続く、ブランチの名前を書かない `git push` は、実行されないものでも拒否する（読み違えに備えるため）。`git switch claude/x || exit 1; git push` は許可する。`( )` と `bash -c` の中の `exit` は終了コードを見ないため、`(git switch claude/x || exit 1) && git push` は `main` では拒否する
 - `pre-push-guard.sh`: `command -v` と `command -V` の引数は、実行されないため判定しない
 
 ### consumer が `plugin_sha` を上げるとき

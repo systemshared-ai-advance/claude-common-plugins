@@ -99,8 +99,11 @@
 #     main / develop / claude/active-work を指す、または --input で本文を渡すもの。
 #
 # 既知の制限(現在ブランチの解決):
-#   - ループの本体は 1 回だけ実行するものとして扱う(2 回目の始まりの状態は反映しない)。set -e と、関数の中の exit や return で
-#     終わることは反映しない(git switch x || die の後は、失敗したときも続くものとして扱う)。
+#   - ループの本体は 1 回だけ実行するものとして扱う(2 回目の始まりの状態は反映しない)。break、continue、return の後も、
+#     続くときの状態を残す。set -e と、呼び出した関数の中の exit で終わることは反映しない(git switch x || die の後は、
+#     失敗したときも続くものとして扱う)。
+#   - ( ) と bash -c の中の exit は、終了コードによらず、成功と失敗のどちらにもなりうるものとして扱う
+#     ((git switch x || exit 1) && git push は、元のブランチでも判定する)。
 #   - 1 つのコマンドの中で、とりうる状態(ディレクトリとブランチの組)が 16 を超えると「決められない」になる。
 #   - パイプと & で同時に動くコマンドも、書いた順に実行するものとして扱う(git push | git checkout main など、
 #     実行の順序で結果が変わるものは判定できない)。
@@ -420,6 +423,8 @@ change_dir() {
     # +N、-N、-n は、積んだ順序を変えるか、積んだものを取り除く。
     DIR=""; DIR_STACK=""
   elif [ "$cmd" = popd ] || { [ "$cmd" = pushd ] && [ "$given" = 0 ]; }; then
+    # 積んだものがないことが分かっているとき(change_dirs が置く !)は、失敗して移らない。
+    [ "${DIR_STACK%%$'\n'*}" != '!' ] || return 0
     # 引数のない pushd は、現在のディレクトリと、最後に積んだものを入れ替える。
     DIR="${DIR_STACK%%$'\n'*}"; DIR_STACK="${DIR_STACK#*$'\n'}"
     [ "$cmd" = popd ] || DIR_STACK="$old"$'\n'"$DIR_STACK"
@@ -452,8 +457,8 @@ change_dirs() {
       unsure=1
       add_loaded "$out"; out="$UNION"
       load_world "$w"
-      # 積んだものがないときの popd は失敗して移らない。移れなかった pushd の後の popd を、移らないものとして扱う。
-      if [ "$1" = pushd ] && [ -z "$DIR_STACK" ]; then DIR_STACK="$DIR"$'\n'; fi
+      # 移れなかった pushd は何も積まない。その後の popd は、積んだものがなければ失敗して移らない。
+      if [ "$1" = pushd ] && [ -z "$DIR_STACK" ]; then DIR_STACK='!'$'\n'; fi
       add_loaded "$failed"; failed="$UNION"
       continue
     fi
@@ -552,14 +557,15 @@ creates_new_branch() {
   shift 3
   for arg in "$@"; do
     case "$arg" in
-      -q|--quiet|HEAD|@) ;;
+      -q|--quiet) ;;
+      HEAD|@) n=$((n + 100)) ;;
       "$opt"|"-q${opt#-}"|"$long") n=$((n + 1)) ;;
       "$opt$name"|"-q${opt#-}$name"|"$long=$name") n=$((n + 11)) ;;
       "$name") n=$((n + 10)) ;;
       *) return 1 ;;
     esac
   done
-  [ "$n" = 11 ] && git check-ref-format --branch "$name" >/dev/null 2>&1 || return 1
+  [[ "$n" = 11 || "$n" = 111 ]] && git check-ref-format --branch "$name" >/dev/null 2>&1 || return 1
   # 変数や置換で書いた名前は分からない。同じコマンドの中で、前に作ったか切り替えたブランチは、既にある。
   case "$name" in *[\$\`]*) return 1 ;; esac
   case "$BRANCHES" in *$'\t'"$name"$'\t'*|*$'\t'"$name"$'\n'*) return 1 ;; esac
@@ -1048,10 +1054,18 @@ check_segment() {
     exit)
       # この後は実行されない。子のシェルの中なら、その外に戻るときに rejoin_exited が戻す。
       # 引数は終了コードだけである(exit --help は終了しない)。
-      case "$wrap$maybe${rest[1]+ }${rest[0]-}" in
-        0-*|command0-*|builtin0-*|*' '*) ;;
-        0*|command0*|builtin0*) union "$exited" "$WORLDS"; exited="$UNION"; WORLDS="" ;;
+      [ "${#rest[@]}" -le 1 ] && [[ "${rest[0]-}" != -* ]] || wrap=-
+      case "$wrap$maybe" in
+        0|command0|builtin0) union "$exited" "$WORLDS"; exited="$UNION"; WORLDS="" ;;
       esac ;;
+    break|continue|return)
+      # 後の exit で、ループか関数をここで終えたときの状態を失わないように、それを終えた後の状態に加える。
+      for ((k = groups - 1; k >= 0; k--)); do
+        case "$base ${group_kind[k]}" in
+          'return function'|break\ for|break\ select|break\ while|break\ until|continue\ for|continue\ select|continue\ while|continue\ until)
+            union "${group_out[k]}" "$WORLDS"; group_out[k]="$UNION" ;;
+        esac
+      done ;;
     'case') [ "$maybe" = 1 ] || case_open=$((case_open + 1)) ;;
     'esac') [ "$maybe" = 1 ] || case_open=$((case_open - 1)) ;;
   esac
@@ -1073,9 +1087,9 @@ flush_tok() {
   if [ "$has" = 1 ]; then
     case "$redir" in
       '')
-        if [ "$lead" = 2 ]; then
-          # 複合コマンドの終わりの直後には、区切りなしで then、} などを書ける。
-          lead=0
+        if [ "$lead" = 2 ] || { [ "$lead" = 1 ] && [ "${#tok[@]}" = 0 ] && [[ "$prev_sep" = ')' || "$prev_sep" = '((' ]]; }; then
+          # 複合コマンド、( )、(( )) の終わりの直後には、区切りなしで then、} などを書ける。
+          [ "$lead" = 1 ] || lead=0
           case "$cur" in
             then|do|else|elif|'}'|fi|done|'esac')
               w="$cur"; cur=""; has=0
@@ -1663,7 +1677,7 @@ process_line() {
         '}')
           if [ "$sub" = 2 ] && [ "$has" = 0 ] && [ "$lead" != 0 ] && [ "$groups" = 0 ] && [ "$parens" = 0 ]; then
             # 置換 ${ コマンド; } の終わり。
-            [ "$lead" = 1 ] || end_seg ';'
+            end_seg ';'
             SUBST_LEN=$((i + 1))
             take_list_status
             rejoin_shell
