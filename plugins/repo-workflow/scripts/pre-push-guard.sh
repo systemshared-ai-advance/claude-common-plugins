@@ -60,7 +60,8 @@
 #     判定し、どちらかが拒否の対象なら拒否する。&& と || でつないだもの、if、for、while、until、case の分岐、関数の本体を、
 #     成功したときと失敗したときに分けて追う(git switch x && git push は x だけ、git switch x; git push は、x と元のブランチの
 #     両方で判定する)。|| exit は、失敗したときに後が実行されないものとして扱う。まだないブランチを現在のコミットから作るだけの
-#     git checkout -b / git switch -c と、あるディレクトリへの cd は、成功するものとして扱う。
+#     git checkout -b / git switch -c(開始点の指定がないか HEAD のもの)と、あるディレクトリへの cd は、成功するものとして扱う。
+#     exit の後などの、実行されないと読んだ push も、ブランチの名前を書いていなければ、読み違えに備えて拒否する。
 #   - jj: 先頭コマンドが jj のとき、グローバルオプションを読み飛ばし git push だけを判定する。
 #     --all と --tracked、main・develop を指す -b・--bookmark / -r・--revisions、
 #     claude/active-work を指す -b・--bookmark / -r・--revisions / --named を拒否する。
@@ -324,7 +325,7 @@ UPDATE_BRANCH_REASON="PR のブランチの更新(gh pr update-branch、pulls/<n
 API_WRITE_REASON="gh api による main / develop / claude/active-work への書き込み(Contents API の PUT / DELETE、Git refs API の GET 以外)は禁止です。作業ブランチに git push し、develop 宛の PR を作成してください"
 MERGE_REASON="PR のマージは plugin_sha から一時ディレクトリに写した repo-workflow の \`merge-pr.sh\` だけで行います(.claude/rules/repository-workflow.md 3.1)。gh pr merge、gh api によるマージ、auto-merge の有効化は行いません"
 
-UNSURE_BRANCH_HINT="。前の cd、git checkout、git switch が失敗したとき、または実行されなかったときに、このブランチへ push します。git push origin <ブランチの名前> の形で書くか、切り替えと push を && でつないでください"
+UNSURE_BRANCH_HINT="。この時点のブランチは、前の cd、git checkout、git switch が成功したかどうかで変わり、その 1 つがこのブランチです。git push origin <ブランチの名前> の形で書くか、作業ブランチへの切り替えと push を && でつないでください"
 UNKNOWN_BRANCH_REASON="現在のブランチを決められないため、ブランチの名前を書かない git push(refspec がないもの、HEAD や @ で書いたもの)は禁止です。git push origin <ブランチの名前> の形で書いてください"
 
 # $1 が絶対パスか(Windows のドライブ文字 C:/ と C:\、\ で始まるパスを含む)。
@@ -438,15 +439,29 @@ change_dir() {
   PREV_DIR="$old"
 }
 
-# WORLDS のすべての状態で、cd / pushd / popd を実行する。
+# WORLDS のすべての状態で、cd / pushd / popd を実行する。移る先が決まらないときは失敗しうるため、移らない状態を FAILED に置く。
 change_dirs() {
-  local r="$WORLDS" out=""
+  local r="$WORLDS" w out="" failed="" unsure=0
   while [ -n "$r" ]; do
-    load_world "${r%%"$SEP_WORLD"*}"; r="${r#*"$SEP_WORLD"}"
+    w="${r%%"$SEP_WORLD"*}"; r="${r#*"$SEP_WORLD"}"
+    load_world "$w"
     change_dir "$@"
+    if [ -n "$DIR" ]; then
+      add_loaded "$failed"
+    else
+      unsure=1
+      add_loaded "$out"; out="$UNION"
+      load_world "$w"
+      # 積んだものがないときの popd は失敗して移らない。移れなかった pushd の後の popd を、移らないものとして扱う。
+      if [ "$1" = pushd ] && [ -z "$DIR_STACK" ]; then DIR_STACK="$DIR"$'\n'; fi
+      add_loaded "$failed"; failed="$UNION"
+      continue
+    fi
+    failed="$UNION"
     add_loaded "$out"; out="$UNION"
   done
   WORLDS="$out"
+  if [ "$unsure" = 1 ]; then FAILED="$failed"; SPLIT=1; SURE=0; fi
 }
 
 # git checkout / git switch($2)の引数 $3 以降から、$1 で実行した後の現在ブランチを NEW_BRANCH に設定する。
@@ -471,8 +486,8 @@ branch_after_switch() {
       --force) ;;
       --*)
         g="${arg#--}"; g="${g%%=*}"
-        if abbrev_of "$g" patch pathspec-from-file; then
-          # ファイルの取り出しである。
+        if [ "$cmd" = checkout ] && abbrev_of "$g" patch pathspec-from-file; then
+          # ファイルの取り出しである(switch にはないオプションで、--p は --progress の省略形になる)。
           return 1
         elif abbrev_of "$g" conflict; then
           [[ "$arg" == *=* ]] || skip=1
@@ -492,7 +507,7 @@ branch_after_switch() {
           case "$g" in
             ["$create"]) want=1 ;;
             ["$create"]?*) NEW_BRANCH="${g:1}"; created=1; break ;;
-            p*) return 1 ;;
+            p*) [ "$cmd" != checkout ] || return 1 ;;
             d*) detach=1 ;;
             t*) track=1 ;;
           esac
@@ -529,15 +544,17 @@ branch_after_switch() {
   NEW_BRANCH="$arg"
 }
 
-# ディレクトリ $1 での git checkout / git switch($3 以降は引数)が、まだないブランチ $2 を現在のコミットから作るだけで、
+# ディレクトリ $1 での git checkout / git switch($3。$4 以降は引数)が、まだないブランチ $2 を現在のコミットから作るだけで、
 # 失敗するとは考えにくいものか。
 creates_new_branch() {
-  local dir="$1" name="$2" arg n=0 p
-  shift 2
+  local dir="$1" name="$2" opt=-b long=-b arg n=0 p
+  if [ "$3" = switch ]; then opt=-c; long=--create; fi
+  shift 3
   for arg in "$@"; do
     case "$arg" in
-      -q|--quiet) ;;
-      -b|-c|--create) n=$((n + 1)) ;;
+      -q|--quiet|HEAD|@) ;;
+      "$opt"|"-q${opt#-}"|"$long") n=$((n + 1)) ;;
+      "$opt$name"|"-q${opt#-}$name"|"$long=$name") n=$((n + 11)) ;;
       "$name") n=$((n + 10)) ;;
       *) return 1 ;;
     esac
@@ -563,7 +580,7 @@ track_switch() {
     load_world "$w"
     git_working_dir
     if current_branch "$GIT_DIR_NOW" && branch_after_switch "$GIT_DIR_NOW" "$@"; then
-      creates_new_branch "$GIT_DIR_NOW" "$NEW_BRANCH" "${@:2}" || sure=0
+      creates_new_branch "$GIT_DIR_NOW" "$NEW_BRANCH" "$@" || sure=0
       current_branch "$GIT_DIR_NOW"
       if [ -n "$BRANCH" ] && [ "$BRANCH" = "$NEW_BRANCH" ]; then
         # 現在ブランチへの切り替えでは、現在ブランチは変わらない。@{-1} は、実行されれば現在ブランチに変わる。
@@ -585,20 +602,28 @@ is_branch_subst() {
 }
 
 # 現在ブランチへの push を、WORLDS のすべての状態で判定する。$1 が shell なら、git -C の値によらず、シェルのディレクトリで調べる。
+# 状態がないとき(exit の後)は、実行されないと読み違えている場合に備えて、決められないものとして扱う。
 check_current_branch() {
-  local r="$WORLDS" hint=""
-  while [ -n "$r" ] && [ -z "$REASON" ]; do
+  local r="$WORLDS" found="" differ=0
+  [ -n "$r" ] || { deny "$UNKNOWN_BRANCH_REASON"; return; }
+  while [ -n "$r" ]; do
     load_world "${r%%"$SEP_WORLD"*}"; r="${r#*"$SEP_WORLD"}"
     GIT_DIR_NOW="$DIR"
     [ "$1" = shell ] || git_working_dir
     current_branch "$GIT_DIR_NOW" || :
-    [ "$WORLDS" = "${WORLDS%%"$SEP_WORLD"*}$SEP_WORLD" ] || hint="$UNSURE_BRANCH_HINT"
     case "$BRANCH" in
-      '') deny "$UNKNOWN_BRANCH_REASON" ;;
-      main|develop) deny "現在のブランチ($BRANCH)への push は禁止です$hint" ;;
-      claude/active-work) deny "$LOCK_REASON" ;;
+      '') deny "$UNKNOWN_BRANCH_REASON"; return ;;
+      claude/active-work) deny "$LOCK_REASON"; return ;;
+      main|develop)
+        [ -z "$found" ] || [ "$found" = "$BRANCH" ] || differ=1
+        found="$BRANCH" ;;
+      *) differ=1 ;;
     esac
   done
+  [ -n "$found" ] || return 0
+  [ "$differ" = 0 ] || found="$found)への push は禁止です$UNSURE_BRANCH_HINT"
+  [ "$differ" = 1 ] || found="$found)への push は禁止です"
+  deny "現在のブランチ($found"
 }
 
 # $1 が残りの引数のいずれかの前方一致か(git は長いオプションの一意な省略形を受け付ける)。
@@ -963,6 +988,9 @@ check_segment() {
     if [ "$options" = 1 ] && [[ "$w" == -* ]]; then
       if [ "$w" = -- ]; then
         options=0; i=$((i + 1))
+      elif [ "$wrap" = 'command' ] && [[ "$w" == -*[vV]* ]]; then
+        # command -v と -V は、コマンドを実行せずに、その情報を出力する。
+        return 0
       elif [ "$wrap" = env ] && [[ "$w" =~ $split ]]; then
         # env -S の値は、語に分けてから、後ろの引数とつないで実行される。
         w="${BASH_REMATCH[2]}"
@@ -1019,8 +1047,10 @@ check_segment() {
       SEG_SHELL=1 ;;
     exit)
       # この後は実行されない。子のシェルの中なら、その外に戻るときに rejoin_exited が戻す。
-      case "$wrap$maybe" in
-        0|command0|builtin0) union "$exited" "$WORLDS"; exited="$UNION"; WORLDS="" ;;
+      # 引数は終了コードだけである(exit --help は終了しない)。
+      case "$wrap$maybe${rest[1]+ }${rest[0]-}" in
+        0-*|command0-*|builtin0-*|*' '*) ;;
+        0*|command0*|builtin0*) union "$exited" "$WORLDS"; exited="$UNION"; WORLDS="" ;;
       esac ;;
     'case') [ "$maybe" = 1 ] || case_open=$((case_open + 1)) ;;
     'esac') [ "$maybe" = 1 ] || case_open=$((case_open - 1)) ;;
@@ -1039,13 +1069,24 @@ mark_expansion() {
 
 # 読み終えた語を tok に加える。リダイレクトの対象の語は加えない(入力の対象は in_words に加える)。
 flush_tok() {
+  local w
   if [ "$has" = 1 ]; then
     case "$redir" in
       '')
+        if [ "$lead" = 2 ]; then
+          # 複合コマンドの終わりの直後には、区切りなしで then、} などを書ける。
+          lead=0
+          case "$cur" in
+            then|do|else|elif|'}'|fi|done|'esac')
+              w="$cur"; cur=""; has=0
+              end_seg ';'
+              cur="$w"; has=1 ;;
+          esac
+        fi
         [ "$expanded" = 0 ] || tok_plain[${#tok[@]}]="$plain${cur:plain_at}"
         tok+=("$cur")
         # case のパターンの語(done) など)は、複合コマンドの終わりではない。
-        if [ "$lead" = 1 ] && { [ "$pattern" = 0 ] || [ "$cur" = 'esac' ]; }; then read_keyword "$cur"; fi ;;
+        if [ "$lead" = 1 ] && [ "$arith" = 0 ] && { [ "$pattern" = 0 ] || [ "$cur" = 'esac' ]; }; then read_keyword "$cur"; fi ;;
       '<') in_words+=("$cur") ;;
     esac
     redir=""
@@ -1063,7 +1104,13 @@ take_list_status() {
   WORLDS="$last_ok"; FAILED="$last_failed"; SPLIT=1; SURE=0
 }
 
-# 子のシェルの中の exit は、その外を終えない。
+# exit で終えた状態は、読んでいる並びのものを exited、同じシェルの前の並びのものを exited_done に置く。
+# 子のシェルの中の exit は、その外を終えないため、子のシェルを終えるときに、その中で終えた状態を戻す。
+rejoin_shell() {
+  union "$exited" "$exited_done"; exited="$UNION"; exited_done=""
+  rejoin_exited
+}
+
 rejoin_exited() {
   [ -n "$exited" ] || return 0
   union "$WORLDS" "$exited"; WORLDS="$UNION"
@@ -1084,13 +1131,14 @@ read_keyword() {
       group_not[g]="$seg_not"; seg_not=0
       group_pipe[g]="$seg_coproc"
       if [ "$prev_sep" = '|' ] && [ "$seg_opened" = 0 ]; then group_pipe[g]=1; fi
+      group_exited[g]="$exited"; group_done[g]="$exited_done"; exited=""; exited_done=""
       seg_opened=1; seg_name=0; seg_coproc=0
       start_list
       case "$1" in
         '{')
           # 関数の本体は、呼び出すまで実行されない。
           if [ "$fn_next" = 1 ]; then group_kind[g]=function; group_else[g]="$WORLDS"; fi ;;
-        'case') group_else[g]="$WORLDS"; lead=0 ;;
+        'case') group_else[g]="$WORLDS"; lead=0; seg_opened=2 ;;
         for|select) lead=0 ;;
       esac
       fn_next=0 ;;
@@ -1110,7 +1158,8 @@ read_keyword() {
     '}'|fi|done|'esac')
       lead=0; pattern=0
       [ "$groups" -gt 0 ] || return 0
-      groups=$g; seg_closed=1
+      groups=$g; seg_closed=1; lead=2
+      union "$exited" "$exited_done"; exited="$UNION"; exited_done="${group_done[g]}"
       if [ "$1" = '}' ]; then take_list_status; fi
       union "$WORLDS" "${group_out[g]}"; union "$UNION" "${group_else[g]}"; WORLDS="$UNION"
       if [ "$SPLIT" = 1 ]; then union "$FAILED" "${group_else[g]}"; FAILED="$UNION"; fi
@@ -1151,6 +1200,8 @@ join_list() {
         rejoin_exited
         restore_dirs "$list_start"
         last_ok="$WORLDS"; last_failed="$WORLDS"
+      elif [ -n "$exited" ]; then
+        union "$exited_done" "$exited"; exited_done="$UNION"; exited=""
       fi
       list_start="$WORLDS" ;;
   esac
@@ -1159,23 +1210,38 @@ join_list() {
 
 # 区切り $1(; & | && || 改行 ( ) 、入力の終わりは空)で終わるセグメントを判定する。
 end_seg() {
-  local sep="$1" before w
+  local sep="$1" before w outer
   flush_tok
   redir=""
+  if [ "$arith" = 1 ]; then
+    # 算術式の中の語は変数の名前と数である。閉じていない (( の後のコマンドのために判定はするが、状態を変えない。
+    if [ "${#tok[@]}" -gt 0 ]; then
+      before="$WORLDS"; outer="$exited"; w="$case_open"
+      check_segment "$depth" "${tok[@]}"
+      WORLDS="$before"; exited="$outer"; case_open="$w"; FAILED=""; SPLIT=0; SURE=0
+    fi
+    tok=(); in_words=(); tok_plain=(); prev_sep='(('
+    return 0
+  fi
   if [ "$sep" = ')' ] && [ "$case_open" -gt "$case_base" ] && [ "${#tok[@]}" = 1 ] && [ "${tok[0]}" != 'esac' ]; then
     # case のパターン。コマンドではない。
     prev_sep="$sep"
   elif [ "${#tok[@]}" -gt 0 ]; then
     SEG_SHELL=0
-    before="$WORLDS"
+    before="$WORLDS"; outer="$exited"
+    if [ "$seg_closed" = 1 ]; then
+      before="${group_before[groups]}"; outer="${group_exited[groups]}"
+    else
+      exited=""
+    fi
     check_segment "$depth" "${tok[@]}"
-    [ "$seg_closed" = 0 ] || before="${group_before[groups]}"
     if [ "$sep" = '|' ] || { [ "$prev_sep" = '|' ] && [ "$seg_opened" = 0 ]; } ||
       { [ "$seg_closed" = 1 ] && [ "${group_pipe[groups]}" = 1 ]; }; then
       # パイプでつないだコマンドは子のシェルで実行される。
       rejoin_exited
       restore_dirs "$before"
     fi
+    if [ -n "$outer" ]; then union "$exited" "$outer"; exited="$UNION"; fi
     if [ "$SEG_SHELL" = 1 ]; then
       line_shell=1
       # シェルが標準入力から読むヒアストリングとプロセス置換を判定する。
@@ -1185,8 +1251,9 @@ end_seg() {
       w="$WORLDS"; WORLDS="$FAILED"; FAILED="$w"; SURE=0
     fi
     join_list "$sep"
-    if [ "$seg_opened" = 1 ] && [ "${group_kind[groups-1]}" = 'case' ]; then pattern=1; fi
-    fn_next=0
+    [ "$seg_opened" != 2 ] || pattern=1
+    # function <名前> の次の行の { } も、関数の本体である。
+    [ "$sep" = $'\n' ] && [ "${#tok[@]}" -ge 2 ] && [ "${tok[${#tok[@]}-2]}" = function ] || fn_next=0
     prev_sep="$sep"
   elif [ "$sep" = $'\n' ] && [[ "$prev_sep" = '&&' || "$prev_sep" = '|'* ]]; then
     # && と || と | の直後の改行は、コマンドの並びを終えない。
@@ -1195,7 +1262,7 @@ end_seg() {
     case "$prev_sep" in
       ''|'('|$'\n'|'&') ;;
       ';')
-        if [ "$groups" -gt 0 ] && [ "${group_kind[groups-1]}" = 'case' ]; then
+        if [[ "$sep" = [\;\&] ]] && [ "$groups" -gt 0 ] && [ "${group_kind[groups-1]}" = 'case' ]; then
           # ;; と ;& と ;;& は、case の 1 つの分岐を終える。次はパターンである。
           pattern=1
           union "${group_out[groups-1]}" "$WORLDS"
@@ -1292,12 +1359,17 @@ take_subst() {
       case "${line:i+2:1}" in
         ' '|$'\t'|$'\n'|'|')
           # コマンドの置換 ${ コマンド; } と ${| コマンド; }(bash 5.3)。
-          judge_subst "${line:i+3}" "$depth" 2
+          SUBST_LEN=0
+          [ "$SUBST_OFF" = 1 ] || [ "$SUBST_NEST" -ge 20 ] || judge_subst "${line:i+3}" "$depth" 2
           if [ "$SUBST_LEN" -gt 0 ]; then
             len=$((SUBST_LEN + 3))
             cur+="${line:i:len}"; has=1
             i=$((i + len - 1))
             [ "$braces" -gt 0 ] || mark_expansion "$from"
+            return 0
+          elif [ "$sub" != 0 ]; then
+            # 閉じていない。残りは最後まで判定したため、外側の置換では読み直さない(読み直すのは、最も外側の 1 回だけ)。
+            cur+='${'; has=1; i=$n
             return 0
           fi ;;
       esac
@@ -1500,12 +1572,13 @@ process_line() {
   [ "$depth" -le 3 ] || return 0
   local -a tok=() tok_plain=() in_words=() hd_words=() hd_tabs=() hd_quoted=() hd_worlds=()
   # 並びの状態(start_list と join_list)と、exit で終えた状態。
-  local after_and after_or list_start last_ok last_failed exited=""
+  local after_and after_or list_start last_ok last_failed exited="" exited_done=""
   # 開いている ( ごとに、その前の値と、関数の本体か(1)、! の後にあるか(1)を置く。
-  local -a paren_before=() paren_list=() paren_and=() paren_or=() paren_case=() paren_fn=() paren_not=() paren_at=()
+  local -a paren_before=() paren_list=() paren_and=() paren_or=() paren_case=() paren_fn=() paren_not=() paren_at=() paren_exited=() paren_done=()
   # 開いている複合コマンドごとに、種類、その前の値、| の後にあるか(1)、! の後にあるか(1)などを置く。
   local -a group_kind=() group_before=() group_list=() group_and=() group_or=() group_else=() group_out=() group_pipe=() group_not=()
-  # セグメントの先頭の語を読んでいるか、! の数(0 か 1)、複合コマンドを始めたか、終えたか、次の語が名前か、
+  local -a group_exited=() group_done=()
+  # セグメントの先頭の語を読んでいるか(2 は、複合コマンドの終わりの直後)、! の数(0 か 1)、複合コマンドを始めたか(2 は case)、終えたか、次の語が名前か、
   # coproc の後か。次の { } か ( ) が関数の本体か、case のパターンを読んでいるか。
   local lead=1 seg_not=0 seg_opened=0 seg_closed=0 seg_name=0 seg_coproc=0 fn_next=0 pattern=0
   # 語の中の置換と変数を取り除いたもの(mark_expansion)と、is_arith が調べた括弧の対応。
@@ -1588,10 +1661,12 @@ process_line() {
             take_subst || take_dollar
           fi ;;
         '}')
-          if [ "$sub" = 2 ] && [ "$has" = 0 ] && [ "$lead" = 1 ] && [ "$groups" = 0 ] && [ "$parens" = 0 ]; then
+          if [ "$sub" = 2 ] && [ "$has" = 0 ] && [ "$lead" != 0 ] && [ "$groups" = 0 ] && [ "$parens" = 0 ]; then
             # 置換 ${ コマンド; } の終わり。
+            [ "$lead" = 1 ] || end_seg ';'
             SUBST_LEN=$((i + 1))
             take_list_status
+            rejoin_shell
             return 0
           fi
           cur+="$c"; has=1 ;;
@@ -1628,7 +1703,7 @@ process_line() {
           if [ "$arith" = 1 ]; then
             apd=$((apd + 1)); end_seg '(('
           elif [ "${line:i+1:1}" = '(' ] && is_arith "$line" $((i + 2)); then
-            arith=1; apd=0; i=$((i + 1)); end_seg '(('
+            end_seg '(('; arith=1; apd=0; i=$((i + 1))
           else
             end_seg '('
             paren_before[parens]="$WORLDS"; paren_list[parens]="$list_start"
@@ -1636,18 +1711,19 @@ process_line() {
             paren_fn[parens]="$fn_next"; fn_next=0
             paren_not[parens]="$seg_not"; seg_not=0
             paren_at[parens]=$i
+            paren_exited[parens]="$exited"; paren_done[parens]="$exited_done"; exited=""; exited_done=""
             paren_case[parens]="$case_base"; case_base="$case_open"
             parens=$((parens + 1))
             start_list
           fi ;;
         ')')
           if [ "$arith" = 1 ]; then
+            end_seg '(('
             if [ "$apd" -gt 0 ]; then
               apd=$((apd - 1))
             elif [ "${line:i+1:1}" = ')' ]; then
               arith=0; i=$((i + 1))
             fi
-            end_seg '(('
           else
             end_seg ')'
             pattern=0
@@ -1658,7 +1734,8 @@ process_line() {
               # サブシェルの中の cd と exit は、その外に及ばない。
               parens=$((parens - 1))
               take_list_status
-              rejoin_exited
+              rejoin_shell
+              exited="${paren_exited[parens]}"; exited_done="${paren_done[parens]}"
               restore_dirs "${paren_before[parens]}"
               if [ "${paren_fn[parens]}" = 1 ]; then union "$WORLDS" "${paren_before[parens]}"; WORLDS="$UNION"; fi
               [ "${paren_not[parens]}" = 0 ] || merge_status
@@ -1670,7 +1747,7 @@ process_line() {
             elif [ "$sub" = 1 ]; then
               SUBST_LEN=$((i + 1))
               take_list_status
-              rejoin_exited
+              rejoin_shell
               return 0
             fi
           fi
@@ -1703,7 +1780,7 @@ process_line() {
   done
   end_seg ''
   take_list_status
-  rejoin_exited
+  rejoin_shell
   # 置換の中を判定しているときは、対応する ) が見つからなかったことを知らせる。
   [ "$sub" = 0 ] || SUBST_LEN=0
 }

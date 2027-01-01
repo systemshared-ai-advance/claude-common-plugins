@@ -1374,5 +1374,57 @@ run_case deny  "git push origin main; echo $UNCLOSED"
 run_case deny  "echo $UNCLOSED git push origin main"
 if [ $((SECONDS - START)) -le 20 ]; then record 1 "[time] 閉じていない \$(( が 2,000 個"; else record 0 "[time] 閉じていない \$(( が 2,000 個: $((SECONDS - START)) 秒"; fi
 
+# --- 28. exit の及ぶ範囲と、複合コマンドの読み方 ---
+# 実行されないか、シェルを終えない exit の後の push を、実行されないものとして扱わない。
+run_case deny  $'case "$1" in\n  r)\n    git fetch;\n    [ -n "$V" ] || { echo; exit 1; }\n    git push\n    ;;\nesac' "$REPO_CO"
+run_case deny  $'case "$1" in\n  r)\n    git fetch;\n    if [ -n "$V" ]; then exit 1; fi\n    git push\n    ;;\nesac' "$REPO_CO"
+run_case deny  $'case x in x) for ((i=0;;i++)); do { exit; }; done ;; esac\ngit push' "$REPO_CO"
+run_case deny  $'case x in\nx) { }\n{ false && exit; }\ngit push ;;\nesac' "$REPO_CO"
+run_case deny  $'function die\n{\n  echo; exit 1\n}\ntest -f x || die\ngit push' "$REPO_CO"
+run_case deny  $'for i in 1; do function die\n{\n  exit 1\n}; done; git push' "$REPO_CO"
+run_case deny  $'die()\n{\n  exit 1\n}\ntest -f x || die\ngit push'  "$REPO_CO"
+run_case deny  'command -v exit >/dev/null; git push'           "$REPO_CO"
+run_case deny  'command -V exit; git push'                      "$REPO_CO"
+run_case deny  'exit --help; git push'                          "$REPO_CO"
+run_case deny  '(( exit = 1 )); git push'                       "$REPO_CO"
+run_case deny  'n=$(( exit + 1 )); git push'                    "$REPO_CO"
+run_case deny  '{ (( done )); git switch claude/x; }; git push' "$REPO_SW"
+run_case deny  'x=({ }); git push origin main'                  "$REPO_CO"
+run_case deny  "bash -c '{ }'; git push origin main"            "$REPO_CO"
+run_case deny  '( test -f x && exit 0; ls | wc -l; git switch claude/x ) && git push' "$REPO_SW"
+run_case deny  '( test -f x && exit 0; sleep 1 & git switch claude/x ) && git push' "$REPO_SW"
+run_case deny  '{ test -f x && exit 0; git switch claude/x; } | cat; git push' "$REPO_SW"
+# 失敗した cd の後の切り替えは、移らなかったディレクトリのブランチを変える。
+run_case deny  'cd nodir || git switch develop & git push'      "$REPO_SW"
+run_case deny  '(cd nodir || git switch main); git push'        "$REPO_FEAT"
+run_case deny  '(cd "$NODIR" || git switch main); git push'     "$REPO_FEAT"
+run_case deny  'pushd "$D" && ls; popd; git push'                "$REPO_CO"
+run_case deny  'pushd "$D"; git push'                           "$REPO_FEAT"
+# 実行されないと読んだ push も、読み違えに備えて拒否する。
+run_case deny  'exit 1; git push'                               "$REPO_CO"
+# || exit は、後にパイプ、サブシェル、& があっても働く。
+for AFTER in 'git log | head -3' '(echo a)' 'sleep 1 &' '{ echo | cat; }' 'echo $(ls | wc -l)' 'if true; then ls | cat; fi' '(exit 1)' 'f() { ls | cat; }'; do
+  SEP='; '; [[ "$AFTER" != *'&' ]] || SEP=' '
+  run_case allow "git switch claude/x || exit 1; $AFTER${SEP}git push" "$REPO_SW"
+  run_case allow "git switch claude/x || exit 1"$'\n'"$AFTER"$'\n'"git push -u origin HEAD" "$REPO_SW"
+  run_case deny  "git switch claude/x; $AFTER${SEP}git push"    "$REPO_SW"
+done
+run_case allow "{ git switch claude/x || exit 1; }; ls | cat; git push" "$REPO_SW"
+run_case allow "cd $WT || exit 1; ls | wc -l; git push"         "$REPO_CO"
+# 複合コマンドの終わりの直後には、区切りなしで次の語を書ける。
+run_case deny  'until { git switch claude/x; } do git push; break; done' "$REPO_SW"
+run_case allow 'while { git switch claude/x; } do git push; done' "$REPO_SW"
+run_case deny  '{ { git switch claude/x; } } ; git push'        "$REPO_SW"
+run_case deny  'if { false; } then git switch claude/x; fi; git push' "$REPO_SW"
+run_case deny  'echo ${ { git push origin main; } }'            "$REPO_CO"
+# ブランチを作るだけのものは成功するものとして扱う。そのコマンドにないオプションでは扱わない。
+for NEW in 'checkout -qb claude/n' 'checkout -b claude/n HEAD' 'checkout -bclaude/n' 'switch -qc claude/n' 'switch --create=claude/n' 'switch -cclaude/n' 'switch --create claude/n @'; do
+  run_case allow "git $NEW; git push -u origin HEAD"            "$REPO_SW"
+done
+for NEW in 'switch -b claude/n' 'checkout -c claude/n' 'checkout --create claude/n' 'checkout -b claude/n origin/develop' 'checkout -qb claude/x'; do
+  run_case deny  "git $NEW; git push"                           "$REPO_SW"
+done
+run_case deny  'git switch --p main; git push'                  "$REPO_FEAT"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
