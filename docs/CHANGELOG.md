@@ -13,12 +13,13 @@ push のガード `pre-push-guard.sh` の修正である。0.1.36 で入った�
 - `pre-push-guard.sh`: 前の `git checkout`、`git switch`、`cd` が失敗したか、実行されなかったときに、`main` への push を許可していた問題を直した。既にあるブランチを `git checkout -b` で作る、ないブランチへ切り替える、`if`、ループ、`&&` の後にあって実行されない、などの場合である。実行された後と、されなかったときの両方で判定する
 - `pre-push-guard.sh`: ブランチを変えない `git checkout -p`、`--patch`、`--pathspec-from-file` を、ブランチの切り替えとして扱っていた問題を直した
 - `pre-push-guard.sh`: bash 5.3 のコマンドの置換 `${ コマンド; }` と `${| コマンド; }` の中の push を判定していなかった問題を直した
-- `pre-push-guard.sh`: 閉じていない `$((` が多いコマンドの判定に時間がかかりすぎていた問題を直した。1,000 個で 12 秒を超えていたものが、1 秒ほどになる（bash 5.2 と 3.2 の実測）。状態を分けて追うようにしたため、ほかの長い入力の判定は 0.1.36 より遅い。コマンドが数千個並ぶ入力で 1.5 倍から 2 倍ほど、`git switch` が 100 個並ぶ入力で 4 倍ほど（約 4 秒）、ブランチの切り替えと `if` が数百個並ぶ入力では、それより大きくなる
+- `pre-push-guard.sh`: 閉じていない `$((` が多いコマンドの判定に時間がかかりすぎていた問題を直した。1,000 個で 12 秒を超えていたものが、1 秒ほどになる（bash 5.2 と 3.2 の実測）。状態を分けて追うようにしたため、ほかの長い入力の判定は 0.1.36 より遅い。よく使う短いコマンドは 0.03 秒ほどで変わらないが、コマンドが数千個並ぶ入力で 1.5 倍から 2 倍ほど、`git switch` が 100 個並ぶ入力で 4 倍ほど（約 5 秒）、ブランチの切り替えと `if` が数百個並ぶ入力では、それより大きくなる
 
 ### 変更
 - `pre-push-guard.sh`: `main` か `develop` にいて、`git switch claude/x; git push` のように、切り替えと push を `;` か改行でつないだものは、拒否するようになった（切り替えが失敗すると `main` へ push するため）。`git switch claude/x && git push`、`git switch claude/x || exit 1`、または `git push origin claude/x` の形で書く。拒否の理由にも、この書き方を示す。まだないブランチを現在のコミットから作るだけの `git checkout -b claude/new; git push` は、今までどおり許可する。開始点を書いたもの（`git checkout -b claude/new origin/develop`）は、変更があると失敗しうるため、`&&` でつなぐ
 - `pre-push-guard.sh`: `||` の後の `cd` と切り替えは、「決められない」とせずに、実行されたときと、されなかったときの両方で判定する。どちらも作業ブランチなら許可する
 - `pre-push-guard.sh`: `exit` の後に続く、ブランチの名前を書かない `git push` は、実行されないものでも拒否する（読み違えに備えるため）。`git switch claude/x || exit 1; git push` は許可する。`( )` と `bash -c` の中の `exit` は終了コードを見ないため、`(git switch claude/x || exit 1) && git push` は `main` では拒否する
+- `pre-push-guard.sh`: シェルが実行するヒアドキュメント（`bash <<EOF`）の中の切り替えを、その開始行の後ろにある push にも反映する
 - `pre-push-guard.sh`: `command -v` と `command -V` の引数は、実行されないため判定しない
 
 ### consumer が `plugin_sha` を上げるとき

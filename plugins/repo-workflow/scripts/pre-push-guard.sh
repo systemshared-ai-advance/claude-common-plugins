@@ -212,8 +212,8 @@ load_world() {
 # 状態の集合 $1 と $2 を合わせて UNION に設定する。16 を超えたら、何も決められない 1 つの状態にする。
 union() {
   local r="$2" w count=0
-  UNION="$1"
-  [ "$1" != "$2" ] || return 0
+  UNION="${1:-$2}"
+  [ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ] || return 0
   while [ -n "$r" ]; do
     w="${r%%"$SEP_WORLD"*}$SEP_WORLD"
     r="${r#*"$SEP_WORLD"}"
