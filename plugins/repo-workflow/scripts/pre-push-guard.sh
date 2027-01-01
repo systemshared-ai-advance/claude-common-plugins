@@ -211,7 +211,7 @@ load_world() {
 
 # 状態の集合 $1 と $2 を合わせて UNION に設定する。16 を超えたら、何も決められない 1 つの状態にする。
 union() {
-  local r="$2" w marks
+  local r="$2" w count=0
   UNION="$1"
   [ "$1" != "$2" ] || return 0
   while [ -n "$r" ]; do
@@ -222,8 +222,10 @@ union() {
       *) UNION+="$w" ;;
     esac
   done
-  marks="${UNION//[!$SEP_WORLD]/}"
-  [ "${#marks}" -le 16 ] || UNION="$SEP_FIELD$SEP_FIELD$SEP_FIELD*$SEP_WORLD"
+  # bash 3.2 の ${変数//パターン/} は長い文字列で遅いため、1 つずつ数える。
+  r="$UNION"
+  while [ -n "$r" ]; do count=$((count + 1)); r="${r#*"$SEP_WORLD"}"; done
+  [ "$count" -le 16 ] || UNION="$SEP_FIELD$SEP_FIELD$SEP_FIELD*$SEP_WORLD"
 }
 
 # 取り出した状態を、状態の集合 $1 に加えて UNION に設定する。
@@ -611,6 +613,7 @@ is_branch_subst() {
 # 状態がないとき(exit の後)は、実行されないと読み違えている場合に備えて、決められないものとして扱う。
 check_current_branch() {
   local r="$WORLDS" found="" differ=0
+  nameless=1
   [ -n "$r" ] || { deny "$UNKNOWN_BRANCH_REASON"; return; }
   while [ -n "$r" ]; do
     load_world "${r%%"$SEP_WORLD"*}"; r="${r#*"$SEP_WORLD"}"
@@ -1145,6 +1148,7 @@ read_keyword() {
       group_not[g]="$seg_not"; seg_not=0
       group_pipe[g]="$seg_coproc"
       if [ "$prev_sep" = '|' ] && [ "$seg_opened" = 0 ]; then group_pipe[g]=1; fi
+      group_fn[g]="$fn_next"
       group_exited[g]="$exited"; group_done[g]="$exited_done"; exited=""; exited_done=""
       seg_opened=1; seg_name=0; seg_coproc=0
       start_list
@@ -1177,6 +1181,8 @@ read_keyword() {
       if [ "$1" = '}' ]; then take_list_status; fi
       union "$WORLDS" "${group_out[g]}"; union "$UNION" "${group_else[g]}"; WORLDS="$UNION"
       if [ "$SPLIT" = 1 ]; then union "$FAILED" "${group_else[g]}"; FAILED="$UNION"; fi
+      # { } のほかの複合コマンドも、関数の本体なら、呼び出すまで実行されない。
+      if [ "${group_fn[g]}" = 1 ]; then union "$WORLDS" "${group_before[g]}"; WORLDS="$UNION"; fi
       [ "${group_not[g]}" = 0 ] || merge_status
       list_start="${group_list[g]}"; after_and="${group_and[g]}"; after_or="${group_or[g]}" ;;
     '!') seg_not=$((1 - seg_not)) ;;
@@ -1591,10 +1597,10 @@ process_line() {
   local -a paren_before=() paren_list=() paren_and=() paren_or=() paren_case=() paren_fn=() paren_not=() paren_at=() paren_exited=() paren_done=()
   # 開いている複合コマンドごとに、種類、その前の値、| の後にあるか(1)、! の後にあるか(1)などを置く。
   local -a group_kind=() group_before=() group_list=() group_and=() group_or=() group_else=() group_out=() group_pipe=() group_not=()
-  local -a group_exited=() group_done=()
+  local -a group_exited=() group_done=() group_fn=()
   # セグメントの先頭の語を読んでいるか(2 は、複合コマンドの終わりの直後)、! の数(0 か 1)、複合コマンドを始めたか(2 は case)、終えたか、次の語が名前か、
-  # coproc の後か。次の { } か ( ) が関数の本体か、case のパターンを読んでいるか。
-  local lead=1 seg_not=0 seg_opened=0 seg_closed=0 seg_name=0 seg_coproc=0 fn_next=0 pattern=0
+  # coproc の後か(nameless は、読んでいる行にブランチの名前を書かない push があるか)。次の { } か ( ) が関数の本体か、case のパターンを読んでいるか。
+  local nameless=0 lead=1 seg_not=0 seg_opened=0 seg_closed=0 seg_name=0 seg_coproc=0 fn_next=0 pattern=0
   # 語の中の置換と変数を取り除いたもの(mark_expansion)と、is_arith が調べた括弧の対応。
   local plain="" plain_at=0 expanded=0 brace_from=0 paren_known=0
   local -a paren_match=()
@@ -1742,8 +1748,10 @@ process_line() {
             end_seg ')'
             pattern=0
             if [ "$case_open" -gt "$case_base" ]; then
-              # case のパターンの終わり。
-              :
+              # case のパターンの終わり。* の分岐があれば、どの分岐も実行されないことはない。
+              if [ "$groups" -gt 0 ] && [ "${group_kind[groups-1]}" = 'case' ] && [ "$i" -ge 3 ] && [[ "${line:i-3:3}" = [!\\][$' \t\n;']'*' ]]; then
+                group_else[groups-1]=""
+              fi
             elif [ "$parens" -gt 0 ]; then
               # サブシェルの中の cd と exit は、その外に及ばない。
               parens=$((parens - 1))
@@ -1771,7 +1779,18 @@ process_line() {
           gl=0
           # 開始行にシェルがあれば、本文をシェルが実行する。
           [ "$HD_EXEC" = 0 ] || line_shell=1
+          bl="$WORLDS"
           skip_heredoc_bodies "$line_shell"
+          if [ -z "$REASON" ] && [ "$WORLDS" != "$bl" ]; then
+            # 本文の中の切り替えは、開始行のコマンドの結果である。開始行の後ろにある push にも及ぶ。
+            union "$bl" "$WORLDS"; WORLDS="$UNION"
+            union "$last_ok" "$WORLDS"; last_ok="$UNION"
+            union "$last_failed" "$WORLDS"; last_failed="$UNION"
+            [ -z "$after_and" ] || { union "$after_and" "$WORLDS"; after_and="$UNION"; }
+            [ -z "$after_or" ] || { union "$after_or" "$WORLDS"; after_or="$UNION"; }
+            [ "$nameless" = 0 ] || check_current_branch shell
+          fi
+          nameless=0
           line_shell=0 ;;
         ';') end_seg ';'; gl=0 ;;
         '&'|'|')

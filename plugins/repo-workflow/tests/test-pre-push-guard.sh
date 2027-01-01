@@ -1421,6 +1421,29 @@ run_case deny  'f() { git switch main && return; exit 1; }; f; git push' "$REPO_
 run_case allow 'for i in 1 2; do git switch claude/x && break; exit 1; done && git push' "$WT"
 run_case allow 'git switch claude/x || exit "$(( 1 ))"; git push' "$REPO_SW"
 run_case deny  'git checkout -b claude/n HEAD HEAD; git push'   "$REPO_SW"
+# シェルが実行するヒアドキュメントの中の切り替えは、複合コマンドなどの最後にあっても、後の push に及ぶ。
+H=$'bash <<EOF\ngit switch main\nEOF\n'
+run_case deny  "( $H); git push"                                "$REPO_FEAT"
+run_case deny  "{ $H}; git push"                                "$REPO_FEAT"
+run_case deny  "if ${H}then git push; fi"                       "$REPO_FEAT"
+run_case deny  "while ${H}do git push; break; done"             "$REPO_FEAT"
+run_case deny  "bash -c '$H'; git push"                         "$REPO_FEAT"
+run_case deny  "x=\$($H); git push"                             "$REPO_FEAT"
+run_case deny  $'( cat <<EOF\n$(git switch main)\nEOF\n); git push' "$REPO_FEAT"
+run_case deny  $'bash <<EOF && git push\ngit switch main\nEOF'  "$REPO_FEAT"
+run_case deny  $'true && bash <<EOF &&\ngit switch main\nEOF\ngit push' "$REPO_FEAT"
+run_case deny  $'false && bash <<EOF\ngit switch -c claude/n\nEOF\ngit push' "$REPO_SW"
+run_case allow $'bash <<EOF && git push\necho; cd /\nEOF'       "$REPO_FEAT"
+run_case allow $'git commit -F - <<EOF && git push\ngit switch main\nEOF' "$REPO_FEAT"
+# 呼び出していない関数の本体の exit と、* の分岐がある case。
+run_case deny  'f() if ! git switch claude/x; then exit 1; fi; git push' "$REPO_SW"
+run_case deny  'f() while true; do exit 1; done; git push'      "$REPO_CO"
+run_case allow 'case "$1" in a|b) git switch claude/x || exit 1;; *) git switch claude/x || exit 1;; esac; git push' "$REPO_SW"
+run_case allow $'case "$1" in\na) git switch claude/x || exit 1\n;;\n*)\n  echo usage; exit 2\nesac\ngit push' "$REPO_SW"
+run_case deny  'case "$1" in a) git switch claude/x || exit 1;; "*") exit 1;; esac; git push' "$REPO_SW"
+run_case deny  'case "$1" in a) git switch claude/x || exit 1;; \*) exit 1;; esac; git push' "$REPO_SW"
+run_case deny  'case "$1" in a) git switch claude/x || exit 1;; b*) exit 1;; esac; git push' "$REPO_SW"
+run_case deny  'case "$1" in a) git switch claude/x;; *) ;; esac; git push' "$REPO_SW"
 # 実行されないと読んだ push も、読み違えに備えて拒否する。
 run_case deny  'exit 1; git push'                               "$REPO_CO"
 # || exit は、後にパイプ、サブシェル、& があっても働く。
